@@ -1,6 +1,6 @@
 # Register Viewer — Design
 
-Date: 2026-10-03 · Status: awaiting review
+Date: 2026-10-03 · Status: approved
 
 ## Purpose
 
@@ -81,6 +81,7 @@ Routes, all under one Hono app:
 | --- | --- |
 | `GET /` | Projects with task and warning counts; add-project form |
 | `POST /projects`, `POST /projects/:p/remove` | Add and remove a project |
+| `POST /settings` | Save the user's initials and name |
 | `GET /p/:p` | Overview: tasks by status, live claims, recently updated, warnings |
 | `GET /p/:p/tasks` | Task table, filtered by `status`, `tag`, `claimed_by` query params |
 | `GET /p/:p/tasks/:id` | Task detail: fields, rendered body, children, links to memory, artifacts and mistakes |
@@ -127,7 +128,7 @@ Because agents write the same files:
 | Missing file | An index line's path does not exist |
 | Not indexed | A file has no line in its folder's index |
 | Index out of date | An index line's title or status differs from the file |
-| Broken link | A task's `memory`, `artifacts` or `mistakes` entry does not exist, or a mistake's `task` or `superseded_by` does not exist |
+| Broken link | A task's `memory`, `artifacts` or `mistakes` entry does not exist, or a mistake's `task` or `superseded_by` does not exist. A task's memory file is only expected once the task has left `open` |
 | Stale memory | A memory file's `commit` is more than 20 commits behind HEAD, or is not in the repository. Skipped when the project is not a Git repository |
 | Malformed file | Front matter is missing or cannot be parsed, or a required field is absent |
 
@@ -136,7 +137,10 @@ overview, and beside the affected entry in lists.
 
 ## Safety
 
-- The server binds to `127.0.0.1` only.
+- The server binds to `127.0.0.1` only and rejects requests whose host name is
+  not `localhost` or a loopback address.
+- Pages send no JavaScript to the browser; filters are GET forms and edits are
+  POST forms.
 - Every file path from a request is resolved and must stay inside the project's
   `.register/`; otherwise the request is rejected with 400.
 - Rendered markdown is sanitised before it is sent to the browser.
