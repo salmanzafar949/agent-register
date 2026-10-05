@@ -80,7 +80,8 @@ describe('the board page', () => {
 
   it('shows a subtask as a card with its parent\'s ID and sprint, and hides subtasks on request', async () => {
     const c = card((await get('/p/demo/board')).html, CHILD_ID)
-    expect(c).toContain(`subtask of <a href="/p/demo/tasks/${TASK_ID}"`)
+    expect(c).toContain(`<span class="sr-only">subtask of </span>${TASK_ID}</a>`)
+    expect(c).toContain(`<a href="/p/demo/tasks/${TASK_ID}" class="mono">`)
     expect(c).toContain('Board foundations')
     const without = (await get('/p/demo/board?subtasks=0')).html
     expect(cardIds(without)).toEqual([TASK_ID])

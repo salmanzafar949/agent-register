@@ -56,7 +56,7 @@ describe('the card page', () => {
     const c = subtask(html, CHILD_ID)
     expect(c).toContain(`href="/p/demo/tasks/${CHILD_ID}"`)
     expect(c).toContain('retry wrapper')
-    expect(c).toContain('<span class="chip">open</span>')
+    expect(c).toContain('<span class="chip" data-stage="open">open</span>')
     expect(c).toMatch(/kimi\/ak<\/span> <span class="chip live badge-lock">live/)
     const inline = subtask(html, `${TASK_ID}.2`)
     expect(inline).toContain('is-inline')

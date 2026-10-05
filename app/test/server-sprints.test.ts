@@ -56,15 +56,15 @@ describe('the sprints page', () => {
     expect(active).toContain('2026-10-06')
     expect(active).toContain('2026-10-19')
     // The subtask has no sprint of its own and is counted with its parent's.
-    expect(active).toMatch(/badge-stage">open 1</)
-    expect(active).toMatch(/badge-stage">in progress 1</)
+    expect(active).toMatch(/badge-stage" data-stage="open">open 1</)
+    expect(active).toMatch(/badge-stage" data-stage="in progress">in progress 1</)
     expect(active).toMatch(/badge-stage">done 0</)
     expect(active).toContain('2 cards')
     expect(row(html, SECOND)).toContain('0 cards')
     const backlog = html.split('<section class="sprint-backlog"')[1].split('</section>')[0]
     expect(backlog).toContain('href="/p/demo/board?sprint=backlog"')
     expect(backlog).toContain('1 card')
-    expect(backlog).toMatch(/badge-stage">open 1</)
+    expect(backlog).toMatch(/badge-stage" data-stage="open">open 1</)
     expect(html).toContain('href="/p/demo/sprints/new"')
     expect(html).toContain('<a href="/p/demo/sprints" aria-current="page">Sprints</a>')
   })

@@ -334,9 +334,16 @@ export function seedDemo(folder: string, at: Date = new Date()): string {
     const parent = created.get(str(t.data.parent)) ?? created.get(t.id) ?? at.getTime() - DAY
     const start = created.get(t.id) ?? parent + HOUR
     const end = Math.max(lockTimes.get(t.id) ?? at.getTime() - (2 + ((i * 7) % 30)) * HOUR, start + HOUR)
-    const step = events.length > 1 ? (end - start) / (events.length - 1) : 0
+    // The last claim, and what followed it, happened when the claim was last refreshed.
+    const lock = lockTimes.get(t.id)
+    const claimAt = lock === undefined ? -1 : events.map((e) => e.type).lastIndexOf('claimed')
+    const before = claimAt > 0 ? claimAt : events.length
+    const finish = claimAt > 0 && lock !== undefined ? Math.max(lock - HOUR, start + HOUR) : end
+    const step = before > 1 ? (finish - start) / (before - 1) : 0
     const moved: HistoryEvent[] = events.map((e, n) => ({
-      ...e, at: new Date(start + n * step).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      ...e,
+      at: new Date(claimAt > 0 && n >= claimAt && lock !== undefined ? lock + (n - claimAt) * 2000 : start + n * step)
+        .toISOString().replace(/\.\d{3}Z$/, 'Z'),
     }))
     fs.writeFileSync(resolveInside(root, `history/${t.id}.ndjson`), `${moved.map((e) => JSON.stringify(e)).join('\n')}\n`)
   })

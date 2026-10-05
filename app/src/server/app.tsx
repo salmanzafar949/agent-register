@@ -88,9 +88,11 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   const errorPage = (c: Context, status: number, message: string) =>
     page(c, (
       <Layout title="Error">
-        <p class="crumb">Error {status}</p>
-        <h1>{message}</h1>
-        <p><a href="/">Back to projects</a></p>
+        <div class="empty-state error-page">
+          <span class="error-code">{status}</span>
+          <h1>{message}</h1>
+          <a class="btn ghost" href="/">Back to projects</a>
+        </div>
       </Layout>
     ), status)
 

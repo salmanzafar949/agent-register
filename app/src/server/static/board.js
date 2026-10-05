@@ -3,7 +3,10 @@
 // 1. Live updates. It listens to the project's events stream and, when something
 //    changes, fetches the page it is on again and puts the new content in place.
 // 2. Dragging. A card on a board can be dragged to another column, which submits
-//    the move form the card already has.
+//    the move form the card already has. The columns show where it can go.
+//
+// A refresh keeps the reader's place: the scroll position, the focused control, the
+// move forms that were open, and it marks the cards that changed for a moment.
 //
 // It talks only to the app it came from, keeps nothing, and builds no HTML or code
 // from text: new content is parsed as a document and its nodes are moved in.
@@ -35,6 +38,67 @@
     }
   }
 
+  // What a card looked like: its column and its text. A card whose look changes is "fresh".
+  function looks() {
+    const seen = new Map()
+    for (const card of main.querySelectorAll('.board-card')) {
+      const column = card.closest('.board-column')
+      seen.set(card.dataset.id, `${column ? column.dataset.stage : ''}|${card.textContent.replace(/\s+/g, ' ')}`)
+    }
+    return seen
+  }
+
+  // Where the reader is, before the content is replaced: scroll, focus, open move forms, card looks.
+  function keep() {
+    const active = document.activeElement
+    let focus = null
+    if (active && active !== document.body && main.contains(active)) {
+      const owner = active.closest('[data-id]')
+      focus = {
+        id: owner ? owner.dataset.id : '',
+        tag: active.tagName,
+        name: active.getAttribute('name') || '',
+        href: active.getAttribute('href') || '',
+        id2: active.id,
+      }
+    }
+    return {
+      x: window.scrollX,
+      y: window.scrollY,
+      focus,
+      open: [...main.querySelectorAll('details[open]')].map((d) => (d.closest('[data-id]') || {dataset: {}}).dataset.id).filter(Boolean),
+      looks: looks(),
+    }
+  }
+
+  function restore(place) {
+    for (const id of place.open) {
+      const card = [...main.querySelectorAll('[data-id]')].find((c) => c.dataset.id === id)
+      const details = card && card.querySelector('details')
+      if (details) details.open = true
+    }
+    const f = place.focus
+    if (f) {
+      const scope = f.id ? [...main.querySelectorAll('[data-id]')].find((c) => c.dataset.id === f.id) || main : main
+      const target = [...scope.querySelectorAll(f.tag.toLowerCase())].find(
+        (el) => (el.getAttribute('name') || '') === f.name && (el.getAttribute('href') || '') === f.href && (!f.id2 || el.id === f.id2),
+      )
+      if (target) target.focus({ preventScroll: true })
+    }
+    window.scrollTo(place.x, place.y)
+    // Cards that are new or that changed show it for a moment, unless nothing was on the page before.
+    if (place.looks.size > 0) {
+      const now = looks()
+      for (const card of main.querySelectorAll('.board-card')) {
+        const before = place.looks.get(card.dataset.id)
+        if (before !== now.get(card.dataset.id)) card.classList.add('is-fresh')
+      }
+      setTimeout(() => {
+        for (const card of main.querySelectorAll('.is-fresh')) card.classList.remove('is-fresh')
+      }, 2600)
+    }
+  }
+
   let timer = 0
   let fetching = false
   let again = false
@@ -63,15 +127,12 @@
         again = true
         return
       }
-      // A board that is scrolled sideways stays where it is.
-      const board = main.querySelector('.board')
-      const left = board ? board.scrollLeft : 0
+      const place = keep()
       const nodes = []
       for (const node of fresh.childNodes) nodes.push(document.importNode(node, true))
       main.replaceChildren(...nodes)
-      const now = main.querySelector('.board')
-      if (now) now.scrollLeft = left
       prepare()
+      restore(place)
     } catch {
       // The app is not answering. The page stays as it is; the next event tries again.
     } finally {
@@ -112,6 +173,7 @@
     if (!card || !card.draggable || !event.dataTransfer) return
     dragging = card
     card.classList.add('is-dragging')
+    main.classList.add('is-dragging-card')
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', card.dataset.id || '')
   })
@@ -119,6 +181,11 @@
   main.addEventListener('dragover', (event) => {
     const column = columnOf(event.target)
     if (!dragging || !column) return
+    // The card's own column is not a place to drop it.
+    if (column === columnOf(dragging)) {
+      clearTargets()
+      return
+    }
     event.preventDefault()
     if (!column.classList.contains('is-drop-target')) {
       clearTargets()
@@ -144,6 +211,7 @@
 
   main.addEventListener('dragend', () => {
     if (dragging) dragging.classList.remove('is-dragging')
+    main.classList.remove('is-dragging-card')
     dragging = null
     clearTargets()
   })

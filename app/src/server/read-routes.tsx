@@ -16,6 +16,7 @@ import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
 import { type Deps, type Opened, identity, open, page } from './context'
 import { liveClaimByOther } from './edit-routes'
+import { PlusIcon } from './icons'
 import { Chip, Layout, type Section, type Tone, plural, statusTone } from './layout'
 import { renderMarkdown } from './markdown'
 
@@ -124,7 +125,7 @@ export function Shell({ o, title, section, query, wide, live, children }: PropsW
 
 export function Status({ value }: { value: unknown }) {
   const status = str(value)
-  return <Chip tone={statusTone(status)}>{status || 'unknown'}</Chip>
+  return <Chip tone={statusTone(status)} stage={TASK_STATUSES.includes(status) ? status : undefined}>{status || 'unknown'}</Chip>
 }
 
 export function Tags({ tags }: { tags: string[] }) {
@@ -132,7 +133,7 @@ export function Tags({ tags }: { tags: string[] }) {
   return <span class="chips">{tags.map((tag) => <Chip>{tag}</Chip>)}</span>
 }
 
-export function Body({ e }: { e: Entry }) {
+export function Body({ e, goal }: { e: Entry; goal?: boolean }) {
   if (e.error) {
     return (
       <>
@@ -142,7 +143,7 @@ export function Body({ e }: { e: Entry }) {
     )
   }
   if (!e.body.trim()) return <p class="panel muted">This file has no text under its front matter.</p>
-  return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.body) }} />
+  return <div class={goal ? 'md goal' : 'md'} dangerouslySetInnerHTML={{ __html: renderMarkdown(e.body) }} />
 }
 
 export function Notes({ warnings }: { warnings: Warning[] }) {
@@ -171,7 +172,7 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
   const held = blockedByParent(o.reg, t)
   return (
     <div class="stack">
-      <div class="row">
+      <div class="row actions">
         <a class="btn" href={`${href}/edit`}>Edit</a>
         {me && !other && !held && (
           <form method="post" action={`${href}/claim`}>
@@ -246,7 +247,7 @@ function Subtasks({ o, t }: { o: Opened; t: Entry }) {
       </div>
       <ul class="subtasks">
         {children.map((child) => child.task ? (
-          <li class="subtask-card" data-id={child.id}>
+          <li class="subtask-card" data-id={child.id} data-stage={child.task.data.status ? str(child.task.data.status) : undefined}>
             <a class="mono small" href={`${baseOf(o)}/tasks/${enc(child.id)}`}>{child.id}</a>
             <span class="subtask-title">{child.title}</span>
             <span class="chips">
@@ -270,7 +271,7 @@ function Subtasks({ o, t }: { o: Opened; t: Entry }) {
 function TaskTable({ o, tasks, empty }: { o: Opened; tasks: Entry[]; empty: string }) {
   return (
     <div class="tablewrap">
-      <table>
+      <table class="rowcards">
         <thead>
           <tr><th>ID</th><th>Title</th><th>Status</th><th>Claim</th><th class="opt">Tags</th><th class="opt">Updated</th></tr>
         </thead>
@@ -331,10 +332,10 @@ function Select({ name, label, value, options }: { name: string; label: string; 
   )
 }
 
-export function Stat({ n, label, href, tone }: { n: number; label: string; href?: string; tone?: Tone }) {
+export function Stat({ n, label, href, tone, stage }: { n: number; label: string; href?: string; tone?: Tone; stage?: string }) {
   const cls = ['stat', tone, n === 0 ? 'zero' : ''].filter(Boolean).join(' ')
   const inner = <><b>{n}</b><span>{label}</span></>
-  return href ? <a class={cls} href={href}>{inner}</a> : <div class={cls}>{inner}</div>
+  return href ? <a class={cls} href={href} data-stage={stage}>{inner}</a> : <div class={cls} data-stage={stage}>{inner}</div>
 }
 
 function formatSize(bytes: number): string {
@@ -391,9 +392,16 @@ export function readRoutes(app: Hono, deps: Deps): void {
           <p class="muted small mono wrap">{o.root}</p>
         </div>
         <h2>Tasks by status</h2>
+        {o.reg.tasks.length > 0 && (
+          <div class="stack">
+            <div class="ticks" role="img" aria-label={`${plural(o.reg.tasks.length, 'task')}, one mark each: ${TASK_STATUSES.map((s) => `${o.reg.tasks.filter((t) => statusOf(t) === s).length} ${s}`).join(', ')}`}>
+              {TASK_STATUSES.flatMap((s) => o.reg.tasks.filter((t) => statusOf(t) === s).map(() => <span class="tick" data-stage={s} />))}
+            </div>
+          </div>
+        )}
         <div class="stats">
           {TASK_STATUSES.map((s) => (
-            <Stat n={o.reg.tasks.filter((t) => statusOf(t) === s).length} label={s} href={`${base}/tasks?status=${enc(s)}`} tone={statusTone(s)} />
+            <Stat n={o.reg.tasks.filter((t) => statusOf(t) === s).length} label={s} href={`${base}/tasks?status=${enc(s)}`} stage={s} />
           ))}
           {other > 0 && <Stat n={other} label="other status" href={`${base}/tasks`} />}
         </div>
@@ -429,10 +437,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const filtered = Boolean(status || tag || claimedBy)
     return page(c, (
       <Shell o={o} title="Tasks" section="tasks" live>
-        <div class="row">
+        <div class="head">
           <h1>Tasks</h1>
           <Chip>{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
-          <a class="btn push" href={`${baseOf(o)}/tasks/new`}>New task</a>
+          <a class="btn push" href={`${baseOf(o)}/tasks/new`}><PlusIcon />New task</a>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={TASK_STATUSES} />
@@ -478,7 +486,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
               : <><span class="mono">{parentId}</span> <Chip tone="bad">not found</Chip></>}
           </p>
         )}
-        <div class="row">
+        <div class="head">
           <h1>{t.title}</h1>
           <Status value={t.data.status} />
           {held && <Chip tone="warn" name="blocked-by-parent">blocked by parent</Chip>}
@@ -553,9 +561,9 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const base = baseOf(o)
     return page(c, (
       <Shell o={o} title="Memory" section="memory">
-        <div class="row"><h1>Memory</h1><Chip>{plural(o.reg.memory.length, 'file')}</Chip></div>
+        <div class="head"><h1>Memory</h1><Chip>{plural(o.reg.memory.length, 'file')}</Chip></div>
         <div class="tablewrap">
-          <table>
+          <table class="rowcards">
             <thead>
               <tr><th>Task</th><th>Title</th><th>Phase</th><th>Agent</th><th class="opt">Commit</th><th class="opt">Updated</th></tr>
             </thead>
@@ -593,7 +601,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
     return page(c, (
       <Shell o={o} title={`Memory ${m.id}`} section="memory">
         <p class="crumb"><a href={`${base}/memory`}>Memory</a> / <span class="mono">{m.id}</span></p>
-        <div class="row">
+        <div class="head">
           <h1>{task ? task.title : m.id}</h1>
           {m.phase && <Chip tone="live">{m.phase}</Chip>}
           {task && !m.error && <a class="btn push" href={`${base}/memory/${enc(m.id)}/edit`}>Edit</a>}
@@ -620,10 +628,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const filtered = Boolean(status || tag)
     return page(c, (
       <Shell o={o} title="Mistakes" section="mistakes">
-        <div class="row">
+        <div class="head">
           <h1>Mistakes</h1>
           <Chip>{filtered ? `${rows.length} of ${o.reg.mistakes.length}` : plural(rows.length, 'mistake')}</Chip>
-          <a class="btn push" href={`${base}/mistakes/new`}>Record a mistake</a>
+          <a class="btn push" href={`${base}/mistakes/new`}><PlusIcon />Record a mistake</a>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={MISTAKE_STATUSES} />
@@ -632,7 +640,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
           {filtered && <a href={`${base}/mistakes`}>Clear</a>}
         </form>
         <div class="tablewrap">
-          <table>
+          <table class="rowcards">
             <thead>
               <tr><th>ID</th><th>Rule for next time</th><th>Status</th><th>Task</th><th class="opt">Tags</th><th class="opt">Date</th></tr>
             </thead>
@@ -672,7 +680,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
     return page(c, (
       <Shell o={o} title={m.id} section="mistakes">
         <p class="crumb"><a href={`${base}/mistakes`}>Mistakes</a> / <span class="mono">{m.id}</span></p>
-        <div class="row">
+        <div class="head">
           <h1>{m.title}</h1>
           <Status value={m.data.status} />
           {!m.error && <a class="btn push" href={`${base}/mistakes/${enc(m.id)}/edit`}>Edit</a>}
@@ -710,8 +718,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const groups = [...new Set(o.reg.artifacts.map((a) => a.taskId))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
     return page(c, (
       <Shell o={o} title="Artifacts" section="artifacts">
-        <div class="row"><h1>Artifacts</h1><Chip>{plural(o.reg.artifacts.length, 'file')}</Chip></div>
-        {groups.length === 0 && <p class="panel muted">No artifacts yet. Agents save what a task produces under artifacts/&lt;task id&gt;/.</p>}
+        <div class="head"><h1>Artifacts</h1><Chip>{plural(o.reg.artifacts.length, 'file')}</Chip></div>
+        {groups.length === 0 && <p class="empty-state">No artifacts yet. Agents save what a task produces under artifacts/&lt;task id&gt;/.</p>}
         {groups.map((taskId) => {
           const task = o.reg.tasks.find((t) => t.id === taskId)
           return (
@@ -767,7 +775,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
           <a href={`${base}/artifacts`}>Artifacts</a>
           {taskId && <> / {o.reg.tasks.some((t) => t.id === taskId) ? <a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : <span class="mono">{taskId}</span>}</>}
         </p>
-        <div class="row">
+        <div class="head">
           <h1>{name}</h1>
           <Chip>{formatSize(size)}</Chip>
           <a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>
@@ -836,12 +844,12 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const count = (k: WarningKind) => o.warnings.filter((w) => w.kind === k).length
     return page(c, (
       <Shell o={o} title="Health" section="health">
-        <div class="row">
+        <div class="head">
           <h1>Health</h1>
           {o.warnings.length > 0 ? <Chip tone="warn">{plural(o.warnings.length, 'warning')}</Chip> : <Chip tone="ok">No warnings</Chip>}
         </div>
         {o.warnings.length === 0 ? (
-          <p class="panel muted">
+          <p class="empty-state">
             Checked {plural(o.reg.tasks.length, 'task')}, {plural(o.reg.memory.length, 'memory file')}, {plural(o.reg.mistakes.length, 'mistake')},
             {' '}{plural(o.reg.sprints.length, 'sprint')} and {plural(o.reg.artifacts.length, 'artifact')} against their indexes and links. Nothing is wrong.
           </p>

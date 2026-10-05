@@ -7,7 +7,8 @@ import { StaleError, createSprint, hashOf, updateSprint } from '../core/write'
 import { BoardColumns } from './board-routes'
 import { type Deps, type Opened, formOf, localDate, open, page, textOf } from './context'
 import { find, messageOf } from './edit-routes'
-import { Chip, plural, statusTone } from './layout'
+import { PlusIcon } from './icons'
+import { Chip, plural } from './layout'
 import { Body, Notes, Shell, Status, sprintWarnings } from './read-routes'
 
 const enc = encodeURIComponent
@@ -18,26 +19,37 @@ const STALE = 'This file changed on disk after you opened it, so nothing was sav
 function StageCounts({ counts }: { counts: Record<string, number> }) {
   return (
     <span class="sprint-counts">
-      {BOARD_STAGES.map((s) => <Chip tone={counts[s] ? statusTone(s) : undefined} name="stage">{s} {counts[s]}</Chip>)}
+      {BOARD_STAGES.map((s) => <Chip stage={counts[s] ? s : undefined} name="stage">{s} {counts[s]}</Chip>)}
       {counts.dropped > 0 && <Chip name="stage">dropped {counts.dropped}</Chip>}
     </span>
   )
 }
 
 const dates = (s: Entry) => `${str(s.data.start) || 'no start date'} to ${str(s.data.end) || 'no end date'}`
+
+// "day 7 of 14" for a sprint that is running, from its dates; nothing when it is not or the dates are not dates.
+function dayOf(s: Entry, now: Date): string {
+  if (statusOf(s) !== 'active') return ''
+  const start = Date.parse(`${str(s.data.start)}T00:00:00`)
+  const end = Date.parse(`${str(s.data.end)}T00:00:00`)
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return ''
+  const total = Math.round((end - start) / 86_400_000) + 1
+  const day = Math.floor((now.getTime() - start) / 86_400_000) + 1
+  return day < 1 ? '' : day > total ? `ended ${day - total} ${day - total === 1 ? 'day' : 'days'} ago` : `day ${day} of ${total}`
+}
 const cardsIn = (o: Opened, sprintId: string) => o.reg.tasks.filter((t) => !t.error && effectiveSprint(o.reg, t) === sprintId)
 
 function SprintCard({ o, s }: { o: Opened; s: Entry }) {
   const tasks = cardsIn(o, s.id)
   return (
-    <article class="sprint-card" data-id={s.id}>
+    <article class="sprint-card" data-id={s.id} data-status={statusOf(s)}>
       <div class="row">
         <a class="name" href={`${baseOf(o)}/sprints/${enc(s.id)}`}>{s.title}</a>
         <span class="mono small muted">{s.id}</span>
         {s.error ? <Chip tone="bad">malformed</Chip> : <Status value={s.data.status} />}
         <Chip name="count">{plural(tasks.length, 'card')}</Chip>
       </div>
-      {!s.error && <span class="muted small sprint-dates">{dates(s)}</span>}
+      {!s.error && <span class="muted small sprint-dates">{dates(s)}{dayOf(s, o.now) && <> &nbsp;<strong>{dayOf(s, o.now)}</strong></>}</span>}
       <StageCounts counts={stageCounts(o.reg, tasks)} />
     </article>
   )
@@ -123,12 +135,12 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     const backlog = cardsIn(o, '')
     return page(c, (
       <Shell o={o} title="Sprints" section="sprints" live>
-        <div class="row">
+        <div class="head">
           <h1>Sprints</h1>
           <Chip name="count">{plural(o.reg.sprints.length, 'sprint')}</Chip>
-          <a class="btn push" href={`${base}/sprints/new`}>New sprint</a>
+          <a class="btn push" href={`${base}/sprints/new`}><PlusIcon />New sprint</a>
         </div>
-        {o.reg.sprints.length === 0 && <p class="panel muted">No sprints yet. A task with no sprint is in the backlog.</p>}
+        {o.reg.sprints.length === 0 && <p class="empty-state">No sprints yet. A task with no sprint is in the backlog.</p>}
         {groups.filter(([, , sprints]) => sprints.length > 0).map(([status, heading, sprints]) => (
           <section class="sprint-group" data-status={status}>
             <h2>{heading}</h2>
@@ -204,15 +216,15 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     return page(c, (
       <Shell o={o} title={s.title} section="sprints" wide live>
         <p class="crumb"><a href={`${base}/sprints`}>Sprints</a> / <span class="mono">{s.id}</span></p>
-        <div class="row">
+        <div class="head">
           <h1>{s.title}</h1>
           {s.error ? <Chip tone="bad">malformed</Chip> : <Status value={s.data.status} />}
           <Chip name="count">{plural(tasks.length, 'card')}</Chip>
           {!s.error && <a class="btn push" href={`${href}/edit`}>Edit</a>}
         </div>
-        {!s.error && <p class="muted small sprint-dates">{dates(s)} · <a href={`${base}/board?sprint=${enc(s.id)}`}>open on the board with filters</a></p>}
+        {!s.error && <p class="muted small sprint-dates">{dates(s)}{dayOf(s, o.now) && <> &nbsp;<strong>{dayOf(s, o.now)}</strong></>} &nbsp;<a href={`${base}/board?sprint=${enc(s.id)}`}>Open on the board with filters</a></p>}
         <Notes warnings={sprintWarnings(o, s)} />
-        <Body e={s} />
+        <Body e={s} goal />
         <StageCounts counts={stageCounts(o.reg, tasks)} />
         <BoardColumns o={o} board={board} back={href} />
         <p class="muted small mono">{s.path}</p>

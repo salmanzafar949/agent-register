@@ -6,6 +6,7 @@ import { TASK_STATUSES, updateTask } from '../core/write'
 import { type Deps, type Opened, formOf, identity, localDate, open, page } from './context'
 import { find, liveClaimByOther, messageOf } from './edit-routes'
 import { Chip, plural } from './layout'
+import { ChevronIcon, LockIcon, PlusIcon, SubtaskIcon } from './icons'
 import { Claim, Shell, Status } from './read-routes'
 
 const enc = encodeURIComponent
@@ -62,49 +63,69 @@ function Card({ o, card, back }: { o: Opened; card: BoardCard; back: string }) {
   const priority = priorityOf(t)
   const sprint = o.reg.sprints.find((s) => s.id === card.sprint)
   const classes = ['board-card', `priority-${priority}`, parent && 'is-subtask', card.byParent && 'is-blocked-by-parent'].filter(Boolean).join(' ')
+  const p = card.progress
   return (
     <article class={classes} data-id={t.id}>
       <header class="board-card-head">
-        <a class="board-card-id mono" href={href}>{t.id}</a>
-        {parent && <span class="board-card-parent">subtask of <a href={`${base}/tasks/${enc(parent)}`} class="mono">{parent}</a></span>}
+        <span class="board-card-id mono">{t.id}</span>
+        {parent && <span class="board-card-parent"><SubtaskIcon /><a href={`${base}/tasks/${enc(parent)}`} class="mono"><span class="sr-only">subtask of </span>{parent}</a></span>}
+        {priority !== 'normal' && <Chip tone={priority === 'high' ? 'bad' : undefined} name="priority">{priority}</Chip>}
       </header>
-      <p class="board-card-title">{t.title}</p>
+      <h3 class="board-card-title"><a href={href} title={t.title.length > 90 ? t.title : undefined}>{t.title}</a></h3>
       <div class="board-card-badges">
         {card.byParent && <Chip tone="warn" name="blocked-by-parent">blocked by parent</Chip>}
         {card.byParent && <Chip name="own-status">own status: {card.status}</Chip>}
-        {priority !== 'normal' && <Chip tone={priority === 'high' ? 'bad' : undefined} name="priority">{priority}</Chip>}
         {card.sprint && (sprint
           ? <a class="chip badge-sprint" href={`${base}/sprints/${enc(sprint.id)}`}>{sprint.title}</a>
           : <Chip name="sprint">{card.sprint}</Chip>)}
-        {card.progress && <Chip tone={card.progress.done === card.progress.total ? 'ok' : undefined} name="progress">{card.progress.done}/{card.progress.total} done</Chip>}
-        {card.progress && card.progress.blocked > 0 && <Chip tone="warn" name="blocked-subtasks">{card.progress.blocked} blocked</Chip>}
         {list(t.data.tags).map((tag) => <Chip name="tag">{tag}</Chip>)}
       </div>
-      <p class="board-card-holder"><Claim o={o} t={t} /></p>
-      <form method="post" action={`${href}/move`} class="board-card-move">
-        <input type="hidden" name="back" value={back} />
-        <select name="status" aria-label={`Move ${t.id} to`}>
-          {TASK_STATUSES.map((s) => <option value={s} selected={s === card.status}>{s}</option>)}
-        </select>
-        <button type="submit" class="ghost">Move</button>
-      </form>
+      {p && (
+        <div class="board-card-progress">
+          <span class="segs" aria-hidden="true">
+            {Array.from({ length: p.total }, (_, i) => <span class={i < p.done ? 'seg done' : i < p.done + p.blocked ? 'seg blocked' : 'seg'} />)}
+          </span>
+          <Chip tone={p.done === p.total ? 'ok' : undefined} name="progress">{p.done}/{p.total} done</Chip>
+          {p.blocked > 0 && <Chip tone="warn" name="blocked-subtasks">{p.blocked} blocked</Chip>}
+        </div>
+      )}
+      <footer class="board-card-foot">
+        <p class="board-card-holder">{t.data.claimed_by ? <LockIcon /> : null}<Claim o={o} t={t} /></p>
+        <details class="board-card-moves">
+          <summary><span>Move<span class="sr-only"> {t.id}</span></span><ChevronIcon /></summary>
+          <form method="post" action={`${href}/move`} class="board-card-move">
+            <input type="hidden" name="back" value={back} />
+            <select name="status" aria-label={`Move ${t.id} to`}>
+              {TASK_STATUSES.map((s) => <option value={s} selected={s === card.status}>{s}</option>)}
+            </select>
+            <button type="submit" class="ghost">Move</button>
+          </form>
+        </details>
+      </footer>
     </article>
   )
 }
 
+const slug = (stage: string) => `stage-${stage.replace(/\s+/g, '-')}`
+
 /** The columns of a board. `back` is the address the move forms return to. */
 export function BoardColumns({ o, board, back }: { o: Opened; board: Board; back: string }) {
   return (
-    <div class="board">
-      {board.columns.map((col) => (
-        <section class="board-column" data-stage={col.stage} aria-label={col.stage}>
-          <header class="board-column-head"><h2>{col.stage}</h2><Chip name="count">{col.cards.length}</Chip></header>
-          {col.cards.length === 0
-            ? <p class="board-empty">No cards</p>
-            : <ol class="board-cards">{col.cards.map((card) => <li><Card o={o} card={card} back={back} /></li>)}</ol>}
-        </section>
-      ))}
-    </div>
+    <>
+      <nav class="board-jump" aria-label="Jump to a stage">
+        {board.columns.map((col) => <a href={`#${slug(col.stage)}`} data-stage={col.stage}>{col.stage} <span>{col.cards.length}</span></a>)}
+      </nav>
+      <div class="board" data-columns={board.columns.length}>
+        {board.columns.map((col) => (
+          <section class="board-column" data-stage={col.stage} id={slug(col.stage)} aria-labelledby={`${slug(col.stage)}-h`}>
+            <header class="board-column-head"><h2 id={`${slug(col.stage)}-h`}>{col.stage}</h2><Chip name="count">{col.cards.length}</Chip></header>
+            {col.cards.length === 0
+              ? <p class="board-empty">No cards</p>
+              : <ol class="board-cards">{col.cards.map((card) => <li><Card o={o} card={card} back={back} /></li>)}</ol>}
+          </section>
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -173,21 +194,28 @@ function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string,
   const same = (xs: string[]): [string, string][] => xs.map((x) => [x, x])
   return page(c, (
     <Shell o={o} title="Board" section="board" wide live={c.req.method === 'GET'}>
-      <div class="row">
+      <div class="head">
         <h1>Board</h1>
         <Chip name="count">{plural(shown, 'card')}</Chip>
-        <a class="btn push" href={`${base}/tasks/new`}>New task</a>
+        <a class="btn push" href={`${base}/tasks/new`}><PlusIcon />New task</a>
       </div>
       <MoveNotices o={o} notice={notice} back={back} />
-      <form method="get" action={`${base}/board`} class="row end board-filters">
+      <form method="get" action={`${base}/board`} class="board-filters">
         <FilterSelect name="sprint" label="Sprint" value={filter.sprint} options={sprints} />
         <FilterSelect name="tag" label="Tag" value={filter.tag} options={same(uniq(o.reg.tasks.flatMap((t) => list(t.data.tags))))} />
         <FilterSelect name="holder" label="Held by" value={filter.holder} options={same(uniq(o.reg.tasks.map((t) => str(t.data.claimed_by))))} />
         <FilterSelect name="subtasks" label="Subtasks" value={filter.subtasks ? '' : '0'} options={[['0', 'hidden']]} any="shown" />
         <FilterSelect name="dropped" label="Dropped" value={filter.dropped ? '1' : ''} options={[['1', 'shown']]} any="hidden" />
         <button type="submit" class="ghost">Filter</button>
-        {filtered && <a href={`${base}/board`}>Clear</a>}
+        {filtered && <a href={`${base}/board`}>Clear filters</a>}
       </form>
+      {shown === 0 && (
+        <div class="empty-state" data-empty={filtered ? 'filtered' : 'board'}>
+          {filtered
+            ? <><strong>No cards match these filters</strong><p>Try another sprint, tag or holder, or show everything again.</p><a class="btn ghost" href={`${base}/board`}>Clear filters</a></>
+            : <><strong>This board is empty</strong><p>A card is a task. Make the first one and it appears under Open. Agents add their own from the files.</p><a class="btn" href={`${base}/tasks/new`}><PlusIcon />New task</a></>}
+        </div>
+      )}
       <BoardColumns o={o} board={board} back={back} />
       <OffBoard o={o} tasks={board.off} />
     </Shell>

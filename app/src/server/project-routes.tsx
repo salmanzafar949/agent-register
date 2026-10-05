@@ -65,7 +65,7 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
       <h1>Projects</h1>
       {error && <p class="note bad" role="alert">{error}</p>}
       {config.projects.length === 0
-        ? <p class="panel muted">No projects yet. Add one below: give it a name and the path of the folder that holds its <span class="mono">.register/</span>.</p>
+        ? <p class="empty-state"><strong>No projects yet</strong> Add one below: give it a name and the path of the folder that holds its <span class="mono">.register/</span>.</p>
         : <div class="cards">{config.projects.map((p) => <ProjectCard p={p} now={now} />)}</div>}
 
       <h2>Add a project</h2>
