@@ -1,0 +1,705 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Context, Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import type { Child, PropsWithChildren } from 'hono/jsx'
+import { type Warning, type WarningKind, checkNotes, claimState } from '../core/health'
+import { list, str } from '../core/parse'
+import { resolveInside } from '../core/paths'
+import type { ArtifactFile, Entry, Register } from '../core/register'
+import { TEXT_FILE, search } from '../core/search'
+import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
+import { type Deps, type Opened, open, page } from './context'
+import { Chip, Layout, type Section, type Tone, plural, statusTone } from './layout'
+import { renderMarkdown } from './markdown'
+
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+}
+const MAX_SHOWN_BYTES = 1_000_000
+const SEARCH_LIMIT = 200
+
+const enc = encodeURIComponent
+const encPath = (p: string) => p.split('/').map(enc).join('/')
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort()
+
+const WARNING_LABELS: Record<WarningKind, string> = {
+  'expired-claim': 'Expired claim',
+  'missing-file': 'Missing file',
+  'not-indexed': 'Not indexed',
+  'index-out-of-date': 'Index out of date',
+  'broken-link': 'Broken link',
+  'stale-memory': 'Stale memory',
+  malformed: 'Malformed file',
+  'duplicate-id': 'Duplicate ID',
+  'one-way-link': 'One-way link',
+  'empty-rule': 'Empty rule',
+}
+const WARNING_KINDS = Object.keys(WARNING_LABELS) as WarningKind[]
+// Warnings that mean something is lost or unreadable, not just out of step.
+const SEVERE: WarningKind[] = ['missing-file', 'malformed', 'broken-link', 'duplicate-id']
+const warningTone = (kind: WarningKind): Tone => (SEVERE.includes(kind) ? 'bad' : 'warn')
+
+/** The page URL for a register-relative file path. Paths with no page of their own go to the health page. */
+export function hrefFor(projectId: string, reg: Register, filePath: string): string {
+  const base = `/p/${enc(projectId)}`
+  const task = reg.tasks.find((e) => e.path === filePath)
+  if (task) return `${base}/tasks/${enc(task.id)}`
+  const memory = reg.memory.find((e) => e.path === filePath)
+  if (memory) return `${base}/memory/${enc(memory.id)}`
+  const mistake = reg.mistakes.find((e) => e.path === filePath)
+  if (mistake) return `${base}/mistakes/${enc(mistake.id)}`
+  if (reg.artifacts.some((a) => a.path === filePath)) return `${base}/${encPath(filePath)}`
+  return `${base}/health`
+}
+
+const baseOf = (o: Opened) => `/p/${enc(o.project.id)}`
+
+function find(entries: Entry[], id: string, what: string): Entry {
+  const e = entries.find((x) => x.id === id)
+  if (!e) throw new HTTPException(404, { message: `${what} ${id} not found` })
+  return e
+}
+
+// A warning's `where` is an entry ID or a path, and a task and its memory file share
+// an ID. These tell whether a warning under that ID is about the memory file.
+function aboutMemory(o: Opened, w: Warning): boolean {
+  if (w.kind === 'stale-memory') return true
+  if (w.kind === 'broken-link') return w.detail === `task ${w.where} does not exist`
+  if (w.kind !== 'index-out-of-date') return false
+  // Only memory/index has an agent; only tasks/index has a title and a status.
+  if (w.detail.startsWith('Index says agent ')) return true
+  const said = /^Index says updated (.*?); the file says /.exec(w.detail)?.[1]
+  if (said === undefined) return false
+  // Both indexes carry a date, so see which one holds the date the warning quotes.
+  const dateIn = (folder: 'tasks' | 'memory', entries: Entry[]) => {
+    const e = entries.find((x) => x.id === w.where)
+    return e && o.reg.indexes[folder].find((l) => l.path === e.path)?.updated
+  }
+  return dateIn('memory', o.reg.memory) === said && dateIn('tasks', o.reg.tasks) !== said
+}
+
+function warningsOf(o: Opened, e: Entry): Warning[] {
+  return o.warnings.filter((w) =>
+    w.where === e.path || (w.where === e.id && (e.kind === 'mistake' || aboutMemory(o, w) === (e.kind === 'memory'))))
+}
+
+// The page for what a warning is about, when there is one.
+function whereHref(o: Opened, w: Warning): string | undefined {
+  const base = baseOf(o)
+  if (w.where.includes('/')) {
+    const href = hrefFor(o.project.id, o.reg, w.where)
+    return href === `${base}/health` ? undefined : href
+  }
+  const has = (entries: Entry[]) => entries.some((e) => e.id === w.where)
+  if (has(o.reg.memory) && (aboutMemory(o, w) || !has(o.reg.tasks))) return `${base}/memory/${enc(w.where)}`
+  if (has(o.reg.tasks)) return `${base}/tasks/${enc(w.where)}`
+  if (has(o.reg.mistakes)) return `${base}/mistakes/${enc(w.where)}`
+  return undefined
+}
+
+function Shell({ o, title, section, query, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string }>) {
+  return (
+    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query}>
+      {children}
+    </Layout>
+  )
+}
+
+function Status({ value }: { value: unknown }) {
+  const status = str(value)
+  return <Chip tone={statusTone(status)}>{status || 'unknown'}</Chip>
+}
+
+function Tags({ tags }: { tags: string[] }) {
+  if (tags.length === 0) return <span class="muted">none</span>
+  return <span class="chips">{tags.map((tag) => <Chip>{tag}</Chip>)}</span>
+}
+
+function Body({ e }: { e: Entry }) {
+  if (e.error) {
+    return (
+      <>
+        <p class="note bad">This file is malformed: {e.error}. Showing it as raw text.</p>
+        <pre class="raw">{e.raw}</pre>
+      </>
+    )
+  }
+  if (!e.body.trim()) return <p class="panel muted">This file has no text under its front matter.</p>
+  return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.body) }} />
+}
+
+function Notes({ warnings }: { warnings: Warning[] }) {
+  return <>{warnings.map((w) => <p class={`note ${warningTone(w.kind) === 'bad' ? 'bad' : ''}`}><strong>{WARNING_LABELS[w.kind]}.</strong> {w.detail}</p>)}</>
+}
+
+function WarningCount({ n }: { n: number }) {
+  return n > 0 ? <> <Chip tone="warn">{plural(n, 'warning')}</Chip></> : null
+}
+
+function Claim({ o, t }: { o: Opened; t: Entry }) {
+  const who = str(t.data.claimed_by)
+  if (!who) return <span class="muted">unclaimed</span>
+  const state = claimState(t, o.reg.memory.find((m) => m.id === t.id), o.now)
+  return <><span class="who">{who}</span> <Chip tone={state === 'live' ? 'live' : 'warn'}>{state}</Chip></>
+}
+
+function TaskTable({ o, tasks, empty }: { o: Opened; tasks: Entry[]; empty: string }) {
+  return (
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Title</th><th>Status</th><th>Claim</th><th class="opt">Tags</th><th class="opt">Updated</th></tr>
+        </thead>
+        <tbody>
+          {tasks.map((t) => (
+            <tr>
+              <td class="mono id"><a href={`${baseOf(o)}/tasks/${enc(t.id)}`}>{t.id}</a></td>
+              <td class="main">
+                {t.title}
+                {t.error && <> <Chip tone="bad">malformed</Chip></>}
+                <WarningCount n={warningsOf(o, t).length} />
+              </td>
+              <td><Status value={t.data.status} /></td>
+              <td><Claim o={o} t={t} /></td>
+              <td class="opt"><span class="chips">{list(t.data.tags).map((tag) => <Chip>{tag}</Chip>)}</span></td>
+              <td class="mono nowrap opt">{str(t.data.updated)}</td>
+            </tr>
+          ))}
+          {tasks.length === 0 && <tr><td colspan={6} class="empty">{empty}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function WarningTable({ o, rows }: { o: Opened; rows: Warning[] }) {
+  return (
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Warning</th><th>Where</th><th>Detail</th></tr></thead>
+        <tbody>
+          {rows.map((w) => {
+            const href = whereHref(o, w)
+            return (
+              <tr>
+                <td><Chip tone={warningTone(w.kind)}>{WARNING_LABELS[w.kind]}</Chip></td>
+                <td class={w.where.includes('/') ? 'mono where wrap' : 'mono id'}>{href ? <a href={href}>{w.where}</a> : w.where}</td>
+                <td class="main wrap">{w.detail}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Select({ name, label, value, options }: { name: string; label: string; value: string; options: string[] }) {
+  // A value that is in the address but not in the list is kept, so the form shows what is applied.
+  const all = value && !options.includes(value) ? [...options, value] : options
+  return (
+    <label>{label}
+      <select name={name} id={`filter-${name}`}>
+        <option value="">any</option>
+        {all.map((opt) => <option value={opt} selected={opt === value}>{opt}</option>)}
+      </select>
+    </label>
+  )
+}
+
+function Stat({ n, label, href, tone }: { n: number; label: string; href?: string; tone?: Tone }) {
+  const cls = ['stat', tone, n === 0 ? 'zero' : ''].filter(Boolean).join(' ')
+  const inner = <><b>{n}</b><span>{label}</span></>
+  return href ? <a class={cls} href={href}>{inner}</a> : <div class={cls}>{inner}</div>
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`
+  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`
+  return `${(bytes / 1_000_000).toFixed(1)} MB`
+}
+
+/**
+ * The artifact file named by the rest of the request path, after `skip` leading
+ * segments. The path is decoded once, confined to the register, and must be a file
+ * under artifacts/.
+ */
+function artifactFile(c: Context, o: Opened, skip: number): { rel: string; abs: string } {
+  let asked: string
+  try {
+    asked = decodeURIComponent(new URL(c.req.url).pathname.split('/').slice(skip + 1).join('/'))
+  } catch {
+    throw new HTTPException(400, { message: 'That path cannot be read' })
+  }
+  const abs = resolveInside(o.root, asked)
+  const rel = path.relative(path.resolve(o.root), abs).split(path.sep).join('/')
+  if (!rel.startsWith('artifacts/') || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    throw new HTTPException(404, { message: 'File not found' })
+  }
+  return { rel, abs }
+}
+
+// What a task's `artifacts` field and its artifacts folder hold: the files, and the listed paths that match no file.
+function artifactsOf(reg: Register, t: Entry): { files: ArtifactFile[]; missing: string[] } {
+  const listed = list(t.data.artifacts).map((p) => p.replace(/\/+$/, ''))
+  const under = (a: ArtifactFile, p: string) => a.path === p || a.path.startsWith(`${p}/`)
+  return {
+    files: reg.artifacts.filter((a) => (t.id && a.taskId === t.id) || listed.some((p) => under(a, p))),
+    missing: listed.filter((p) => !reg.artifacts.some((a) => under(a, p))),
+  }
+}
+
+export function readRoutes(app: Hono, deps: Deps): void {
+  app.get('/p/:p', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const statusOf = (t: Entry) => str(t.data.status)
+    const other = o.reg.tasks.filter((t) => !TASK_STATUSES.includes(statusOf(t))).length
+    const claimed = o.reg.tasks.filter((t) => str(t.data.claimed_by))
+    const recent = [...o.reg.tasks]
+      .sort((a, b) => str(b.data.updated).localeCompare(str(a.data.updated)) || b.mtimeMs - a.mtimeMs)
+      .slice(0, 5)
+    const activeMistakes = o.reg.mistakes.filter((m) => str(m.data.status) === 'active').length
+    return page(c, (
+      <Shell o={o} title="Overview" section="overview">
+        <div class="stack">
+          <h1>{o.project.name}</h1>
+          <p class="muted small mono wrap">{o.root}</p>
+        </div>
+        <h2>Tasks by status</h2>
+        <div class="stats">
+          {TASK_STATUSES.map((s) => (
+            <Stat n={o.reg.tasks.filter((t) => statusOf(t) === s).length} label={s} href={`${base}/tasks?status=${enc(s)}`} tone={statusTone(s)} />
+          ))}
+          {other > 0 && <Stat n={other} label="other status" href={`${base}/tasks`} />}
+        </div>
+        <div class="stats">
+          <Stat n={claimed.length} label={claimed.length === 1 ? 'claimed task' : 'claimed tasks'} tone="live" />
+          <Stat n={activeMistakes} label={activeMistakes === 1 ? 'active mistake' : 'active mistakes'} href={`${base}/mistakes?status=active`} />
+          <Stat n={o.reg.memory.length} label={o.reg.memory.length === 1 ? 'memory file' : 'memory files'} href={`${base}/memory`} />
+          <Stat n={o.reg.artifacts.length} label={o.reg.artifacts.length === 1 ? 'artifact' : 'artifacts'} href={`${base}/artifacts`} />
+          <Stat n={o.warnings.length} label={o.warnings.length === 1 ? 'warning' : 'warnings'} href={`${base}/health`} tone={o.warnings.length ? 'warn' : 'ok'} />
+        </div>
+        <h2>Claimed now</h2>
+        <TaskTable o={o} tasks={claimed} empty="No task is claimed." />
+        <h2>Recently updated</h2>
+        <TaskTable o={o} tasks={recent} empty="No tasks yet." />
+        <h2>Health</h2>
+        {o.warnings.length === 0
+          ? <p><Chip tone="ok">no warnings</Chip></p>
+          : <WarningTable o={o} rows={o.warnings.slice(0, 5)} />}
+        {o.warnings.length > 5 && <p><a href={`${base}/health`}>All {o.warnings.length} warnings</a></p>}
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/tasks', (c) => {
+    const o = open(c, deps)
+    const status = c.req.query('status') ?? ''
+    const tag = c.req.query('tag') ?? ''
+    const claimedBy = c.req.query('claimed_by') ?? ''
+    const tasks = o.reg.tasks.filter((t) =>
+      (!status || str(t.data.status) === status) &&
+      (!tag || list(t.data.tags).includes(tag)) &&
+      (!claimedBy || str(t.data.claimed_by) === claimedBy))
+    const filtered = Boolean(status || tag || claimedBy)
+    return page(c, (
+      <Shell o={o} title="Tasks" section="tasks">
+        <div class="row">
+          <h1>Tasks</h1>
+          <Chip>{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
+        </div>
+        <form method="get" class="row end">
+          <Select name="status" label="Status" value={status} options={TASK_STATUSES} />
+          <Select name="tag" label="Tag" value={tag} options={uniq(o.reg.tasks.flatMap((t) => list(t.data.tags)))} />
+          <Select name="claimed_by" label="Claimed by" value={claimedBy} options={uniq(o.reg.tasks.map((t) => str(t.data.claimed_by)))} />
+          <button type="submit" class="ghost">Filter</button>
+          {filtered && <a href={`${baseOf(o)}/tasks`}>Clear</a>}
+        </form>
+        <TaskTable o={o} tasks={tasks} empty={filtered ? 'No tasks match.' : 'No tasks yet.'} />
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/tasks/:id', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const memory = o.reg.memory.find((m) => m.id === t.id)
+    const artifacts = artifactsOf(o.reg, t)
+    // A task lists its mistakes by path; older registers list the ID.
+    const listed = list(t.data.mistakes)
+    const linked = o.reg.mistakes.filter((m) => listed.includes(m.path) || listed.includes(m.id) || str(m.data.task) === t.id)
+    const unknown = listed.filter((item) => !o.reg.mistakes.some((m) => item === m.path || item === m.id))
+    const tags = list(t.data.tags)
+    const matching = o.reg.mistakes.filter((m) =>
+      !linked.includes(m) && str(m.data.status) === 'active' && list(m.data.tags).some((tag) => tags.includes(tag)))
+    const mistakeLine = (m: Entry) => (
+      <div><a class="mono" href={`${base}/mistakes/${enc(m.id)}`}>{m.id}</a> <Status value={m.data.status} /><br /><span class="small">{m.title}</span></div>
+    )
+    return page(c, (
+      <Shell o={o} title={t.title} section="tasks">
+        <p class="crumb"><a href={`${base}/tasks`}>Tasks</a> / <span class="mono">{t.id}</span></p>
+        <div class="row">
+          <h1>{t.title}</h1>
+          <Status value={t.data.status} />
+        </div>
+        <Notes warnings={warningsOf(o, t)} />
+        <div class="split">
+          <div class="stack"><Body e={t} /></div>
+          <dl class="panel">
+            <dt>Claim</dt><dd><Claim o={o} t={t} /></dd>
+            {str(t.data.claimed_at) && <><dt>Claimed at</dt><dd class="mono">{str(t.data.claimed_at)}</dd></>}
+            <dt>Tags</dt><dd><Tags tags={tags} /></dd>
+            <dt>Updated</dt><dd class="mono">{str(t.data.updated) || <span class="muted">unknown</span>}</dd>
+            <dt>Memory</dt>
+            <dd>{memory
+              ? <><a href={`${base}/memory/${enc(t.id)}`}>{memory.path}</a>{memory.phase && <> <Chip tone="live">{memory.phase}</Chip></>}</>
+              : <span class="muted">not written yet</span>}</dd>
+            <dt>Artifacts</dt>
+            <dd>
+              {artifacts.files.length + artifacts.missing.length === 0 && <span class="muted">none</span>}
+              {artifacts.files.map((a) => <div><a href={`${base}/${encPath(a.path)}`}>{a.path.replace(`artifacts/${t.id}/`, '')}</a></div>)}
+              {artifacts.missing.map((p) => <div><span class="mono">{p}</span> <Chip tone="bad">not found</Chip></div>)}
+            </dd>
+            <dt>Mistakes</dt>
+            <dd>
+              {linked.length + unknown.length === 0 && <span class="muted">none</span>}
+              {linked.map(mistakeLine)}
+              {unknown.map((item) => <div><span class="mono">{item}</span> <Chip tone="bad">not found</Chip></div>)}
+            </dd>
+            {matching.length > 0 && (
+              <>
+                <dt>Rules that apply</dt>
+                <dd>
+                  <div class="muted small">Active mistakes from other tasks that share a tag with this one.</div>
+                  {matching.map(mistakeLine)}
+                </dd>
+              </>
+            )}
+            <dt>File</dt><dd class="mono small">{t.path}</dd>
+          </dl>
+        </div>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/memory', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    return page(c, (
+      <Shell o={o} title="Memory" section="memory">
+        <div class="row"><h1>Memory</h1><Chip>{plural(o.reg.memory.length, 'file')}</Chip></div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr><th>Task</th><th>Title</th><th>Phase</th><th>Agent</th><th class="opt">Commit</th><th class="opt">Updated</th></tr>
+            </thead>
+            <tbody>
+              {o.reg.memory.map((m) => {
+                const task = o.reg.tasks.find((t) => t.id === m.id)
+                return (
+                  <tr>
+                    <td class="mono id"><a href={`${base}/memory/${enc(m.id)}`}>{m.id}</a></td>
+                    <td class="main">
+                      {task ? task.title : <span class="muted">task not found</span>}
+                      {m.error && <> <Chip tone="bad">malformed</Chip></>}
+                      <WarningCount n={warningsOf(o, m).length} />
+                    </td>
+                    <td>{m.phase ? <Chip tone="live">{m.phase}</Chip> : <span class="muted">–</span>}</td>
+                    <td class="wrap">{str(m.data.agent)}</td>
+                    <td class="mono opt">{str(m.data.commit).slice(0, 12)}</td>
+                    <td class="mono nowrap opt">{str(m.data.updated)}</td>
+                  </tr>
+                )
+              })}
+              {o.reg.memory.length === 0 && <tr><td colspan={6} class="empty">No memory files yet. An agent writes one per task, at memory/&lt;task id&gt;.md.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/memory/:id', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const m = find(o.reg.memory, c.req.param('id'), 'Memory for')
+    const task = o.reg.tasks.find((t) => t.id === m.id)
+    return page(c, (
+      <Shell o={o} title={`Memory ${m.id}`} section="memory">
+        <p class="crumb"><a href={`${base}/memory`}>Memory</a> / <span class="mono">{m.id}</span></p>
+        <div class="row">
+          <h1>{task ? task.title : m.id}</h1>
+          {m.phase && <Chip tone="live">{m.phase}</Chip>}
+        </div>
+        <p class="muted small">
+          Memory for task {task ? <a class="mono" href={`${base}/tasks/${enc(m.id)}`}>{m.id}</a> : <><span class="mono">{m.id}</span>, which is not in the register</>}.
+          {' '}Written by {str(m.data.agent) || 'an unnamed agent'} on {str(m.data.updated) || 'an unknown date'}
+          {str(m.data.commit) && <> at commit <span class="mono">{str(m.data.commit)}</span></>}.
+        </p>
+        <Notes warnings={warningsOf(o, m)} />
+        <Body e={m} />
+        <p class="muted small mono">{m.path}</p>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/mistakes', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const status = c.req.query('status') ?? ''
+    const tag = c.req.query('tag') ?? ''
+    const rows = o.reg.mistakes.filter((m) =>
+      (!status || str(m.data.status) === status) && (!tag || list(m.data.tags).includes(tag)))
+    const filtered = Boolean(status || tag)
+    return page(c, (
+      <Shell o={o} title="Mistakes" section="mistakes">
+        <div class="row">
+          <h1>Mistakes</h1>
+          <Chip>{filtered ? `${rows.length} of ${o.reg.mistakes.length}` : plural(rows.length, 'mistake')}</Chip>
+        </div>
+        <form method="get" class="row end">
+          <Select name="status" label="Status" value={status} options={MISTAKE_STATUSES} />
+          <Select name="tag" label="Tag" value={tag} options={uniq(o.reg.mistakes.flatMap((m) => list(m.data.tags)))} />
+          <button type="submit" class="ghost">Filter</button>
+          {filtered && <a href={`${base}/mistakes`}>Clear</a>}
+        </form>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Rule for next time</th><th>Status</th><th>Task</th><th class="opt">Tags</th><th class="opt">Date</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => {
+                const taskId = str(m.data.task)
+                return (
+                  <tr>
+                    <td class="mono id"><a href={`${base}/mistakes/${enc(m.id)}`}>{m.id}</a></td>
+                    <td class="main">
+                      {m.title}
+                      {m.error && <> <Chip tone="bad">malformed</Chip></>}
+                      <WarningCount n={warningsOf(o, m).length} />
+                    </td>
+                    <td><Status value={m.data.status} /></td>
+                    <td class="mono id">{o.reg.tasks.some((t) => t.id === taskId) ? <a href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : taskId}</td>
+                    <td class="opt"><span class="chips">{list(m.data.tags).map((t) => <Chip>{t}</Chip>)}</span></td>
+                    <td class="mono nowrap opt">{str(m.data.date)}</td>
+                  </tr>
+                )
+              })}
+              {rows.length === 0 && <tr><td colspan={6} class="empty">{filtered ? 'No mistakes match.' : 'No mistakes recorded.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/mistakes/:id', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
+    const taskId = str(m.data.task)
+    const task = o.reg.tasks.find((t) => t.id === taskId)
+    const sup = str(m.data.superseded_by)
+    return page(c, (
+      <Shell o={o} title={m.id} section="mistakes">
+        <p class="crumb"><a href={`${base}/mistakes`}>Mistakes</a> / <span class="mono">{m.id}</span></p>
+        <div class="row">
+          <h1>{m.title}</h1>
+          <Status value={m.data.status} />
+        </div>
+        <Notes warnings={warningsOf(o, m)} />
+        <div class="split">
+          <div class="stack"><Body e={m} /></div>
+          <dl class="panel">
+            <dt>Task</dt>
+            <dd>{task
+              ? <><a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a><br /><span class="small">{task.title}</span></>
+              : taskId ? <><span class="mono">{taskId}</span> <Chip tone="bad">not found</Chip></> : <span class="muted">none</span>}</dd>
+            <dt>Tags</dt><dd><Tags tags={list(m.data.tags)} /></dd>
+            <dt>Date</dt><dd class="mono">{str(m.data.date) || <span class="muted">unknown</span>}</dd>
+            {sup && (
+              <>
+                <dt>Superseded by</dt>
+                <dd>{o.reg.mistakes.some((x) => x.id === sup)
+                  ? <a class="mono" href={`${base}/mistakes/${enc(sup)}`}>{sup}</a>
+                  : <><span class="mono">{sup}</span> <Chip tone="bad">not found</Chip></>}</dd>
+              </>
+            )}
+            {str(m.data.promoted_to) && <><dt>Promoted to</dt><dd>{str(m.data.promoted_to)}</dd></>}
+            <dt>File</dt><dd class="mono small">{m.path}</dd>
+          </dl>
+        </div>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/artifacts', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    // Files directly under artifacts/ have no task; they come last.
+    const groups = [...new Set(o.reg.artifacts.map((a) => a.taskId))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
+    return page(c, (
+      <Shell o={o} title="Artifacts" section="artifacts">
+        <div class="row"><h1>Artifacts</h1><Chip>{plural(o.reg.artifacts.length, 'file')}</Chip></div>
+        {groups.length === 0 && <p class="panel muted">No artifacts yet. Agents save what a task produces under artifacts/&lt;task id&gt;/.</p>}
+        {groups.map((taskId) => {
+          const task = o.reg.tasks.find((t) => t.id === taskId)
+          return (
+            <div class="stack">
+              <h2>
+                {!taskId ? 'Not under a task folder'
+                  : task ? <><a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> <span class="muted">{task.title}</span></>
+                  : <><span class="mono">{taskId}</span> <Chip tone="warn">no such task</Chip></>}
+              </h2>
+              <div class="tablewrap">
+                <table>
+                  <tbody>
+                    {o.reg.artifacts.filter((a) => a.taskId === taskId).map((a) => {
+                      const line = o.reg.indexes.artifacts.find((l) => l.path === a.path)
+                      return (
+                        <tr>
+                          <td class="main wrap"><a href={`${base}/${encPath(a.path)}`}>{taskId ? a.path.slice(`artifacts/${taskId}/`.length) : a.path.slice('artifacts/'.length)}</a></td>
+                          <td class="opt">{line?.title}{line?.status && <> <Chip>{line.status}</Chip></>}</td>
+                          <td class="mono muted nowrap">{formatSize(a.size)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
+        })}
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/artifacts/*', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const { rel, abs } = artifactFile(c, o, 2)
+    const name = path.basename(rel)
+    const ext = path.extname(rel).toLowerCase()
+    const rawHref = `${base}/raw/${encPath(rel)}`
+    const parts = rel.split('/')
+    const taskId = parts.length > 2 ? parts[1] : ''
+    const size = fs.statSync(abs).size
+    const isText = ext === '.md' || TEXT_FILE.test(rel)
+    let view: Child
+    if (IMAGE_TYPES[ext]) view = <img class="shot" src={rawHref} alt={name} />
+    else if (isText && size > MAX_SHOWN_BYTES) view = <p class="panel muted">This file is too large to show here ({formatSize(size)}). Download it instead.</p>
+    else if (ext === '.md') view = <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(fs.readFileSync(abs, 'utf8')) }} />
+    else if (isText) view = <pre class="raw">{fs.readFileSync(abs, 'utf8')}</pre>
+    else view = <p class="panel muted">This file type is not shown here. Download it instead.</p>
+    return page(c, (
+      <Shell o={o} title={name} section="artifacts">
+        <p class="crumb">
+          <a href={`${base}/artifacts`}>Artifacts</a>
+          {taskId && <> / {o.reg.tasks.some((t) => t.id === taskId) ? <a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : <span class="mono">{taskId}</span>}</>}
+        </p>
+        <div class="row">
+          <h1>{name}</h1>
+          <Chip>{formatSize(size)}</Chip>
+          <a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>
+        </div>
+        {view}
+        <p class="muted small mono wrap">{rel}</p>
+      </Shell>
+    ))
+  })
+
+  // The bytes of an artifact. Only images are sent with a type a browser will show;
+  // anything else is a download, so an HTML or SVG artifact never runs in the page's origin.
+  app.get('/p/:p/raw/*', (c) => {
+    const o = open(c, deps)
+    const { rel, abs } = artifactFile(c, o, 3)
+    const type = IMAGE_TYPES[path.extname(rel).toLowerCase()]
+    const headers: Record<string, string> = type
+      ? { 'Content-Type': type }
+      : {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${path.basename(rel).replace(/[^\w.-]/g, '_')}"`,
+      }
+    return c.body(new Uint8Array(fs.readFileSync(abs)), 200, headers)
+  })
+
+  app.get('/p/:p/search', (c) => {
+    const o = open(c, deps)
+    const q = c.req.query('q') ?? ''
+    const hits = search(o.reg, q, SEARCH_LIMIT)
+    return page(c, (
+      <Shell o={o} title="Search" section="search" query={q}>
+        <h1>Search</h1>
+        <form method="get" class="row">
+          <input type="search" name="q" id="search-q" value={q} aria-label="Search text" />
+          <button type="submit">Search</button>
+        </form>
+        {q.trim()
+          ? <p class="muted small">{plural(hits.length, 'matching line')} for “{q.trim()}”{hits.length >= SEARCH_LIMIT && `, showing the first ${SEARCH_LIMIT}`}</p>
+          : <p class="muted">Searches the text of tasks, memory, mistakes and text artifacts. Upper and lower case are treated the same.</p>}
+        {hits.length > 0 && (
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>File and line</th><th>Text</th></tr></thead>
+              <tbody>
+                {hits.map((h) => (
+                  <tr>
+                    <td class="mono wrap"><a href={hrefFor(o.project.id, o.reg, h.path)}>{h.path}</a>:{h.line}</td>
+                    <td class="main wrap">{h.snippet}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/health', (c) => {
+    const o = open(c, deps)
+    const base = baseOf(o)
+    const asked = c.req.query('kind') ?? ''
+    const kind = WARNING_KINDS.find((k) => k === asked)
+    const rows = kind ? o.warnings.filter((w) => w.kind === kind) : o.warnings
+    const notes = checkNotes(o.reg)
+    const count = (k: WarningKind) => o.warnings.filter((w) => w.kind === k).length
+    return page(c, (
+      <Shell o={o} title="Health" section="health">
+        <div class="row">
+          <h1>Health</h1>
+          {o.warnings.length > 0 ? <Chip tone="warn">{plural(o.warnings.length, 'warning')}</Chip> : <Chip tone="ok">No warnings</Chip>}
+        </div>
+        {o.warnings.length === 0 ? (
+          <p class="panel muted">
+            Checked {plural(o.reg.tasks.length, 'task')}, {plural(o.reg.memory.length, 'memory file')}, {plural(o.reg.mistakes.length, 'mistake')}
+            {' '}and {plural(o.reg.artifacts.length, 'artifact')} against their indexes and links. Nothing is wrong.
+          </p>
+        ) : (
+          <>
+            <div class="chips">
+              <a class="chip" href={`${base}/health`} aria-current={kind ? undefined : 'true'}>All {o.warnings.length}</a>
+              {WARNING_KINDS.filter((k) => count(k) > 0).map((k) => (
+                <a class={`chip ${warningTone(k)}`} href={`${base}/health?kind=${k}`} aria-current={k === kind ? 'true' : undefined}>
+                  {WARNING_LABELS[k]} {count(k)}
+                </a>
+              ))}
+            </div>
+            <WarningTable o={o} rows={rows} />
+          </>
+        )}
+        {notes.length > 0 && (
+          <>
+            <h2 class="muted">Notes</h2>
+            <p class="muted small">Written in the older register format. These still work and are not warnings.</p>
+            <ul class="quiet">{notes.map((n) => <li>{n}</li>)}</ul>
+          </>
+        )}
+      </Shell>
+    ))
+  })
+}
