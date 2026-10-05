@@ -1,15 +1,25 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Document, isMap, isNode, isSeq, parseDocument, visit } from 'yaml'
-import { INITIALS, nextChildId, nextId, slugify } from './ids'
+import { INITIALS, nextChildId, nextId, nextSprintId, slugify } from './ids'
 import { FRONT_MATTER, type IndexLine, formatIndexLine, hashOf, list, oneLine, parseDoc, str } from './parse'
 import { resolveInside } from './paths'
-import { type Entry, type Folder, TASK_STATUSES, loadRegister, titleOf } from './register'
+import {
+  type Entry, type Folder, PRIORITIES, type Register, SPRINT_STATUSES, TASK_STATUSES, UNFINISHED_STATUSES, blockedByParent,
+  fileChildrenOf, loadRegister, parentOf, statusOf, titleOf,
+} from './register'
+import { diffSnapshots, recordChanges, takeSnapshot } from './snapshot'
 
 export { TASK_STATUSES, hashOf, oneLine }
 
 export class StaleError extends Error {}
 export class NotFoundError extends Error {}
+/** A parent cannot be done while a subtask with a file is open, in progress, in review or blocked. */
+export class UnfinishedChildrenError extends Error {}
+/** A subtask cannot be claimed while its parent is blocked. */
+export class BlockedByParentError extends Error {}
+/** At most one sprint is active. */
+export class ActiveSprintError extends Error {}
 
 export const INDEX_HEADER =
   "# One line per entry, never details. Edit only your own task's lines.\n# id | title | status | last updated | path\n"
@@ -136,71 +146,175 @@ function writeMistake(root: string, id: string, rel: string, raw: string, today:
   })
 }
 
-export interface NewTask { title: string; tags: string[]; goal: string; initials: string; today: string }
+/**
+ * Run a write, then add to history what it changed: the tasks are fingerprinted
+ * before and after, and each difference becomes an event by `actor`. A write that
+ * throws records nothing.
+ */
+function recorded<T>(root: string, actor: string | undefined, write: (reg: Register) => T): T {
+  const reg = loadRegister(root)
+  const before = takeSnapshot(reg)
+  const out = write(reg)
+  recordChanges(root, diffSnapshots(before, takeSnapshot(loadRegister(root))), { actor: oneLine(actor ?? '') || 'unknown' })
+  return out
+}
+
+function checkPriority(priority: string): void {
+  if (priority && !(PRIORITIES as readonly string[]).includes(priority)) throw new Error(`unknown priority: ${priority}`)
+}
+
+function checkSprint(reg: Register, sprintId: string): void {
+  if (sprintId) mustFind(reg.sprints, sprintId, 'Sprint')
+}
+
+// An optional field is written when it has a value, and emptied only when the file
+// already has it: a task with no priority or sprint does not gain an empty field.
+function optional(e: Entry, changes: Record<string, unknown>, key: string, value: string | undefined): void {
+  if (value === undefined) return
+  const clean = oneLine(value)
+  if (clean || key in e.data) changes[key] = clean || null
+}
+
+/** `actor` is who is making the change, for the task's history; it is recorded as `unknown` when left out. */
+export interface NewTask {
+  title: string; tags: string[]; goal: string; initials: string; today: string
+  priority?: string; sprint?: string; actor?: string
+}
 
 export function createTask(root: string, t: NewTask): string {
   const initials = checkIdParts(t.initials, t.today)
-  const reg = loadRegister(root)
-  const existing = [...reg.tasks.map((e) => e.id), ...reg.indexes.tasks.map((l) => l.id)]
-  const id = nextId('T', t.today, initials, existing)
-  const title = oneLine(t.title) || 'Untitled'
-  const rel = `tasks/${id}-${slugify(title)}.md`
-  const data = {
-    id, title, status: 'open', claimed_by: null, claimed_at: null, tags: t.tags, updated: t.today,
-    memory: `memory/${id}.md`, artifacts: [], mistakes: [],
-  }
-  writeAtomic(resolveInside(root, rel), renderDoc(data, `## Goal\n${unix(t.goal).trim()}\n\n## Children\n`))
-  upsertIndexLine(root, 'tasks', { id, title, status: 'open', updated: t.today, path: rel })
-  return id
-}
-
-export interface TaskEdit { title: string; status: string; tags: string[]; body: string; expectedHash?: string; today: string }
-
-export function updateTask(root: string, id: string, edit: TaskEdit): void {
-  const e = mustFind(loadRegister(root).tasks, id, 'Task')
-  checkFresh(e, edit.expectedHash)
-  if (!TASK_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
-  const raw = setFrontMatter(e.raw, {
-    title: oneLine(edit.title) || 'Untitled', status: edit.status, tags: edit.tags, updated: edit.today,
+  return recorded(root, t.actor, (reg) => {
+    checkPriority(t.priority ?? '')
+    checkSprint(reg, t.sprint ?? '')
+    const existing = [...reg.tasks.map((e) => e.id), ...reg.indexes.tasks.map((l) => l.id)]
+    const id = nextId('T', t.today, initials, existing)
+    const title = oneLine(t.title) || 'Untitled'
+    const rel = `tasks/${id}-${slugify(title)}.md`
+    const data = {
+      id, title, status: 'open', claimed_by: null, claimed_at: null, tags: t.tags, updated: t.today,
+      ...(t.priority ? { priority: t.priority } : {}), ...(t.sprint ? { sprint: t.sprint } : {}),
+      memory: `memory/${id}.md`, artifacts: [], mistakes: [],
+    }
+    writeAtomic(resolveInside(root, rel), renderDoc(data, `## Goal\n${unix(t.goal).trim()}\n\n## Children\n`))
+    upsertIndexLine(root, 'tasks', { id, title, status: 'open', updated: t.today, path: rel })
+    return id
   })
-  writeTask(root, e, setBody(raw, edit.body))
 }
 
-/** Add a `### <id>.<n> — <title>` heading at the end of the task's Children section. Returns the child ID. */
-export function addChild(root: string, id: string, title: string, today: string): string {
-  const e = mustFind(loadRegister(root).tasks, id, 'Task')
-  const childId = nextChildId(id, e.body)
-  const text = unix(e.body).trimEnd()
-  const lines = text ? text.split('\n') : []
-  let start = lines.findIndex((l) => /^##\s+Children\s*$/.test(l))
-  if (start < 0) {
-    if (lines.length) lines.push('')
-    start = lines.push('## Children') - 1
-  }
-  let end = start + 1
-  while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++
-  while (end > start + 1 && lines[end - 1].trim() === '') end--
-  lines.splice(end, 0, `### ${childId} — ${oneLine(title) || 'Untitled'}`)
-  writeTask(root, e, setBody(setFrontMatter(e.raw, { updated: today }), `${lines.join('\n')}\n`))
-  return childId
+/** `priority` and `sprint` are optional: leave one out to keep what the file has, pass '' to empty it. */
+export interface TaskEdit {
+  title: string; status: string; tags: string[]; body: string; expectedHash?: string; today: string
+  priority?: string; sprint?: string; actor?: string
 }
 
-/** `who` is written to claimed_by as given: `<agent>/<initials>` or a bare name. An open task becomes in progress. */
-export function claimTask(root: string, id: string, who: string, now: Date, today: string): void {
-  const e = mustFind(loadRegister(root).tasks, id, 'Task')
+/** Throws UnfinishedChildrenError when the status is `done` and a subtask with a file is not finished. */
+export function updateTask(root: string, id: string, edit: TaskEdit): void {
+  recorded(root, edit.actor, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    checkFresh(e, edit.expectedHash)
+    if (!TASK_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+    checkPriority(edit.priority ?? '')
+    checkSprint(reg, edit.sprint ?? '')
+    if (edit.status === 'done') {
+      const open = fileChildrenOf(reg, e).filter((c) => UNFINISHED_STATUSES.includes(statusOf(c)))
+      if (open.length) {
+        throw new UnfinishedChildrenError(
+          `${id} cannot be done while a subtask is unfinished: ${open.map((c) => `${c.id} is ${statusOf(c)}`).join(', ')}`,
+        )
+      }
+    }
+    const changes: Record<string, unknown> = {
+      title: oneLine(edit.title) || 'Untitled', status: edit.status, tags: edit.tags, updated: edit.today,
+    }
+    optional(e, changes, 'priority', edit.priority)
+    optional(e, changes, 'sprint', edit.sprint)
+    writeTask(root, e, setBody(setFrontMatter(e.raw, changes), edit.body))
+  })
+}
+
+// Set one optional field. Nothing is written when the file already says the same.
+function setOptional(root: string, id: string, key: string, value: string, today: string, actor: string | undefined, check: (reg: Register) => void): void {
+  recorded(root, actor, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    check(reg)
+    if (str(e.data[key]) === oneLine(value)) return
+    writeTask(root, e, setFrontMatter(e.raw, { [key]: oneLine(value) || null, updated: today }))
+  })
+}
+
+/** Put a task in a sprint, or in the backlog with ''. Throws NotFoundError for a sprint that does not exist. */
+export function setTaskSprint(root: string, id: string, sprintId: string, today: string, actor?: string): void {
+  setOptional(root, id, 'sprint', sprintId, today, actor, (reg) => checkSprint(reg, oneLine(sprintId)))
+}
+
+/** Set a task's priority: high, normal or low, or '' for none (which reads as normal). */
+export function setTaskPriority(root: string, id: string, priority: string, today: string, actor?: string): void {
+  setOptional(root, id, 'priority', priority, today, actor, () => checkPriority(oneLine(priority)))
+}
+
+/**
+ * Add a subtask: its own file and index line, and a `### <id>.<n> — <title>` heading
+ * at the end of the parent's Children section. The subtask starts open and
+ * unclaimed, with the parent's tags, and its notes go in the parent's memory file
+ * until it has one of its own. Returns the child ID.
+ */
+export function addChild(root: string, id: string, title: string, today: string, actor?: string): string {
+  return recorded(root, actor, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    if (parentOf(e)) throw new Error(`${id} is a subtask and cannot have subtasks. Add the work to ${parentOf(e)}.`)
+    const childId = nextChildId(id, e.body, [...reg.tasks.map((t) => t.id), ...reg.indexes.tasks.map((l) => l.id)])
+    const childTitle = oneLine(title) || 'Untitled'
+    const rel = `tasks/${childId}-${slugify(childTitle)}.md`
+    const data = {
+      id: childId, title: childTitle, parent: id, status: 'open', claimed_by: null, claimed_at: null,
+      tags: list(e.data.tags), updated: today, memory: str(e.data.memory) || `memory/${id}.md`, artifacts: [], mistakes: [],
+    }
+    writeAtomic(resolveInside(root, rel), renderDoc(data, '## Goal\n'))
+    upsertIndexLine(root, 'tasks', { id: childId, title: childTitle, status: 'open', updated: today, path: rel })
+
+    const text = unix(e.body).trimEnd()
+    const lines = text ? text.split('\n') : []
+    let start = lines.findIndex((l) => /^##\s+Children\s*$/.test(l))
+    if (start < 0) {
+      if (lines.length) lines.push('')
+      start = lines.push('## Children') - 1
+    }
+    let end = start + 1
+    while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++
+    while (end > start + 1 && lines[end - 1].trim() === '') end--
+    lines.splice(end, 0, `### ${childId} — ${childTitle}`)
+    writeTask(root, e, setBody(setFrontMatter(e.raw, { updated: today }), `${lines.join('\n')}\n`))
+    return childId
+  })
+}
+
+/**
+ * `who` is written to claimed_by as given: `<agent>/<initials>` or a bare name. An
+ * open task becomes in progress. `actor` is who made the claim, when that is not
+ * `who`. Throws BlockedByParentError for a subtask whose parent is blocked.
+ */
+export function claimTask(root: string, id: string, who: string, now: Date, today: string, actor?: string): void {
   const claimedBy = oneLine(who)
-  if (!claimedBy) throw new Error('claimed_by is required to claim a task')
-  const status = str(e.data.status) === 'open' ? 'in progress' : str(e.data.status)
-  const claimedAt = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
-  writeTask(root, e, setFrontMatter(e.raw, { status, claimed_by: claimedBy, claimed_at: claimedAt, updated: today }))
+  recorded(root, actor ?? claimedBy, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    if (!claimedBy) throw new Error('claimed_by is required to claim a task')
+    if (blockedByParent(reg, e)) throw new BlockedByParentError(`${id} cannot be claimed: its parent ${parentOf(e)} is blocked`)
+    const status = str(e.data.status) === 'open' ? 'in progress' : str(e.data.status)
+    const claimedAt = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
+    writeTask(root, e, setFrontMatter(e.raw, { status, claimed_by: claimedBy, claimed_at: claimedAt, updated: today }))
+  })
 }
 
-export function releaseTask(root: string, id: string, today: string): void {
-  const e = mustFind(loadRegister(root).tasks, id, 'Task')
-  writeTask(root, e, setFrontMatter(e.raw, { claimed_by: null, claimed_at: null, updated: today }))
+export function releaseTask(root: string, id: string, today: string, actor?: string): void {
+  recorded(root, actor, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    writeTask(root, e, setFrontMatter(e.raw, { claimed_by: null, claimed_at: null, updated: today }))
+  })
 }
 
-export interface NewMistake { taskId: string; summary: string; tags: string[]; body: string; initials: string; today: string }
+export interface NewMistake {
+  taskId: string; summary: string; tags: string[]; body: string; initials: string; today: string; actor?: string
+}
 
 /**
  * `summary` names the file (its slug). The index line carries the first sentence
@@ -209,56 +323,119 @@ export interface NewMistake { taskId: string; summary: string; tags: string[]; b
  */
 export function createMistake(root: string, m: NewMistake): string {
   const initials = checkIdParts(m.initials, m.today)
-  const reg = loadRegister(root)
-  const task = mustFind(reg.tasks, m.taskId, 'Task')
-  const existing = [...reg.mistakes.map((e) => e.id), ...reg.indexes.mistakes.map((l) => l.id)]
-  const id = nextId('M', m.today, initials, existing)
-  const rel = `mistakes/${id}-${slugify(oneLine(m.summary))}.md`
-  const data = { id, task: m.taskId, tags: m.tags, date: m.today, status: 'active', superseded_by: null, promoted_to: null }
-  writeMistake(root, id, rel, renderDoc(data, unix(m.body).trim() ? unix(m.body) : MISTAKE_BODY), m.today)
-  if (!task.error) {
-    writeTask(root, task, setFrontMatter(task.raw, { mistakes: [...list(task.data.mistakes), rel], updated: m.today }))
-  }
-  return id
+  return recorded(root, m.actor, (reg) => {
+    const task = mustFind(reg.tasks, m.taskId, 'Task')
+    const existing = [...reg.mistakes.map((e) => e.id), ...reg.indexes.mistakes.map((l) => l.id)]
+    const id = nextId('M', m.today, initials, existing)
+    const rel = `mistakes/${id}-${slugify(oneLine(m.summary))}.md`
+    const data = { id, task: m.taskId, tags: m.tags, date: m.today, status: 'active', superseded_by: null, promoted_to: null }
+    writeMistake(root, id, rel, renderDoc(data, unix(m.body).trim() ? unix(m.body) : MISTAKE_BODY), m.today)
+    if (!task.error) {
+      writeTask(root, task, setFrontMatter(task.raw, { mistakes: [...list(task.data.mistakes), rel], updated: m.today }))
+    }
+    return id
+  })
 }
 
 export interface MistakeEdit {
   status: string; tags: string[]; supersededBy: string; promotedTo: string; body: string; expectedHash?: string; today: string
+  actor?: string
 }
 
 export function updateMistake(root: string, id: string, edit: MistakeEdit): void {
-  const e = mustFind(loadRegister(root).mistakes, id, 'Mistake')
-  checkFresh(e, edit.expectedHash)
-  if (!MISTAKE_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
-  const raw = setFrontMatter(e.raw, {
-    status: edit.status, tags: edit.tags,
-    superseded_by: oneLine(edit.supersededBy) || null, promoted_to: oneLine(edit.promotedTo) || null,
+  recorded(root, edit.actor, (reg) => {
+    const e = mustFind(reg.mistakes, id, 'Mistake')
+    checkFresh(e, edit.expectedHash)
+    if (!MISTAKE_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+    const raw = setFrontMatter(e.raw, {
+      status: edit.status, tags: edit.tags,
+      superseded_by: oneLine(edit.supersededBy) || null, promoted_to: oneLine(edit.promotedTo) || null,
+    })
+    writeMistake(root, id, e.path, setBody(raw, edit.body), edit.today)
   })
-  writeMistake(root, id, e.path, setBody(raw, edit.body), edit.today)
 }
 
 /** `phase` is optional: leave it out to keep the file's phase, pass '' to empty it. */
-export interface MemoryEdit { agent: string; commit: string; phase?: string; body: string; expectedHash?: string; today: string }
+export interface MemoryEdit {
+  agent: string; commit: string; phase?: string; body: string; expectedHash?: string; today: string; actor?: string
+}
 
+/**
+ * Write a task's own memory file, `memory/<task id>.md`. A subtask whose notes were
+ * in its parent's memory file gets its own, and its `memory` field is pointed at it.
+ */
 export function saveMemory(root: string, taskId: string, edit: MemoryEdit): void {
-  const reg = loadRegister(root)
-  const task = mustFind(reg.tasks, taskId, 'Task')
-  const existing = reg.memory.find((m) => m.id === taskId)
-  const rel = existing?.path ?? `memory/${taskId}.md`
-  const fields: Record<string, string | null> = {
-    agent: oneLine(edit.agent) || null, updated: edit.today, commit: oneLine(edit.commit) || null,
-  }
-  if (edit.phase !== undefined) fields.phase = oneLine(edit.phase) || null
-  let raw: string
-  if (existing) {
-    checkFresh(existing, edit.expectedHash)
-    raw = setBody(setFrontMatter(existing.raw, fields), edit.body)
-  } else {
-    if (fields.phase === null) delete fields.phase
-    raw = renderDoc({ task: taskId, ...fields }, unix(edit.body).trim() ? unix(edit.body) : MEMORY_BODY)
-  }
-  writeAtomic(resolveInside(root, rel), raw)
-  upsertIndexLine(root, 'memory', {
-    id: taskId, title: titleOf(task), status: fields.agent ?? '', updated: edit.today, path: rel,
+  recorded(root, edit.actor, (reg) => {
+    const task = mustFind(reg.tasks, taskId, 'Task')
+    const existing = reg.memory.find((m) => m.id === taskId)
+    const rel = existing?.path ?? `memory/${taskId}.md`
+    const fields: Record<string, string | null> = {
+      agent: oneLine(edit.agent) || null, updated: edit.today, commit: oneLine(edit.commit) || null,
+    }
+    if (edit.phase !== undefined) fields.phase = oneLine(edit.phase) || null
+    let raw: string
+    if (existing) {
+      checkFresh(existing, edit.expectedHash)
+      raw = setBody(setFrontMatter(existing.raw, fields), edit.body)
+    } else {
+      if (fields.phase === null) delete fields.phase
+      raw = renderDoc({ task: taskId, ...fields }, unix(edit.body).trim() ? unix(edit.body) : MEMORY_BODY)
+    }
+    writeAtomic(resolveInside(root, rel), raw)
+    upsertIndexLine(root, 'memory', {
+      id: taskId, title: titleOf(task), status: fields.agent ?? '', updated: edit.today, path: rel,
+    })
+    if (parentOf(task) && !task.error && str(task.data.memory) !== rel) {
+      writeTask(root, task, setFrontMatter(task.raw, { memory: rel }))
+    }
   })
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const isDate = (s: string): boolean => DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+
+function checkSprintFields(name: string, start: string, end: string): void {
+  if (!oneLine(name)) throw new Error('A sprint needs a name')
+  if (!isDate(start) || !isDate(end)) throw new Error('A sprint\'s start and end must be dates written YYYY-MM-DD')
+  if (end < start) throw new Error('A sprint cannot end before it starts')
+}
+
+// The date in a sprint's index line is the day the file was last written; the file has no date of its own for it.
+function writeSprint(root: string, id: string, rel: string, raw: string, today: string): void {
+  writeAtomic(resolveInside(root, rel), raw)
+  const d = parseDoc(raw).data
+  upsertIndexLine(root, 'sprints', { id, title: str(d.name), status: str(d.status), updated: today, path: rel })
+}
+
+export interface NewSprint { name: string; start: string; end: string; goal: string; today: string }
+
+/** A new sprint starts `planned`. Its ID carries the day it starts. Creates sprints/ when the register has none. Returns the ID. */
+export function createSprint(root: string, s: NewSprint): string {
+  checkSprintFields(s.name, s.start, s.end)
+  const reg = loadRegister(root)
+  const id = nextSprintId(s.start, [...reg.sprints.map((e) => e.id), ...reg.indexes.sprints.map((l) => l.id)])
+  const name = oneLine(s.name)
+  const rel = `sprints/${id}-${slugify(name)}.md`
+  const data = { id, name, start: s.start, end: s.end, status: 'planned' }
+  writeSprint(root, id, rel, renderDoc(data, `## Goal\n${unix(s.goal).trim()}\n`), s.today)
+  return id
+}
+
+export interface SprintEdit {
+  name: string; start: string; end: string; status: string; body: string; expectedHash?: string; today: string
+}
+
+/** Throws ActiveSprintError when the status is `active` and another sprint already is. */
+export function updateSprint(root: string, id: string, edit: SprintEdit): void {
+  const reg = loadRegister(root)
+  const e = mustFind(reg.sprints, id, 'Sprint')
+  checkFresh(e, edit.expectedHash)
+  if (!SPRINT_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+  checkSprintFields(edit.name, edit.start, edit.end)
+  const active = reg.sprints.find((s) => s.id !== id && statusOf(s) === 'active')
+  if (edit.status === 'active' && active) {
+    throw new ActiveSprintError(`${active.id} is already active. Close it before starting ${id}.`)
+  }
+  const raw = setFrontMatter(e.raw, { name: oneLine(edit.name), start: edit.start, end: edit.end, status: edit.status })
+  writeSprint(root, id, e.path, setBody(raw, edit.body), edit.today)
 }

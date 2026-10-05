@@ -4,9 +4,9 @@ import type { PropsWithChildren } from 'hono/jsx'
 import { claimState } from '../core/health'
 import { list, str } from '../core/parse'
 import { PathEscapeError } from '../core/paths'
-import { type Entry, RULE_HEADING, ruleOf } from '../core/register'
+import { type Entry, RULE_HEADING, parentOf, ruleOf } from '../core/register'
 import {
-  MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
+  BlockedByParentError, MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
   createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
 } from '../core/write'
 import { type Deps, type Opened, formOf, identity, localDate, open, page, tagList, textOf } from './context'
@@ -238,6 +238,8 @@ function MemoryForm({ o, task, existing, v, hash, s }: { o: Opened; task: Entry;
 
 export function editRoutes(app: Hono, deps: Deps): void {
   const today = () => localDate(deps.now())
+  // Who a change is recorded under in the task's history: the person at the viewer.
+  const actorOf = (o: Opened) => identity(o.config) || 'unknown'
 
   const confirmNote = (who: string) => `This task is claimed by ${who} and the claim is live. Saving may overwrite work in progress.`
 
@@ -252,7 +254,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!v.title.trim()) return refuse('A task needs a title.')
     let id: string
     try {
-      id = createTask(o.root, { title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today() })
+      id = createTask(o.root, { title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today(), actor: actorOf(o) })
     } catch (e) {
       return refuse(messageOf(e))
     }
@@ -288,7 +290,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (other && !confirmed) return again({ needsConfirm: `${confirmNote(other)} Tick the box to save anyway.` }, 409)
     if (!v.title.trim()) return again({ error: 'A task needs a title.' }, 400)
     try {
-      updateTask(o.root, t.id, { title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today() })
+      updateTask(o.root, t.id, { title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o) })
     } catch (e) {
       if (e instanceof StaleError) {
         const now = open(c, deps)
@@ -304,7 +306,8 @@ export function editRoutes(app: Hono, deps: Deps): void {
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
     if (!f('title').trim()) throw new HTTPException(400, { message: 'A child task needs a title' })
-    addChild(o.root, t.id, f('title'), today())
+    if (parentOf(t)) throw new HTTPException(400, { message: `${t.id} is a subtask and cannot have subtasks. Add the work to ${parentOf(t)}.` })
+    addChild(o.root, t.id, f('title'), today(), actorOf(o))
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
 
@@ -315,7 +318,12 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!who) throw new HTTPException(400, { message: `${NEED_INITIALS} A claim is written as <name>/<initials>.` })
     const other = liveClaimByOther(o, t)
     if (other) throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live` })
-    claimTask(o.root, t.id, who, o.now, today())
+    try {
+      claimTask(o.root, t.id, who, o.now, today())
+    } catch (e) {
+      if (e instanceof BlockedByParentError) throw new HTTPException(409, { message: e.message })
+      throw e
+    }
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
 
@@ -327,7 +335,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (other && f('confirm') !== '1') {
       throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live. Tick the box on the task page to release it.` })
     }
-    releaseTask(o.root, t.id, today())
+    releaseTask(o.root, t.id, today(), actorOf(o))
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
 
@@ -347,7 +355,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!ruleOf({ body: v.body })) return refuse(`Write the rule under “${RULE_HEADING}”. Its first sentence becomes the index line.`)
     let id: string
     try {
-      id = createMistake(o.root, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today() })
+      id = createMistake(o.root, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today(), actor: actorOf(o) })
     } catch (e) {
       return refuse(messageOf(e))
     }
@@ -376,7 +384,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     try {
       updateMistake(o.root, m.id, {
         status: v.status, tags: tagList(v.tags), supersededBy: v.supersededBy, promotedTo: v.promotedTo,
-        body: textOf(v.body), expectedHash: hash, today: today(),
+        body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o),
       })
     } catch (e) {
       if (e instanceof StaleError) {
@@ -423,7 +431,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     // An empty hash means the form was opened when there was no file: if one has been written since, the save is stale too.
     if (hash !== hashOfMemory(existing)) return staleMemory(c, o, task.id, v.body)
     try {
-      saveMemory(o.root, task.id, { agent: v.agent, commit: v.commit, phase: v.phase, body: textOf(v.body), expectedHash: hash, today: today() })
+      saveMemory(o.root, task.id, { agent: v.agent, commit: v.commit, phase: v.phase, body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o) })
     } catch (e) {
       if (e instanceof StaleError) return staleMemory(c, open(c, deps), task.id, v.body)
       return page(c, <MemoryForm o={o} task={task} existing={existing} v={v} hash={hash} s={{ error: messageOf(e) }} />, 400)

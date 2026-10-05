@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { readHistory } from '../src/core/history'
 import { list, str } from '../src/core/parse'
 import { loadRegister } from '../src/core/register'
 import { MEMORY_BODY, MISTAKE_BODY } from '../src/core/write'
@@ -243,10 +244,62 @@ describe('children, claiming and releasing', () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
     expect(res.status).toBe(302)
     expect(task().body).toContain(`### ${TASK_ID}.1 — retry wrapper\n### ${TASK_ID}.2 — tune timeouts\n`)
-    expect(indexLines('tasks')).toEqual([`- ${TASK_ID} | Flaky e2e login test | in progress (codex/sz) | ${TODAY} | ${TASK_FILE}`])
+    // The child has its own file and index line, and the change is in the task's history under the person at the viewer.
+    const child = `${TASK_ID}.2`
+    const made = loadRegister(root).tasks.find((x) => x.id === child)!
+    expect([str(made.data.parent), str(made.data.status)]).toEqual([TASK_ID, 'open'])
+    expect(indexLines('tasks')).toEqual([
+      `- ${TASK_ID} | Flaky e2e login test | in progress (codex/sz) | ${TODAY} | ${TASK_FILE}`,
+      `- ${child} | tune timeouts | open | ${TODAY} | ${made.path}`,
+    ])
+    expect(readHistory(root, TASK_ID).map((e) => [e.actor, e.type, e.data])).toEqual([['salman/sz', 'child', { child }]])
     const empty = await post(`/p/demo/tasks/${TASK_ID}/children`, { title: ' ' })
     expect(empty.status).toBe(400)
     expect(task().body).not.toContain(`${TASK_ID}.3`)
+  })
+
+  it('does not add a child to a subtask, or show the form for it', async () => {
+    await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
+    const child = `${TASK_ID}.2`
+    const res = await post(`/p/demo/tasks/${child}/children`, { title: 'deeper' })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('is a subtask and cannot have subtasks')
+    expect((await get(`/p/demo/tasks/${child}`)).html).not.toContain('/children"')
+    expect(loadRegister(root).tasks).toHaveLength(2)
+  })
+
+  it('does not claim a subtask whose parent is blocked', async () => {
+    await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
+    const child = `${TASK_ID}.2`
+    fs.writeFileSync(path.join(root, TASK_FILE), read(TASK_FILE).replace('status: in progress', 'status: blocked'))
+    const res = await post(`/p/demo/tasks/${child}/claim`, {})
+    expect(res.status).toBe(409)
+    expect(await res.text()).toContain(`${child} cannot be claimed: its parent ${TASK_ID} is blocked`)
+    expect(str(loadRegister(root).tasks.find((x) => x.id === child)!.data.claimed_by)).toBe('')
+  })
+
+  it('refuses to mark a task done while a subtask is unfinished, and says why', async () => {
+    await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
+    setClaim('salman/sz')
+    const form = await get(`/p/demo/tasks/${TASK_ID}/edit`)
+    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky', status: 'done', tags: '', body: task().body, hash: hashIn(form.html) })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain(`cannot be done while a subtask is unfinished: ${TASK_ID}.2 is open`)
+    expect(str(task().data.status)).toBe('in progress')
+  })
+
+  it('offers in review as a status and records an edit in the history', async () => {
+    setClaim('salman/sz')
+    const form = await get(`/p/demo/tasks/${TASK_ID}/edit`)
+    expect(form.html).toContain('<option value="in review"')
+    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky e2e login test', status: 'in review', tags: 'e2e, auth', body: task().body, hash: hashIn(form.html) })
+    expect(res.status).toBe(302)
+    expect(str(task().data.status)).toBe('in review')
+    expect(readHistory(root, TASK_ID).map((e) => [e.actor, e.type, e.data])).toEqual([
+      ['salman/sz', 'changed', { field: 'status', from: 'in progress', to: 'in review' }],
+    ])
+    expect((await get('/p/demo/tasks?status=in+review')).html).toContain(TASK_ID)
+    expect((await get('/p/demo')).html).toContain('in review')
   })
 
   it('claims an unclaimed task as <name>/<initials> and makes an open task in progress', async () => {

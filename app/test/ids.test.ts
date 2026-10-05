@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { INITIALS, nextChildId, nextId, slugify } from '../src/core/ids'
+import { INITIALS, nextChildId, nextId, nextSprintId, slugify } from '../src/core/ids'
 
 describe('slugify', () => {
   it('makes a short kebab-case slug', () => {
@@ -34,6 +34,19 @@ describe('nextChildId', () => {
 
   it('ignores the commented-out example in the task template', () => {
     expect(nextChildId('T-1', '## Children\n<!-- ### T-1.1 — follow-up title -->\n')).toBe('T-1.1')
+  })
+})
+
+describe('nextChildId with other known IDs', () => {
+  it('counts past children that have a file or an index line but no heading', () => {
+    expect(nextChildId('T-1', '## Children\n### T-1.1 — a\n', ['T-1.3', 'T-1', 'T-10.9', 'T-2.7'])).toBe('T-1.4')
+  })
+})
+
+describe('nextSprintId', () => {
+  it('counts the sprints that start on a day', () => {
+    expect(nextSprintId('2026-10-06', [])).toBe('S-20261006-1')
+    expect(nextSprintId('2026-10-06', ['S-20261006-1', 'S-20261006-3', 'S-20261007-9', 'T-20261006-sz-8'])).toBe('S-20261006-4')
   })
 })
 

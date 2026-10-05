@@ -163,7 +163,7 @@ export function Chip({ tone, children }: PropsWithChildren<{ tone?: Tone }>) {
 
 export function statusTone(status: string): Tone | undefined {
   if (status === 'done' || status === 'promoted') return 'ok'
-  if (status === 'in progress' || status === 'active') return 'live'
+  if (status === 'in progress' || status === 'in review' || status === 'active') return 'live'
   if (status === 'blocked') return 'warn'
   return undefined
 }

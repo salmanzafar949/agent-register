@@ -32,7 +32,11 @@ only takes it off that list.
 
 - **Tasks:** create, edit the title, status, tags and body, add a child, claim
   and release. A new task starts `open` and unclaimed. Claiming an open task
-  makes it `in progress`.
+  makes it `in progress`. A child added here is a subtask with its own file. A
+  task cannot be saved as `done` while a subtask is unfinished, and a subtask
+  cannot be claimed while its parent is `blocked`.
+- **History:** every change made here is added to
+  `.register/history/<task id>.ndjson`, under your name and initials.
 - **Memory:** write or edit a task's memory file, including the agent, the
   commit and the optional phase.
 - **Mistakes:** record one for a task, and edit its status, tags,

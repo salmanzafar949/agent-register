@@ -384,7 +384,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <div class="split">
           <div class="stack">
             <Body e={t} />
-            {!t.error && (
+            {!t.error && !str(t.data.parent) && (
               <form method="post" action={`${base}/tasks/${enc(t.id)}/children`} class="row end">
                 <label class="grow">Add a child: follow-up work that belongs to this task<input type="text" name="title" id="child-title" required /></label>
                 <button type="submit" class="ghost">Add child</button>
