@@ -25,6 +25,9 @@ export interface NewEvent { type: EventType; actor?: string; at?: Date; data?: R
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
+/** False for an ID that could not name a history file (a space, a slash). Such a task has no history. */
+export const hasHistory = (taskId: string): boolean => FILE_NAME.test(taskId)
+
 /** A task's history file, relative to the register root. Throws when the ID could not be a file name. */
 export function historyPath(taskId: string): string {
   if (!FILE_NAME.test(taskId)) throw new Error(`"${taskId}" is not a task ID a history file can be named after`)

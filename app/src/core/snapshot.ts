@@ -1,4 +1,4 @@
-import { type EventType, type HistoryEvent, type Seen, appendEvent, readNewEvents } from './history'
+import { type EventType, type HistoryEvent, type Seen, appendEvent, hasHistory, readNewEvents } from './history'
 import { hashOf, list, str } from './parse'
 import { type Entry, type Register, childHeadings, childrenOf, loadRegister } from './register'
 
@@ -57,15 +57,16 @@ function printOf(reg: Register, t: Entry): TaskPrint {
 }
 
 /**
- * A print of every task in the register. A task whose file cannot be parsed has no
- * print. Pass the previous snapshot as `carry` to keep the last good print of such
+ * A print of every task in the register. A task whose file cannot be parsed, or whose ID cannot name a
+ * history file, has no print. Pass the previous snapshot as `carry` to keep the last good print of such
  * a task (an agent may be half-way through writing it), so that it is not reported
  * as new when it can be read again.
  */
 export function takeSnapshot(reg: Register, carry: Snapshot = {}): Snapshot {
   const snap: Snapshot = {}
   for (const t of reg.tasks) {
-    if (!t.error) snap[t.id] = printOf(reg, t)
+    // A task whose ID cannot name a history file is left out: it would make every record fail.
+    if (!t.error && hasHistory(t.id)) snap[t.id] = printOf(reg, t)
   }
   for (const [id, print] of Object.entries(carry)) {
     if (!snap[id]) snap[id] = print

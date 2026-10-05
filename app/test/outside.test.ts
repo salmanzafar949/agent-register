@@ -5,7 +5,7 @@ import { appendEvent, describeEvent, readHistory, readNewEvents } from '../src/c
 import { RegisterNotFoundError, loadRegister } from '../src/core/register'
 import { search } from '../src/core/search'
 import { recordOutsideChanges } from '../src/core/snapshot'
-import { claimTask, updateTask } from '../src/core/write'
+import { claimTask, moveTask, updateTask } from '../src/core/write'
 import { CHILD_ID, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixtureV3, makeProject } from './helpers'
 
 const setup = () => {
@@ -153,5 +153,27 @@ describe('search', () => {
   it('finds text in sprints', () => {
     const { root } = setup()
     expect(search(loadRegister(root), 'board on files').map((h) => h.path)).toEqual([SPRINT_FILE])
+  })
+})
+
+describe('a task whose ID cannot name a history file', () => {
+  const BAD = '---\nid: T bad/1\ntitle: bad id\nstatus: open\ntags: []\nupdated: 2026-10-06\n---\nbody\n'
+
+  it('does not stop the other tasks being recorded, and is recorded once', () => {
+    const { root, write, swap } = setup()
+    write('tasks/bad-id.md', BAD)
+    const first = recordOutsideChanges(root, undefined)
+    swap(TASK_FILE, 'status: in progress', 'status: in review')
+    write('tasks/bad-id.md', BAD.replace('status: open', 'status: done'))
+    const second = recordOutsideChanges(root, first.state)
+    expect(brief(second.events)).toEqual([['changed', 'codex/sz', { field: 'status', from: 'in progress', to: 'in review' }]])
+    expect(recordOutsideChanges(root, second.state).events).toEqual([])
+  })
+
+  it('can still be moved, and the move is not reported as an error after the file was written', () => {
+    const { root, write, read } = setup()
+    write('tasks/bad-id.md', BAD)
+    moveTask(root, 'T bad/1', 'in progress', '2026-10-06')
+    expect(read('tasks/bad-id.md')).toContain('status: in progress')
   })
 })
