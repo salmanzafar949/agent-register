@@ -208,6 +208,15 @@ export interface TaskEdit {
   priority?: string; sprint?: string; actor?: string
 }
 
+function checkDone(reg: Register, e: Entry): void {
+  const open = fileChildrenOf(reg, e).filter((c) => UNFINISHED_STATUSES.includes(statusOf(c)))
+  if (open.length) {
+    throw new UnfinishedChildrenError(
+      `${e.id} cannot be done while a subtask is unfinished: ${open.map((c) => `${c.id} is ${statusOf(c)}`).join(', ')}`,
+    )
+  }
+}
+
 /** Throws UnfinishedChildrenError when the status is `done` and a subtask with a file is not finished. */
 export function updateTask(root: string, id: string, edit: TaskEdit): void {
   recorded(root, edit.actor, (reg) => {
@@ -216,20 +225,29 @@ export function updateTask(root: string, id: string, edit: TaskEdit): void {
     if (!TASK_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
     checkPriority(edit.priority ?? '')
     checkSprint(reg, edit.sprint ?? '')
-    if (edit.status === 'done') {
-      const open = fileChildrenOf(reg, e).filter((c) => UNFINISHED_STATUSES.includes(statusOf(c)))
-      if (open.length) {
-        throw new UnfinishedChildrenError(
-          `${id} cannot be done while a subtask is unfinished: ${open.map((c) => `${c.id} is ${statusOf(c)}`).join(', ')}`,
-        )
-      }
-    }
+    if (edit.status === 'done') checkDone(reg, e)
     const changes: Record<string, unknown> = {
       title: oneLine(edit.title) || 'Untitled', status: edit.status, tags: edit.tags, updated: edit.today,
     }
     optional(e, changes, 'priority', edit.priority)
     optional(e, changes, 'sprint', edit.sprint)
     writeTask(root, e, setBody(setFrontMatter(e.raw, changes), edit.body))
+  })
+}
+
+/**
+ * Change a task's status and nothing else but its updated date. The file is read
+ * again here, so what an agent changed a moment ago (title, tags, body) is kept as
+ * it is. Same rules as updateTask: an unknown status, or `done` with an unfinished
+ * subtask, is refused. Nothing is written when the status is already the one asked for.
+ */
+export function moveTask(root: string, id: string, status: string, today: string, actor?: string): void {
+  recorded(root, actor, (reg) => {
+    const e = mustFind(reg.tasks, id, 'Task')
+    if (!TASK_STATUSES.includes(status)) throw new Error(`unknown status: ${status}`)
+    if (str(e.data.status) === status) return
+    if (status === 'done') checkDone(reg, e)
+    writeTask(root, e, setFrontMatter(e.raw, { status, updated: today }))
   })
 }
 

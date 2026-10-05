@@ -287,6 +287,40 @@ describe('moving a card', () => {
     expect(statusOf(CHILD_ID)).toBe('open')
   })
 
+  it('changes only the status and the date: what an agent wrote a moment before survives', async () => {
+    // The agent edits the file after the page has read it and before the move is written:
+    // the clock is asked in between.
+    let asked = 0
+    const racing = createApp({
+      now: () => {
+        if (++asked === 2) {
+          swap(CHILD_FILE, 'title: retry wrapper', 'title: retry wrapper, now with jitter')
+          swap(CHILD_FILE, 'tags: [e2e, auth]', 'tags: [e2e, auth, flaky]')
+          swap(CHILD_FILE, 'Retries are wrapped.', 'Retries are wrapped.\nAnd jittered.')
+        }
+        return NOW
+      },
+    })
+    const res = await racing.request(`/p/demo/tasks/${CHILD_ID}/move`, {
+      method: 'POST', body: new URLSearchParams({ status: 'in review' }), headers: { origin: 'http://localhost' },
+    })
+    expect(res.status).toBe(302)
+    const raw = read(CHILD_FILE)
+    expect(raw).toContain('title: retry wrapper, now with jitter')
+    expect(raw).toContain('tags: [e2e, auth, flaky]')
+    expect(raw).toContain('Retries are wrapped.\nAnd jittered.')
+    expect(statusOf(CHILD_ID)).toBe('in review')
+  })
+
+  it('leaves a title with a pipe, and a body with CRLF line ends, exactly as they were', async () => {
+    swap(CHILD_FILE, 'title: retry wrapper', 'title: "retry | wrapper"')
+    swap(CHILD_FILE, '## Goal\nRetries are wrapped.\n', '## Goal\r\nRetries are wrapped.\r\n')
+    await move(CHILD_ID, { status: 'in review' })
+    const raw = read(CHILD_FILE)
+    expect(raw).toContain('title: "retry | wrapper"')
+    expect(raw.endsWith('## Goal\r\nRetries are wrapped.\r\n')).toBe(true)
+  })
+
   it('moves a card with no initials saved, recorded as unknown', async () => {
     saveConfig({ initials: '', name: '', projects: [{ id: 'demo', name: 'Demo', path: project }] })
     expect((await move(CHILD_ID, { status: 'done' })).status).toBe(302)

@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono'
 import { type Board, type BoardCard, type BoardFilter, buildBoard } from '../core/board'
 import { list, str } from '../core/parse'
 import { type Entry, parentOf, priorityOf } from '../core/register'
-import { TASK_STATUSES, updateTask } from '../core/write'
+import { TASK_STATUSES, moveTask } from '../core/write'
 import { type Deps, type Opened, formOf, identity, localDate, open, page } from './context'
 import { find, liveClaimByOther, messageOf } from './edit-routes'
 import { Chip, plural } from './layout'
@@ -244,10 +244,7 @@ export function boardRoutes(app: Hono, deps: Deps): void {
     const other = liveClaimByOther(o, t)
     if (other && f('confirm') !== '1') return refuse({ confirm: { task: t, status, who: other } }, 409)
     try {
-      updateTask(o.root, t.id, {
-        title: str(t.data.title), status, tags: list(t.data.tags), body: t.body, today: localDate(deps.now()),
-        actor: identity(o.config) || 'unknown',
-      })
+      moveTask(o.root, t.id, status, localDate(deps.now()), identity(o.config) || 'unknown')
     } catch (e) {
       return refuse({ error: messageOf(e) }, 400)
     }
