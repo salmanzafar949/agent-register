@@ -17,7 +17,7 @@ missing below, and offer to run the register-check skill.
 
 ## Steps
 
-1. Create the four folders, each with an `index` file holding exactly these two
+1. Create the five folders, each with an `index` file holding exactly these two
    lines:
 
    ```
@@ -25,8 +25,9 @@ missing below, and offer to run the register-check skill.
    # id | title | status | last updated | path
    ```
 
-   The folders are `.register/tasks`, `.register/artifacts`, `.register/memory`
-   and `.register/mistakes`.
+   The folders are `.register/tasks`, `.register/artifacts`, `.register/memory`,
+   `.register/mistakes` and `.register/sprints`. Do not create
+   `.register/history`: tools create it when they first write to it.
 
 2. Add the block in [block.md](block.md) to the end of `AGENTS.md`, word for word.
    Create `AGENTS.md` if there is none. Replace the last two lines with the real
@@ -57,7 +58,7 @@ missing below, and offer to run the register-check skill.
 
 Open each of these and confirm it, one at a time:
 
-- `.register/` has four folders, each with an `index` holding the two header lines.
+- `.register/` has five folders, each with an `index` holding the two header lines.
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).
@@ -65,7 +66,7 @@ Open each of these and confirm it, one at a time:
 
 ## Do not
 
-- Create example tasks, memory or mistakes. The register starts empty.
+- Create example tasks, memory, mistakes or sprints. The register starts empty.
 - Reword the block. Agents on other tools rely on the same text.
 - Add any tool, package or script. The register is folders and markdown.
 

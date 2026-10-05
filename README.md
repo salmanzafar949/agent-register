@@ -41,8 +41,15 @@ project/
     ├── tasks/         # one file per task: goal, status, claim
     ├── artifacts/     # what each task produced
     ├── memory/        # what was done and decided, and the handoff
-    └── mistakes/      # what went wrong, root cause, rule for next time
+    ├── mistakes/      # what went wrong, root cause, rule for next time
+    ├── sprints/       # optional: which tasks are planned for when
+    └── history/       # optional: every change to a task, written by tools
 ```
+
+A task can have subtasks, each with its own file, status and claim, so several
+agents can work on parts of one task. A task moves through `open`,
+`in progress`, `in review` and `done`, or is `blocked` or `dropped`, and can carry
+a priority and a sprint.
 
 Every agent follows the same loop: **fetch → find the task → load its memory and
 matching mistakes → work → checkpoint → write back.**
@@ -51,8 +58,8 @@ matching mistakes → work → checkpoint → write back.**
 
 1. Create the folders:
    ```bash
-   mkdir -p .register/{tasks,artifacts,memory,mistakes}
-   for d in tasks artifacts memory mistakes; do
+   mkdir -p .register/{tasks,artifacts,memory,mistakes,sprints}
+   for d in tasks artifacts memory mistakes sprints; do
      printf '# id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
@@ -99,7 +106,7 @@ convention never needs it.
 - [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md): the block to paste into AGENTS.md
 - [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md): an optional work loop to paste under it
 - [`skills/`](skills/): skills that teach agents the convention
-- [`templates/`](templates/): task, memory, mistake and index templates
+- [`templates/`](templates/): task, memory, mistake, sprint and index templates
 - [`examples/AGENTS.md`](examples/AGENTS.md): a real, trimmed AGENTS.md
 
 ## Roadmap

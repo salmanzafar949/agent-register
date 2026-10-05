@@ -11,7 +11,7 @@ holds the spec and, under `app/`, a local viewer for registers.
   writes `.register/`.
 - `AGENTS-BLOCK.md`: the block projects paste into their own AGENTS.md.
 - `WORKFLOW-BLOCK.md`: an optional second block with a work loop.
-- `templates/`: task, memory, mistake and index templates.
+- `templates/`: task, memory, mistake, sprint and index templates.
 - `skills/`: skills that teach agents the convention. Plain markdown, nothing runs.
 - `examples/AGENTS.md`: a trimmed real-world AGENTS.md.
 - `docs/superpowers/specs/`: design specs for work in this repo.

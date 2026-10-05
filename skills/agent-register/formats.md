@@ -7,14 +7,17 @@
 | Task | `T-<YYYYMMDD>-<initials>-<n>` | `T-20261001-sz-1` |
 | Child task | `<parent id>.<n>` | `T-20261001-sz-1.1` |
 | Mistake | `M-<YYYYMMDD>-<initials>-<n>` | `M-20260928-ak-1` |
+| Sprint | `S-<YYYYMMDD>-<n>` | `S-20261006-1` |
 
 `<initials>` come from AGENTS.md. `<n>` is one more than the highest number in the
-index for the same date and initials, starting at 1. File names are
-`<id>-<slug>.md` with a short kebab-case slug.
+index for the same date and initials, starting at 1. A child's `<n>` counts the
+children of its parent; a child has no children of its own. A sprint's date is
+the day it starts and its `<n>` counts the sprints starting that day. File names
+are `<id>-<slug>.md` with a short kebab-case slug.
 
 ## Index line
 
-One line per entry in each folder's `index`. No field contains `|` or a line break.
+One line per entry in each folder's `index`. `history/` has no index. No field contains `|` or a line break.
 
 ```
 - <id> | <title> | <status> | <last updated> | <path>
@@ -26,6 +29,7 @@ One line per entry in each folder's `index`. No field contains `|` or a line bre
 | `memory/index` | the task title | the agent that last wrote it |
 | `artifacts/index` | the file name | the file type |
 | `mistakes/index` | the rule in one sentence | the status, then the tags: `active [auth, e2e]` |
+| `sprints/index` | the sprint name | `planned`, `active` or `closed` |
 
 ```
 - T-20261001-sz-1 | Flaky e2e login test | in progress (codex/sz) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
@@ -38,11 +42,13 @@ One line per entry in each folder's `index`. No field contains `|` or a line bre
 ---
 id: T-20261001-sz-1
 title: Flaky e2e login test
-status: in progress        # open | in progress | blocked | done | dropped
+status: in progress        # open | in progress | in review | blocked | done | dropped
 claimed_by: codex/sz       # <agent>/<initials>; empty when unclaimed
 claimed_at: 2026-10-01T09:12:00Z
 tags: [e2e, auth]
 updated: 2026-10-01
+priority: high             # optional: high | normal | low; none means normal
+sprint: S-20261006-1       # optional; none means backlog
 memory: memory/T-20261001-sz-1.md
 artifacts: [artifacts/T-20261001-sz-1/retry-report.md]
 mistakes: []
@@ -53,6 +59,44 @@ What done looks like.
 ## Children
 ### T-20261001-sz-1.1 — retry wrapper
 ```
+
+`in review` means the work is finished and waiting to be checked.
+
+## Subtask: `tasks/<parent id>.<n>-<slug>.md`
+
+A child is always one line under the parent's `## Children`:
+`### <child id> — <title>`. That line alone is an inline child, with no status or
+claim of its own. Give the child a file as well when it needs its own status and
+claim, for example so another agent can work on it:
+
+```markdown
+---
+id: T-20261001-sz-1.1
+title: retry wrapper
+parent: T-20261001-sz-1
+status: open
+claimed_by:
+claimed_at:
+tags: [e2e, auth]
+updated: 2026-10-01
+memory: memory/T-20261001-sz-1.md
+artifacts: []
+mistakes: []
+---
+## Goal
+What done looks like.
+```
+
+- It has its own line in `tasks/index`; its heading stays in the parent.
+- Its notes go in the parent's memory file, unless it has its own
+  `memory/<child id>.md`. The `memory` field names whichever file is used.
+- A mistake may link to the subtask or to its parent.
+- The parent cannot be `done` while a subtask with a file is `open`,
+  `in progress`, `in review` or `blocked`.
+- While the parent is `blocked`, every unfinished subtask counts as blocked and
+  must not be claimed. Do not write `blocked` into the subtasks: each keeps its
+  own status in its file, and is back at it when the parent is unblocked. A
+  blocked subtask blocks only itself.
 
 ## Memory: `memory/<task id>.md`
 
@@ -88,3 +132,26 @@ promoted_to:                # where the rule now lives: AGENTS.md, a test, a lin
 ## Fix
 ## Rule for next time
 ```
+
+## Sprint: `sprints/<id>-<slug>.md`
+
+Optional. A task joins a sprint by naming it in its `sprint` field. At most one
+sprint is `active`.
+
+```markdown
+---
+id: S-20261006-1
+name: Board foundations
+start: 2026-10-06
+end: 2026-10-19
+status: active              # planned | active | closed
+---
+## Goal
+What the sprint is for.
+```
+
+## History: `history/<task id>.ndjson`
+
+A log of every change to a task, one JSON object per line with `id`, `at`,
+`actor`, `type`, `task` and `data`. Tools write it. You never need to write it and
+must not edit it; you may read it to see how a task got to where it is.
