@@ -86,6 +86,13 @@ Claude Code reads `.claude/skills/`; Codex, Copilot CLI and Gemini CLI read
 `.agents/skills/`. Use `~/.claude/skills/` or `~/.agents/skills/` to have them in
 every project.
 
+## Viewer
+
+[`app/`](app/README.md) is a local web app for browsing, searching and editing a
+project's register. It reads and writes the same files and flags expired claims,
+broken links and index lines that are out of date. It is optional: the
+convention never needs it.
+
 ## Contents
 
 - [`SPEC.md`](SPEC.md): the full specification
