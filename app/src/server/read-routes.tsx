@@ -3,10 +3,15 @@ import path from 'node:path'
 import type { Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { Child, PropsWithChildren } from 'hono/jsx'
+import { subtaskProgress } from '../core/board'
 import { type Warning, type WarningKind, checkNotes, claimState } from '../core/health'
+import { type HistoryEvent, describeEvent, readHistory } from '../core/history'
 import { list, str } from '../core/parse'
 import { resolveInside } from '../core/paths'
-import { type ArtifactFile, type Entry, type Register, memoryOf } from '../core/register'
+import {
+  type ArtifactFile, type Entry, type Register, blockedByParent, childrenOf, effectiveSprint, memoryOf, parentOf, parentTaskOf, priorityOf,
+  sprintOf,
+} from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
 import { type Deps, type Opened, identity, open, page } from './context'
@@ -162,11 +167,13 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
   const me = identity(o.config)
   const who = str(t.data.claimed_by)
   const other = liveClaimByOther(o, t)
+  // A subtask cannot be taken while its parent is blocked.
+  const held = blockedByParent(o.reg, t)
   return (
     <div class="stack">
       <div class="row">
         <a class="btn" href={`${href}/edit`}>Edit</a>
-        {me && !other && (
+        {me && !other && !held && (
           <form method="post" action={`${href}/claim`}>
             <button type="submit" class="ghost" title={`Sets claimed_by to ${me} and claimed_at to now`}>
               {!who ? 'Claim' : who === me ? 'Refresh my claim' : 'Take over expired claim'}
@@ -184,6 +191,79 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
       </div>
       {!me && <p class="muted small">Set your initials under You on the <a href="/">Projects page</a> to claim tasks and create entries.</p>}
     </div>
+  )
+}
+
+const HISTORY_SHOWN = 200
+
+// A task's events, oldest first. A task whose ID cannot name a history file has none.
+function historyOf(root: string, t: Entry): HistoryEvent[] {
+  try {
+    return readHistory(root, t.id)
+  } catch {
+    return []
+  }
+}
+
+// `2026-10-06T10:00:00Z` as `2026-10-06 10:00:00 UTC`; anything else as it was written.
+const timeText = (at: string): string => (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(at) ? `${at.slice(0, 10)} ${at.slice(11, 19)} UTC` : at)
+
+/** A task's history, newest first, in plain words. */
+function Timeline({ events }: { events: HistoryEvent[] }) {
+  if (events.length === 0) return <p class="panel muted timeline-empty">No history yet. Changes made here, and changes agents make to the files while the viewer is running, are listed here.</p>
+  const shown = events.slice(-HISTORY_SHOWN).reverse()
+  return (
+    <>
+      {events.length > shown.length && <p class="muted small">Showing the latest {shown.length} of {events.length} events. The rest are in the history file.</p>}
+      <ol class="timeline">
+        {shown.map((e) => {
+          const type = String(e.type)
+          // A claim or a release already names who did it.
+          const named = type === 'claimed' || type === 'released'
+          return (
+            <li class="timeline-event" data-type={type}>
+              <time class="timeline-time" datetime={e.at}>{timeText(e.at)}</time>
+              <span class="timeline-text">{describeEvent(e)}</span>
+              {!named && <span class="timeline-actor">by {str(e.actor) || 'unknown'}</span>}
+            </li>
+          )
+        })}
+      </ol>
+    </>
+  )
+}
+
+function Subtasks({ o, t }: { o: Opened; t: Entry }) {
+  const children = childrenOf(o.reg, t)
+  if (children.length === 0) return null
+  const progress = subtaskProgress(o.reg, t)
+  return (
+    <>
+      <div class="row">
+        <h2>Subtasks</h2>
+        {progress && <Chip tone={progress.done === progress.total ? 'ok' : undefined} name="progress">{progress.done}/{progress.total} done</Chip>}
+        {progress && progress.blocked > 0 && <Chip tone="warn" name="blocked-subtasks">{progress.blocked} blocked</Chip>}
+      </div>
+      <ul class="subtasks">
+        {children.map((child) => child.task ? (
+          <li class="subtask-card" data-id={child.id}>
+            <a class="mono small" href={`${baseOf(o)}/tasks/${enc(child.id)}`}>{child.id}</a>
+            <span class="subtask-title">{child.title}</span>
+            <span class="chips">
+              <Status value={child.task.data.status} />
+              {blockedByParent(o.reg, child.task) && <Chip tone="warn" name="blocked-by-parent">blocked by parent</Chip>}
+            </span>
+            <span class="small"><Claim o={o} t={child.task} /></span>
+          </li>
+        ) : (
+          <li class="subtask-card is-inline" data-id={child.id}>
+            <span class="mono small">{child.id}</span>
+            <span class="subtask-title">{child.title || <span class="muted">untitled</span>}</span>
+            <span class="muted small">a line in this task, with no file or status of its own</span>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
@@ -382,13 +462,33 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const mistakeLine = (m: Entry) => (
       <div><a class="mono" href={`${base}/mistakes/${enc(m.id)}`}>{m.id}</a> <Status value={m.data.status} /><br /><span class="small">{m.title}</span></div>
     )
+    const parentId = parentOf(t)
+    const parent = parentTaskOf(o.reg, t)
+    const held = blockedByParent(o.reg, t)
+    const sprintId = effectiveSprint(o.reg, t)
+    const sprint = o.reg.sprints.find((s) => s.id === sprintId)
+    const priority = priorityOf(t)
     return page(c, (
       <Shell o={o} title={t.title} section="tasks">
         <p class="crumb"><a href={`${base}/tasks`}>Tasks</a> / <span class="mono">{t.id}</span></p>
+        {parentId && (
+          <p class="muted small card-parent">
+            Subtask of {parent
+              ? <><a class="mono" href={`${base}/tasks/${enc(parentId)}`}>{parentId}</a>: {parent.title}</>
+              : <><span class="mono">{parentId}</span> <Chip tone="bad">not found</Chip></>}
+          </p>
+        )}
         <div class="row">
           <h1>{t.title}</h1>
           <Status value={t.data.status} />
+          {held && <Chip tone="warn" name="blocked-by-parent">blocked by parent</Chip>}
         </div>
+        {held && (
+          <p class="note blocked-by-parent">
+            Blocked by its parent <a class="mono" href={`${base}/tasks/${enc(parentId)}`}>{parentId}</a>, which is blocked. Its own status is{' '}
+            <Status value={t.data.status} /> and it goes back to that, with nothing to change, when the parent is unblocked. It cannot be claimed until then.
+          </p>
+        )}
         <Notes warnings={warningsOf(o, t)} />
         {!t.error && <TaskActions o={o} t={t} hasMemory={Boolean(memory)} />}
         <div class="split">
@@ -400,11 +500,21 @@ export function readRoutes(app: Hono, deps: Deps): void {
                 <button type="submit" class="ghost">Add child</button>
               </form>
             )}
+            {!t.error && <Subtasks o={o} t={t} />}
+            <h2>History</h2>
+            <Timeline events={historyOf(o.root, t)} />
           </div>
           <dl class="panel">
             <dt>Claim</dt><dd><Claim o={o} t={t} /></dd>
             {str(t.data.claimed_at) && <><dt>Claimed at</dt><dd class="mono">{str(t.data.claimed_at)}</dd></>}
             <dt>Tags</dt><dd><Tags tags={tags} /></dd>
+            <dt>Sprint</dt>
+            <dd>{!sprintId ? <span class="muted">backlog</span>
+              : sprint ? <a href={`${base}/sprints/${enc(sprint.id)}`}>{sprint.title}</a>
+              : <><span class="mono">{sprintId}</span> <Chip tone="bad">not found</Chip></>}
+              {sprintId && !sprintOf(t) && <> <span class="muted small">from its parent</span></>}</dd>
+            <dt>Priority</dt>
+            <dd>{priority === 'normal' ? 'normal' : <Chip tone={priority === 'high' ? 'bad' : undefined} name="priority">{priority}</Chip>}</dd>
             <dt>Updated</dt><dd class="mono">{str(t.data.updated) || <span class="muted">unknown</span>}</dd>
             <dt>Memory</dt>
             <dd>{memory
