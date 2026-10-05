@@ -1,0 +1,333 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parseDoc, str, list } from '../src/core/parse'
+import { loadRegister } from '../src/core/register'
+import {
+  NotFoundError, StaleError, addChild, claimTask, createMistake, createTask, hashOf, releaseTask,
+  saveMemory, setBody, setFrontMatter, updateMistake, updateTask, upsertIndexLine,
+} from '../src/core/write'
+import { HEADER, MISTAKE_FILE, MISTAKE_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, makeProject, tempDir } from './helpers'
+
+const read = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
+
+describe('setFrontMatter', () => {
+  it('changes only the named fields and keeps lists inline', () => {
+    const out = setFrontMatter('---\nid: T-1\nstatus: open\ntags: [a]\nclaimed_by: x\n---\nbody\n', {
+      status: 'done', tags: ['a', 'b'], claimed_by: null,
+    })
+    expect(out).toBe('---\nid: T-1\nstatus: done\ntags: [a, b]\nclaimed_by:\n---\nbody\n')
+  })
+
+  it('keeps the comments the templates put after a field', () => {
+    const raw = '---\nstatus: open               # open | in progress | blocked\nclaimed_by:                # <agent>/<initials>\ncommit: 3f2a9c1   # HEAD\n---\nbody\n'
+    const out = setFrontMatter(raw, { status: 'done', claimed_by: 'codex/sz', commit: '1234567' })
+    expect(out).toContain('# open | in progress | blocked')
+    expect(out).toContain('# <agent>/<initials>')
+    expect(out).toContain('# HEAD')
+    const d = parseDoc(out).data
+    expect([str(d.status), str(d.claimed_by), str(d.commit)]).toEqual(['done', 'codex/sz', '1234567'])
+  })
+
+  it('adds a field that was not there and refuses a file it cannot parse', () => {
+    expect(setFrontMatter('---\nid: T-1\n---\n', { updated: '2026-10-03' })).toBe('---\nid: T-1\nupdated: 2026-10-03\n---\n')
+    expect(() => setFrontMatter('no front matter', { a: 1 })).toThrow(/no front matter/)
+    expect(() => setFrontMatter('---\ntags: [a\n---\n', { a: 1 })).toThrow(/cannot be parsed/)
+    expect(() => setFrontMatter('---\n- a\n---\n', { a: 1 })).toThrow(/not a list of fields/)
+  })
+})
+
+describe('setBody', () => {
+  it('replaces the body and stores it with \\n line endings', () => {
+    expect(setBody('---\r\nid: T-1\r\n---\r\nold\r\n', 'new\r\nbody\r\n')).toBe('---\nid: T-1\n---\nnew\nbody\n')
+  })
+})
+
+describe('upsertIndexLine', () => {
+  it('replaces only the matching line and appends new ones', () => {
+    const { root } = makeProject({ 'tasks/index': `${HEADER}- T-1 | one | open | 2026-10-01 | tasks/T-1-one.md\n- T-2 | two | open | 2026-10-01 | tasks/T-2-two.md\n` })
+    upsertIndexLine(root, 'tasks', { id: 'T-1', title: 'one', status: 'done', updated: '2026-10-03', path: 'tasks/T-1-one.md' })
+    upsertIndexLine(root, 'tasks', { id: 'T-3', title: 'three', status: 'open', updated: '2026-10-03', path: 'tasks/T-3-three.md' })
+    expect(read(root, 'tasks/index')).toBe(
+      `${HEADER}- T-1 | one | done | 2026-10-03 | tasks/T-1-one.md\n- T-2 | two | open | 2026-10-01 | tasks/T-2-two.md\n- T-3 | three | open | 2026-10-03 | tasks/T-3-three.md\n`,
+    )
+  })
+
+  it('creates a missing index with the header', () => {
+    const { root } = makeProject()
+    fs.rmSync(path.join(root, 'tasks', 'index'))
+    upsertIndexLine(root, 'tasks', { id: 'T-1', title: 'one', status: 'open', updated: '2026-10-03', path: 'tasks/T-1-one.md' })
+    expect(read(root, 'tasks/index')).toMatch(/^# One line per entry[\s\S]*\n- T-1 \| one \| open/)
+  })
+
+  it('finds a line whatever its spacing and does not match an ID that only starts the same', () => {
+    const { root } = makeProject({ 'tasks/index': `${HEADER}- T-10 | ten | open | 2026-10-01 | tasks/T-10-ten.md\n-  T-1|one|open|2026-10-01|tasks/T-1-one.md\n` })
+    upsertIndexLine(root, 'tasks', { id: 'T-1', title: 'one', status: 'done', updated: '2026-10-03', path: 'tasks/T-1-one.md' })
+    expect(read(root, 'tasks/index')).toBe(
+      `${HEADER}- T-10 | ten | open | 2026-10-01 | tasks/T-10-ten.md\n- T-1 | one | done | 2026-10-03 | tasks/T-1-one.md\n`,
+    )
+  })
+
+  it('never writes a pipe or a line break inside a field', () => {
+    const { root } = makeProject()
+    upsertIndexLine(root, 'mistakes', { id: 'M-1', title: 'a | b\nc', status: 'active [x|y]', updated: '2026-10-03', path: 'mistakes/M-1-a.md' })
+    expect(read(root, 'mistakes/index')).toBe(`${HEADER}- M-1 | a b c | active [x y] | 2026-10-03 | mistakes/M-1-a.md\n`)
+  })
+
+  it('keys artifact lines on the path, since one task has many', () => {
+    const { root } = makeProject(fixture())
+    upsertIndexLine(root, 'artifacts', { id: TASK_ID, title: 'Log', status: 'log', updated: '2026-10-03', path: `artifacts/${TASK_ID}/run.log` })
+    upsertIndexLine(root, 'artifacts', { id: TASK_ID, title: 'Retry report v2', status: 'report', updated: '2026-10-03', path: `artifacts/${TASK_ID}/retry-report.md` })
+    expect(read(root, 'artifacts/index')).toBe(
+      `${HEADER}- ${TASK_ID} | Retry report v2 | report | 2026-10-03 | artifacts/${TASK_ID}/retry-report.md\n- ${TASK_ID} | Log | log | 2026-10-03 | artifacts/${TASK_ID}/run.log\n`,
+    )
+  })
+})
+
+describe('tasks', () => {
+  it('creates a task file and its index line', () => {
+    const { root } = makeProject(fixture())
+    const id = createTask(root, { title: 'Rate-limit refunds', tags: ['api'], goal: 'Refunds are limited.', initials: 'sz', today: '2026-10-03' })
+    expect(id).toBe('T-20261003-sz-1')
+    const task = loadRegister(root).tasks.find((t) => t.id === id)!
+    expect(task.path).toBe('tasks/T-20261003-sz-1-rate-limit-refunds.md')
+    expect(task.error).toBeUndefined()
+    expect(str(task.data.status)).toBe('open')
+    expect(str(task.data.memory)).toBe('memory/T-20261003-sz-1.md')
+    expect(task.body).toBe('## Goal\nRefunds are limited.\n\n## Children\n')
+    expect(read(root, 'tasks/index')).toContain('- T-20261003-sz-1 | Rate-limit refunds | open | 2026-10-03 | tasks/T-20261003-sz-1-rate-limit-refunds.md')
+  })
+
+  it('numbers past IDs that exist only in the index', () => {
+    const { root } = makeProject({ 'tasks/index': `${HEADER}- T-20261003-sz-3 | gone | done | 2026-10-03 | tasks/gone.md\n` })
+    expect(createTask(root, { title: 'x', tags: [], goal: '', initials: 'sz', today: '2026-10-03' })).toBe('T-20261003-sz-4')
+  })
+
+  it('flattens a title with a pipe or line break', () => {
+    const { root } = makeProject()
+    const id = createTask(root, { title: 'a | b\nc', tags: [], goal: '', initials: 'sz', today: '2026-10-03' })
+    const reg = loadRegister(root)
+    expect(str(reg.tasks[0].data.title)).toBe('a b c')
+    expect(reg.indexes.tasks).toEqual([{ id, title: 'a b c', status: 'open', updated: '2026-10-03', path: reg.tasks[0].path }])
+  })
+
+  it('refuses initials or a date that would not make a valid ID', () => {
+    const { root } = makeProject()
+    const t = { title: 'x', tags: [], goal: '', initials: 'sz', today: '2026-10-03' }
+    expect(() => createTask(root, { ...t, initials: '../x' })).toThrow(/initials/)
+    expect(() => createTask(root, { ...t, initials: '' })).toThrow(/initials/)
+    expect(() => createTask(root, { ...t, today: '03/10/2026' })).toThrow(/date/)
+    expect(loadRegister(root).tasks).toEqual([])
+    expect(createTask(root, { ...t, initials: 'SZ' })).toBe('T-20261003-sz-1')
+  })
+
+  it('updates fields, body and the index line', () => {
+    const { root } = makeProject(fixture())
+    updateTask(root, TASK_ID, { title: 'Flaky login', status: 'blocked', tags: ['e2e'], body: '## Goal\r\nNew goal.\r\n', today: '2026-10-03' })
+    const task = loadRegister(root).tasks[0]
+    expect(str(task.data.title)).toBe('Flaky login')
+    expect(str(task.data.updated)).toBe('2026-10-03')
+    expect(list(task.data.tags)).toEqual(['e2e'])
+    expect(task.body).toBe('## Goal\nNew goal.\n')
+    expect(str(task.data.claimed_by)).toBe('codex')
+    expect(read(root, 'tasks/index')).toBe(`${HEADER}- ${TASK_ID} | Flaky login | blocked (codex) | 2026-10-03 | ${TASK_FILE}\n`)
+  })
+
+  it('writes the index status as <status> (<claimed_by>) for an agent/initials claim', () => {
+    const { root } = makeProject(fixtureV2())
+    updateTask(root, TASK_ID, { title: 'Flaky login', status: 'blocked', tags: ['e2e'], body: 'b\n', today: '2026-10-03' })
+    expect(str(loadRegister(root).tasks[0].data.claimed_by)).toBe('codex/sz')
+    expect(read(root, 'tasks/index')).toBe(`${HEADER}- ${TASK_ID} | Flaky login | blocked (codex/sz) | 2026-10-03 | ${TASK_FILE}\n`)
+  })
+
+  it('rejects a save when the file changed after it was read', () => {
+    const { root } = makeProject(fixture())
+    const hash = hashOf(read(root, TASK_FILE))
+    fs.appendFileSync(path.join(root, TASK_FILE), '\nAn agent wrote this.\n')
+    const edit = { title: 't', status: 'open', tags: [], body: 'mine', expectedHash: hash, today: '2026-10-03' }
+    expect(() => updateTask(root, TASK_ID, edit)).toThrow(StaleError)
+    expect(read(root, TASK_FILE)).toContain('An agent wrote this.')
+  })
+
+  it('rejects unknown statuses and unknown tasks', () => {
+    const { root } = makeProject(fixture())
+    const edit = { title: 't', status: 'nope', tags: [], body: '', today: '2026-10-03' }
+    expect(() => updateTask(root, TASK_ID, edit)).toThrow(/unknown status/)
+    expect(() => updateTask(root, 'T-missing', { ...edit, status: 'open' })).toThrow(NotFoundError)
+  })
+
+  it('adds a child under Children', () => {
+    const { root } = makeProject(fixture())
+    expect(addChild(root, TASK_ID, 'tune timeouts', '2026-10-03')).toBe(`${TASK_ID}.2`)
+    expect(loadRegister(root).tasks[0].body).toMatch(new RegExp(`### ${TASK_ID}\\.1 — retry wrapper\\n### ${TASK_ID}\\.2 — tune timeouts\\n$`))
+  })
+
+  it('adds a child inside Children when another section follows, or when there is no Children yet', () => {
+    const files = fixture()
+    files[TASK_FILE] = files[TASK_FILE].replace(/$/, '\n## Notes\nKeep me last.\n')
+    const { root } = makeProject(files)
+    addChild(root, TASK_ID, 'a | b', '2026-10-03')
+    expect(loadRegister(root).tasks[0].body).toMatch(
+      new RegExp(`### ${TASK_ID}\\.1 — retry wrapper\\n### ${TASK_ID}\\.2 — a b\\n\\n## Notes\\nKeep me last\\.\\n$`),
+    )
+    const bare = makeProject({ 'tasks/T-1-one.md': '---\nid: T-1\ntitle: one\nstatus: open\n---\n## Goal\nG.\n' }).root
+    expect(addChild(bare, 'T-1', 'first', '2026-10-03')).toBe('T-1.1')
+    expect(loadRegister(bare).tasks[0].body).toBe('## Goal\nG.\n\n## Children\n### T-1.1 — first\n')
+  })
+
+  it('claims and releases', () => {
+    const { root } = makeProject(fixture())
+    releaseTask(root, TASK_ID, '2026-10-03')
+    let task = loadRegister(root).tasks[0]
+    expect(str(task.data.claimed_by)).toBe('')
+    expect(str(task.data.claimed_at)).toBe('')
+    expect(task.raw).toContain('claimed_by:\nclaimed_at:\n')
+    expect(read(root, 'tasks/index')).toContain('| in progress | 2026-10-03 |')
+    claimTask(root, TASK_ID, 'salman', new Date('2026-10-03T10:00:00Z'), '2026-10-03')
+    task = loadRegister(root).tasks[0]
+    expect(str(task.data.claimed_by)).toBe('salman')
+    expect(str(task.data.claimed_at)).toBe('2026-10-03T10:00:00Z')
+    expect(read(root, 'tasks/index')).toContain('| in progress (salman) |')
+  })
+
+  it('claims as agent/initials, moves an open task to in progress and refuses an empty name', () => {
+    const { root } = makeProject()
+    const id = createTask(root, { title: 'x', tags: [], goal: '', initials: 'sz', today: '2026-10-03' })
+    expect(() => claimTask(root, id, '  ', new Date(), '2026-10-03')).toThrow(/claimed_by/)
+    claimTask(root, id, 'codex/sz', new Date('2026-10-03T10:00:00.123Z'), '2026-10-03')
+    const task = loadRegister(root).tasks[0]
+    expect(str(task.data.claimed_by)).toBe('codex/sz')
+    expect(str(task.data.status)).toBe('in progress')
+    expect(read(root, 'tasks/index')).toBe(`${HEADER}- ${id} | x | in progress (codex/sz) | 2026-10-03 | ${task.path}\n`)
+  })
+})
+
+describe('mistakes', () => {
+  const RULE_BODY = '## What happened\nCache.\n\n## Rule for next time\nClear the cache | before\neach run. It goes stale overnight.\n'
+
+  it('creates a mistake, indexes it by its rule and tags, and links it from its task', () => {
+    const { root } = makeProject(fixture())
+    const id = createMistake(root, { taskId: TASK_ID, summary: 'Stale cache', tags: ['e2e', 'ci'], body: RULE_BODY, initials: 'sz', today: '2026-10-03' })
+    expect(id).toBe('M-20261003-sz-1')
+    const rel = 'mistakes/M-20261003-sz-1-stale-cache.md'
+    const reg = loadRegister(root)
+    const m = reg.mistakes.find((x) => x.id === id)!
+    expect(m.path).toBe(rel)
+    expect(m.error).toBeUndefined()
+    expect(str(m.data.status)).toBe('active')
+    expect(str(m.data.task)).toBe(TASK_ID)
+    expect(m.title).toBe('Clear the cache before each run.')
+    // The task's mistakes field holds paths (spec v0.2); the older ID entry is left as it was.
+    expect(list(reg.tasks[0].data.mistakes)).toEqual([MISTAKE_ID, rel])
+    expect(read(root, 'mistakes/index')).toContain(`- ${id} | Clear the cache before each run. | active [e2e, ci] | 2026-10-03 | ${rel}\n`)
+    // The task keeps its claim in its own index line.
+    expect(read(root, 'tasks/index')).toBe(`${HEADER}- ${TASK_ID} | Flaky e2e login test | in progress (codex) | 2026-10-03 | ${TASK_FILE}\n`)
+  })
+
+  it('uses the slug in the index line when the rule is empty, and the template when the body is', () => {
+    const { root } = makeProject(fixture())
+    const id = createMistake(root, { taskId: TASK_ID, summary: 'Stale cache', tags: [], body: '', initials: 'sz', today: '2026-10-03' })
+    const m = loadRegister(root).mistakes.find((x) => x.id === id)!
+    expect(m.body).toContain('## Rule for next time\n')
+    expect(m.title).toBe('stale cache')
+    expect(read(root, 'mistakes/index')).toContain(`- ${id} | stale cache | active [] | 2026-10-03 | ${m.path}\n`)
+  })
+
+  it('refuses a mistake for a task that does not exist', () => {
+    const { root } = makeProject(fixture())
+    const m = { taskId: 'T-missing', summary: 's', tags: [], body: '', initials: 'sz', today: '2026-10-03' }
+    expect(() => createMistake(root, m)).toThrow(NotFoundError)
+  })
+
+  it('updates status and tags and rewrites the index line from the file', () => {
+    const { root } = makeProject(fixture())
+    const body = read(root, MISTAKE_FILE).split('---\n')[2]
+    updateMistake(root, MISTAKE_ID, { status: 'promoted', tags: ['auth', 'e2e'], supersededBy: '', promotedTo: 'AGENTS.md', body, today: '2026-10-03' })
+    const m = loadRegister(root).mistakes[0]
+    expect(str(m.data.status)).toBe('promoted')
+    expect(str(m.data.promoted_to)).toBe('AGENTS.md')
+    expect(str(m.data.date)).toBe('2026-09-28')
+    // The old-shape line (a title, no tags) becomes the v0.2 shape; the date stays the mistake's date.
+    expect(read(root, 'mistakes/index')).toBe(
+      `${HEADER}- ${MISTAKE_ID} | Refresh the token before each login step. | promoted [auth, e2e] | 2026-09-28 | ${MISTAKE_FILE}\n`,
+    )
+  })
+
+  it('falls back to the slug in the index line when an edit empties the rule', () => {
+    const { root } = makeProject(fixture())
+    updateMistake(root, MISTAKE_ID, { status: 'superseded', tags: ['auth'], supersededBy: 'M-2', promotedTo: '', body: 'b\r\n', today: '2026-10-03' })
+    const m = loadRegister(root).mistakes[0]
+    expect(m.body).toBe('b\n')
+    expect(str(m.data.superseded_by)).toBe('M-2')
+    expect(read(root, 'mistakes/index')).toContain(`- ${MISTAKE_ID} | token expiry | superseded [auth] | 2026-09-28 |`)
+  })
+
+  it('rejects unknown statuses and stale edits', () => {
+    const { root } = makeProject(fixture())
+    const edit = { status: 'nope', tags: [], supersededBy: '', promotedTo: '', body: '', today: '2026-10-03' }
+    expect(() => updateMistake(root, MISTAKE_ID, edit)).toThrow(/unknown status/)
+    expect(() => updateMistake(root, MISTAKE_ID, { ...edit, status: 'active', expectedHash: 'x' })).toThrow(StaleError)
+    expect(() => updateMistake(root, 'M-missing', { ...edit, status: 'active' })).toThrow(NotFoundError)
+  })
+})
+
+describe('memory', () => {
+  it('creates a memory file for a task that has none', () => {
+    const { root } = makeProject(fixture())
+    const id = createTask(root, { title: 'New', tags: [], goal: '', initials: 'sz', today: '2026-10-03' })
+    saveMemory(root, id, { agent: 'salman', commit: 'abc1234', body: '## Done\nStarted.\n', today: '2026-10-03' })
+    const mem = loadRegister(root).memory.find((m) => m.id === id)!
+    expect(mem.path).toBe(`memory/${id}.md`)
+    expect(parseDoc(mem.raw).data).toEqual({ task: id, agent: 'salman', updated: '2026-10-03', commit: 'abc1234' })
+    expect(read(root, 'memory/index')).toContain(`- ${id} | New | salman | 2026-10-03 | memory/${id}.md`)
+  })
+
+  it('updates an existing memory file and checks for stale edits', () => {
+    const { root } = makeProject(fixture())
+    const rel = `memory/${TASK_ID}.md`
+    const hash = hashOf(read(root, rel))
+    saveMemory(root, TASK_ID, { agent: 'salman', commit: '', body: '## Done\nMore.\n', expectedHash: hash, today: '2026-10-03' })
+    expect(loadRegister(root).memory[0].body).toBe('## Done\nMore.\n')
+    expect(() => saveMemory(root, TASK_ID, { agent: 'x', commit: '', body: 'y', expectedHash: hash, today: '2026-10-03' })).toThrow(StaleError)
+  })
+
+  it('refuses memory for a task that does not exist', () => {
+    const { root } = makeProject(fixture())
+    expect(() => saveMemory(root, '../tasks/x', { agent: 'a', commit: '', body: '', today: '2026-10-03' })).toThrow(NotFoundError)
+  })
+
+  it('keeps the phase unless the edit names one', () => {
+    const { root } = makeProject(fixtureV2())
+    const edit = { agent: 'claude-code', commit: '1234567', body: 'b\n', today: '2026-10-03' }
+    saveMemory(root, TASK_ID, edit)
+    let mem = loadRegister(root).memory[0]
+    expect(mem.phase).toBe('build')
+    expect(str(mem.data.commit)).toBe('1234567')
+    saveMemory(root, TASK_ID, { ...edit, phase: 'review' })
+    expect(loadRegister(root).memory[0].phase).toBe('review')
+    saveMemory(root, TASK_ID, { ...edit, phase: '' })
+    mem = loadRegister(root).memory[0]
+    expect(mem.phase).toBeUndefined()
+    expect(mem.raw).toContain('phase:\n')
+  })
+
+  it('writes the phase into a new memory file when given', () => {
+    const { root } = makeProject()
+    const id = createTask(root, { title: 'New', tags: [], goal: '', initials: 'sz', today: '2026-10-03' })
+    saveMemory(root, id, { agent: 'codex', commit: '', body: '', phase: 'research', today: '2026-10-03' })
+    const mem = loadRegister(root).memory[0]
+    expect(mem.phase).toBe('research')
+    expect(mem.body).toBe('## Done\n\n## Decisions\n\n## Files touched\n\n## Next step\n')
+  })
+})
+
+describe('confinement', () => {
+  it('does not write through a linked folder that leaves the register', () => {
+    const { root } = makeProject(fixture())
+    const outside = tempDir()
+    fs.rmSync(path.join(root, 'memory'), { recursive: true })
+    fs.symlinkSync(outside, path.join(root, 'memory'))
+    expect(() => saveMemory(root, TASK_ID, { agent: 'a', commit: '', body: 'x', today: '2026-10-03' })).toThrow(/outside the register/)
+    expect(fs.readdirSync(outside)).toEqual([])
+  })
+})
