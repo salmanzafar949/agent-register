@@ -1,13 +1,12 @@
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Document, isMap, isNode, isSeq, parseDocument, visit } from 'yaml'
 import { INITIALS, nextChildId, nextId, slugify } from './ids'
-import { FRONT_MATTER, type IndexLine, formatIndexLine, list, oneLine, parseDoc, str } from './parse'
+import { FRONT_MATTER, type IndexLine, formatIndexLine, hashOf, list, oneLine, parseDoc, str } from './parse'
 import { resolveInside } from './paths'
 import { type Entry, type Folder, TASK_STATUSES, loadRegister, titleOf } from './register'
 
-export { TASK_STATUSES, oneLine }
+export { TASK_STATUSES, hashOf, oneLine }
 
 export class StaleError extends Error {}
 export class NotFoundError extends Error {}
@@ -20,8 +19,6 @@ export const MISTAKE_BODY =
 export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Files touched\n\n## Next step\n'
 
 const YAML_OUT = { nullStr: '', lineWidth: 0, flowCollectionPadding: false }
-
-export const hashOf = (raw: string): string => crypto.createHash('sha256').update(raw).digest('hex')
 
 const unix = (s: string): string => s.replace(/\r\n?/g, '\n')
 

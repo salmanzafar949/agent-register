@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { parseDocument, visit } from 'yaml'
 
 export const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/
@@ -33,6 +34,10 @@ export function parseDoc(raw: string): Parsed {
     return { data: {}, body: m[2], error: `front matter cannot be parsed: ${reason}` }
   }
 }
+
+/** The SHA-256 of a text, in hex. With `empty` given, that is returned for an empty text. */
+export const hashOf = (raw: string, empty?: string): string =>
+  raw === '' && empty !== undefined ? empty : crypto.createHash('sha256').update(raw).digest('hex')
 
 export const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
