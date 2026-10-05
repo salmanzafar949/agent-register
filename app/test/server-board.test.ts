@@ -207,6 +207,16 @@ describe('moving a card', () => {
     }
   })
 
+  it('shows a refusal on the board whatever page the form said it was on', async () => {
+    for (const back of ['/p/demo/sprints/%E0%A4%A', `/p/demo/sprints/${SPRINT_ID}`, '/p/demo/tasks', '/p/demo/board?sprint=%E0%A4%A&x=%']) {
+      const res = await move(CHILD_ID, { status: 'flying', back })
+      expect(res.status, back).toBe(400)
+      expect(await res.text(), back).toContain('role="alert"')
+    }
+    const sprint = await (await move(CHILD_ID, { status: 'flying', back: `/p/demo/sprints/${SPRINT_ID}` })).text()
+    expect(sprint).toContain(`<option value="${SPRINT_ID}" selected`)
+  })
+
   it('writes nothing when the card is already in that stage', async () => {
     const before = read(CHILD_FILE)
     expect((await move(CHILD_ID, { status: 'open' })).status).toBe(302)

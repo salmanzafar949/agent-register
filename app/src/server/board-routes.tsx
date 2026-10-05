@@ -47,7 +47,11 @@ function paramsOfBack(o: Opened, back: string): URLSearchParams {
   const url = new URL(back, 'http://localhost')
   if (url.pathname === `${baseOf(o)}/board`) return url.searchParams
   const sprint = /\/sprints\/([^/]+)$/.exec(url.pathname)
-  return new URLSearchParams(sprint ? { sprint: decodeURIComponent(sprint[1]) } : {})
+  try {
+    return new URLSearchParams(sprint ? { sprint: decodeURIComponent(sprint[1]) } : {})
+  } catch {
+    return new URLSearchParams() // not an address the app wrote: `%` followed by something that is not a byte
+  }
 }
 
 function Card({ o, card, back }: { o: Opened; card: BoardCard; back: string }) {

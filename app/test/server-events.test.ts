@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import type { AddressInfo } from 'node:net'
+import { serve } from '@hono/node-server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEventBus } from '../src/core/bus'
 import type { HistoryEvent } from '../src/core/history'
 import { saveConfig } from '../src/projects'
@@ -97,6 +99,26 @@ describe('the events stream', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(bus.subscriberCount('demo')).toBe(0)
     expect(() => bus.publish('demo', event('2'))).not.toThrow()
+  })
+
+  it('ends its subscription when a real connection is dropped', async () => {
+    const app = createApp({ now: () => new Date(), bus })
+    const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+    try {
+      await new Promise((resolve) => server.once('listening', resolve))
+      const { port } = server.address() as AddressInfo
+      const abort = new AbortController()
+      const res = await fetch(`http://127.0.0.1:${port}/p/demo/events`, { signal: abort.signal })
+      const reader = res.body!.getReader()
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(': connected\n\n')
+      expect(bus.subscriberCount('demo')).toBe(1)
+      bus.publish('demo', event('1'))
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain('data: ')
+      abort.abort()
+      await vi.waitFor(() => expect(bus.subscriberCount('demo')).toBe(0), { timeout: 2000, interval: 20 })
+    } finally {
+      server.close()
+    }
   })
 
   it('answers 404 for a project that is not on the list, and subscribes nothing', async () => {

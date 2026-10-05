@@ -89,8 +89,8 @@ what changed while it was not running. The first time it sees a project it takes
 the register as it is and records nothing. A change that is undone before the
 watcher looks, or several changes to one field in quick succession, are recorded
 as the one difference it sees. Set `AGENT_REGISTER_WATCH=0` to run without the
-watcher; pages still show the files as they are, and changes made in the app are
-still recorded.
+watcher; pages still show the files as they are when loaded and changes made in
+the app are still recorded, but nothing updates live.
 
 ## Live updates
 
