@@ -141,6 +141,7 @@ overview, and beside the affected entry in lists.
   not `localhost` or a loopback address.
 - Pages send no JavaScript to the browser; filters are GET forms and edits are
   POST forms.
+  (Replaced by the script rule in `2026-10-06-live-board-design.md`: one first-party script, and every action still a plain form.)
 - Every file path from a request is resolved and must stay inside the project's
   `.register/`; otherwise the request is rejected with 400.
 - Rendered markdown is sanitised before it is sent to the browser.

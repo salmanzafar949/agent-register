@@ -20,23 +20,94 @@ Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later.
    edit, but not create a task, record a mistake or claim.
 2. Under **Add a project**, give a name and the path to a project folder. If the
    folder has no `.register/`, the app asks before creating one.
-3. Open the project to see its tasks, memory, mistakes, artifacts, search and
-   health warnings. Nothing is imported or copied: every page reads the files as
-   they are on disk, so a refresh shows what agents last wrote.
+3. Open the project to see its board, sprints, tasks, memory, mistakes,
+   artifacts, search and health warnings. Nothing is imported or copied: every
+   page reads the files as they are on disk.
 
 The project list and your identity are saved in `~/.agent-register/projects.json`
 (set `AGENT_REGISTER_HOME` to keep them in another folder). Removing a project
 only takes it off that list.
 
+## Board
+
+A project opens on its board: a column for each stage, in the order open, in
+progress, in review, blocked, done. Dropped cards are hidden until you ask for
+them.
+
+- A card shows its ID, title, who holds it and whether that lock is live or
+  expired, its tags, its priority when that is not normal, its sprint, and how
+  many of its subtasks are done and blocked.
+- A subtask with its own file is a card too, marked with its parent's ID. While
+  its parent is blocked it sits in the blocked column, marked "blocked by
+  parent", with its own status shown. Nothing is written to its file, so it goes
+  back to its own column when the parent is unblocked. A subtask with no sprint
+  of its own is shown in its parent's.
+- Within a column, cards are ordered by priority (high, normal, low) and then by
+  the most recent update.
+- Filter by sprint (or the backlog), tag and holder, hide subtasks or show
+  dropped cards. Filters are in the address, so a filtered board can be
+  bookmarked.
+- Move a card with the select and button on it, or by dragging it to another
+  column. A move is an edit of the card's status and follows the same rules: it
+  is refused when it would mark a card done while a subtask is unfinished, and it
+  asks first when someone else holds a live lock on the card. A refusal is shown
+  above the board.
+- Tasks the board cannot place (a malformed file, or a status it does not know)
+  are listed under it.
+
+## Sprints
+
+The Sprints page lists the active, planned and closed sprints with their dates
+and a count of cards per stage, and the backlog: tasks in no sprint. Create a
+sprint with a name, start and end dates and a goal; it starts planned. Edit one
+to change those or its status. One sprint is active at a time, so the active one
+must be closed before another is started. A sprint's own page shows its goal and
+its cards by stage. Put a task in a sprint, and set its priority, on the task's
+form.
+
+## Cards and history
+
+A task's page is its card. Beside what it always showed, it has the sprint and
+priority, a link to the parent for a subtask, the subtasks as small cards (a
+child that is only a line in the parent, with no file, is shown as a plain line),
+a note when the card is blocked by its parent, and its history: every recorded
+change, newest first, in plain words.
+
+History is kept in `.register/history/<task id>.ndjson`. It has two sources:
+
+- Changes made in the app are recorded as they are made, under your name and
+  initials.
+- Agents change the files directly. While the app runs it watches each project's
+  `.register/` folder, and when a file changes it compares the register with what
+  it last saw and records the difference: a claim, a release, a changed field, a
+  new memory file, a mistake, a subtask, a change of sprint. The actor is whoever
+  holds the card's claim, or `unknown`.
+
+What the watcher last saw is saved in `~/.agent-register/snapshots/`, beside the
+project list and never inside `.register/`. When the app starts again it records
+what changed while it was not running. The first time it sees a project it takes
+the register as it is and records nothing. A change that is undone before the
+watcher looks, or several changes to one field in quick succession, are recorded
+as the one difference it sees. Set `AGENT_REGISTER_WATCH=0` to run without the
+watcher; pages still show the files as they are, and changes made in the app are
+still recorded.
+
+## Live updates
+
+`GET /p/<project>/events` is a server-sent events stream of the project's history
+events, each one a line of JSON. The board, sprint, task and overview pages
+listen to it and show a change within a moment of it being made, by you or by an
+agent, without a reload. A page is left alone while you are typing in it or
+dragging a card.
+
 ## What you can change
 
-- **Tasks:** create, edit the title, status, tags and body, add a child, claim
-  and release. A new task starts `open` and unclaimed. Claiming an open task
+- **Tasks:** create, edit the title, status, tags, sprint, priority and body,
+  move between stages, add a child, claim and release. A new task starts `open` and unclaimed. Claiming an open task
   makes it `in progress`. A child added here is a subtask with its own file. A
   task cannot be saved as `done` while a subtask is unfinished, and a subtask
   cannot be claimed while its parent is `blocked`.
-- **History:** every change made here is added to
-  `.register/history/<task id>.ndjson`, under your name and initials.
+- **Sprints:** create, and edit the name, dates, status and goal.
 - **Memory:** write or edit a task's memory file, including the agent, the
   commit and the optional phase.
 - **Mistakes:** record one for a task, and edit its status, tags,
@@ -63,22 +134,36 @@ Because agents write the same files:
 
 The Health page lists expired claims, index lines that point at missing files,
 files with no index line, index lines that disagree with their file, broken and
-one-way links, duplicate IDs, malformed files, active mistakes with no rule, and
-memory written more than 20 commits behind HEAD.
+one-way links, duplicate IDs, malformed files, active mistakes with no rule,
+memory written more than 20 commits behind HEAD, tasks that name a parent or a
+sprint that does not exist, more than one active sprint, and a parent marked done
+while a subtask is unfinished.
 
 ## Safety
 
 The server listens on `127.0.0.1` only and refuses requests for any other host
-name. It reads and writes only inside each project's `.register/`, sends no
-JavaScript to the browser, sanitises rendered markdown, and rejects form posts
-that do not come from its own origin. It has no accounts: anyone who can reach
-the port on your machine can use it.
+name. It reads and writes only inside each project's `.register/` (and its own
+folder, `~/.agent-register/`), sanitises rendered markdown, and rejects form
+posts that do not come from its own origin. It has no accounts: anyone who can
+reach the port on your machine can use it.
+
+The pages load exactly one script, `/static/board.js`, served by the app itself.
+The content security policy allows scripts from the app's own origin only and
+nothing inline, and lets the script talk to nothing but the app. The script does
+two things: it listens to the events stream and fetches the current page again
+when something changes, and it lets a card be dragged to another column, which
+submits the form the card already has. Every action works as a link or a plain
+form with scripts turned off. The app makes no outbound requests and loads no
+fonts, styles or scripts from anywhere else.
 
 ## Develop
 
     npm test
     npm run typecheck
 
-`src/core/` has no web code, so a command-line tool can reuse it. `src/server/`
-is a Hono app that renders pages on the server; `src/projects.ts` keeps the
-project list.
+`src/core/` has no web code, timers or folder watching, so a command-line tool
+can reuse it. `src/server/` is a Hono app that renders pages on the server;
+`src/server/static/board.js` is the one script. `src/watcher.ts` decides when to
+look at a register; what counts as a change is in `src/core/snapshot.ts`.
+`src/core/bus.ts` is the `EventBus` interface and its in-process implementation.
+`src/projects.ts` keeps the project list.
