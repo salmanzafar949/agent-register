@@ -1,0 +1,76 @@
+import { type Context, Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import { PathEscapeError } from '../core/paths'
+import { RegisterNotFoundError } from '../core/register'
+import { NotFoundError } from '../core/write'
+import { type Deps, page } from './context'
+import { Layout } from './layout'
+import { projectRoutes } from './project-routes'
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+// No script source is allowed at all: the pages send no JavaScript.
+const CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+function parseHost(host: string): URL | undefined {
+  try {
+    return new URL(`http://${host}`)
+  } catch {
+    return undefined
+  }
+}
+
+function sameOrigin(origin: string | undefined, host: string): boolean {
+  if (!origin) return false
+  try {
+    const o = new URL(origin)
+    return o.protocol === 'http:' && o.host === host
+  } catch {
+    return false
+  }
+}
+
+export function createApp(deps: Deps = { now: () => new Date() }): Hono {
+  const app = new Hono()
+
+  app.use('*', async (c, next) => {
+    c.header('Content-Security-Policy', CSP)
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Referrer-Policy', 'no-referrer')
+    // A page on another site can point a host name at 127.0.0.1 (DNS rebinding) or post
+    // a form here. The first shows up as a foreign Host, the second as a foreign Origin.
+    const url = new URL(c.req.url)
+    const header = c.req.header('host')
+    const host = header === undefined ? url : parseHost(header)
+    if (!host || !LOCAL_HOSTS.has(host.hostname) || !LOCAL_HOSTS.has(url.hostname)) return c.text('Forbidden host', 403)
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(c.req.header('origin'), host.host)) {
+      return c.text('Cross-origin request rejected', 403)
+    }
+    await next()
+  })
+
+  projectRoutes(app, deps)
+  // The routes that create and edit entries (plan Task 10) are registered here, before
+  // the read routes, so that /tasks/new is not taken for /tasks/:id.
+
+  const errorPage = (c: Context, status: number, message: string) =>
+    page(c, (
+      <Layout title="Error">
+        <p class="crumb">Error {status}</p>
+        <h1>{message}</h1>
+        <p><a href="/">Back to projects</a></p>
+      </Layout>
+    ), status)
+
+  app.notFound((c) => errorPage(c, 404, 'Page not found'))
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return errorPage(c, err.status, err.message)
+    if (err instanceof PathEscapeError) return errorPage(c, 400, 'That path is outside the register')
+    if (err instanceof NotFoundError || err instanceof RegisterNotFoundError) return errorPage(c, 404, err.message)
+    console.error(err)
+    return errorPage(c, 500, err.message)
+  })
+
+  return app
+}

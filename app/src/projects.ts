@@ -76,16 +76,21 @@ export function initRegister(projectPath: string): void {
   }
 }
 
-export function addProject(name: string, projectPath: string): Project {
+/** Check a name and folder for a new project against the list, without saving. Throws an Error with a message for the user. */
+export function checkProject(config: Config, name: string, projectPath: string): Project {
   const clean = name.trim()
   if (!clean) throw new Error('Name is required')
   if (!projectPath.trim()) throw new Error('Folder path is required')
   const abs = expandPath(projectPath)
   if (!isDirectory(abs)) throw new Error(`${abs} is not a folder`)
-  const config = loadConfig()
   const id = slugify(clean)
   if (config.projects.some((p) => p.id === id)) throw new Error(`A project named ${clean} already exists`)
-  const project = { id, name: clean, path: abs }
+  return { id, name: clean, path: abs }
+}
+
+export function addProject(name: string, projectPath: string): Project {
+  const config = loadConfig()
+  const project = checkProject(config, name, projectPath)
   saveConfig({ ...config, projects: [...config.projects, project] })
   return project
 }
