@@ -7,7 +7,7 @@ import { childrenOf, loadRegister, priorityOf, sprintOf } from '../src/core/regi
 import {
   ActiveSprintError, BlockedByParentError, NotFoundError, StaleError, UnfinishedChildrenError, addChild, claimTask,
   createMistake, createSprint, createTask, hashOf, releaseTask, saveMemory, setBody, setFrontMatter, setTaskPriority,
-  setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine,
+  moveTask, setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine,
 } from '../src/core/write'
 import {
   CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
@@ -667,5 +667,19 @@ describe('taking over an expired claim', () => {
     const { root } = makeProject(fixtureV2())
     claimTask(root, TASK_ID, 'salman/sz', soon(), TODAY)
     expect(events(root, TASK_ID).filter(([, type]) => type === 'memory')).toHaveLength(1)
+  })
+})
+
+describe('moveTask', () => {
+  it('changes the status and date only, keeping every other byte of the file', () => {
+    const { root } = makeProject(fixtureV3())
+    const before = read(root, TASK_FILE)
+    expect(() => moveTask(root, TASK_ID, 'done', TODAY)).toThrow(UnfinishedChildrenError)
+    expect(() => moveTask(root, TASK_ID, 'flying', TODAY)).toThrow(/unknown status/)
+    expect(() => moveTask(root, 'T-nope', 'done', TODAY)).toThrow(NotFoundError)
+    expect(read(root, TASK_FILE)).toBe(before)
+    moveTask(root, TASK_ID, 'in review', TODAY, 'salman/sz')
+    expect(read(root, TASK_FILE)).toBe(before.replace('status: in progress', 'status: in review').replace('updated: 2026-10-01', `updated: ${TODAY}`))
+    expect(events(root, TASK_ID)).toEqual([['salman/sz', 'changed', { field: 'status', from: 'in progress', to: 'in review' }]])
   })
 })
