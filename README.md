@@ -107,9 +107,10 @@ convention never needs it.
 1. **Open spec** (this repo).
 2. **Skills** (this repo): the agent itself sets up, follows and checks the
    register, with no tool to install.
-3. **Optional companions:** a local viewer for browsing a register, and later a
-   live tracker with claims and notifications. They read and write the same files
-   and are never needed for the convention to work.
+3. **Optional companions:** a local viewer for browsing and editing a register
+   (in [`app/`](app/README.md)), and later a live tracker with claims and
+   notifications. They read and write the same files and are never needed for
+   the convention to work.
 
 ## Related work
 
