@@ -83,11 +83,14 @@ function BodyField({ value, label = 'Body (markdown)' }: { value: string; label?
   return <label>{label}<textarea name="body" id="body">{`\n${value}`}</textarea></label>
 }
 
+// A status the file has and the list does not is kept as an option, so that a save
+// does not quietly change it to the first one.
 function StatusSelect({ value, options }: { value: string; options: string[] }) {
+  const all = value && !options.includes(value) ? [...options, value] : options
   return (
     <label>Status
       <select name="status" id="status">
-        {options.map((s) => <option value={s} selected={s === value}>{s}</option>)}
+        {all.map((s) => <option value={s} selected={s === value}>{s}</option>)}
       </select>
     </label>
   )

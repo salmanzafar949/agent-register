@@ -34,6 +34,7 @@ const indexLines = (folder: string) => read(`${folder}/index`).split('\n').filte
 const task = () => loadRegister(root).tasks.find((t) => t.id === TASK_ID)!
 const setIdentity = (initials: string, name: string) =>
   saveConfig({ initials, name, projects: [{ id: 'demo', name: 'Demo', path: project }] })
+const swap = (rel: string, from: string, to: string) => fs.writeFileSync(path.join(root, rel), read(rel).replace(from, to))
 const setClaim = (who: string) => {
   fs.writeFileSync(path.join(root, TASK_FILE), read(TASK_FILE).replace('claimed_by: codex/sz', `claimed_by: ${who}`))
 }
@@ -173,6 +174,20 @@ describe('editing a task', () => {
     expect(html).toContain('value="Flaky login"')
     expect(hashIn(html)).toBe(hash)
     expect(str(task().data.status)).toBe('in progress')
+  })
+
+  it('keeps a status the app does not know, so editing the title does not quietly reopen the task', async () => {
+    swap(TASK_FILE, 'status: in progress', 'status: wip')
+    const form = (await get(`/p/demo/tasks/${TASK_ID}/edit`)).html
+    expect(form).toContain('<option value="wip" selected')
+    const hash = hashIn(form)
+    expect((await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, status: 'wip', hash })).status).toBe(302)
+    expect(str(task().data.status)).toBe('wip')
+    expect(str(task().data.title)).toBe('Flaky login')
+    // Any other status that is not a real one is still refused.
+    const again = hashIn((await get(`/p/demo/tasks/${TASK_ID}/edit`)).html)
+    expect((await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, status: 'deleted', hash: again })).status).toBe(400)
+    expect((await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, status: 'done', hash: again })).status).toBe(302)
   })
 
   it('does not offer to edit a malformed file, and 404s for a task that is not there', async () => {
@@ -430,6 +445,17 @@ describe('mistakes', () => {
     expect(indexLines('mistakes')).toEqual([
       `- ${MISTAKE_ID} | Refresh the token before each login step. | promoted [auth, e2e] | 2026-09-28 | ${MISTAKE_FILE}`,
     ])
+  })
+
+  it('keeps a mistake status the app does not know when something else is edited', async () => {
+    swap(MISTAKE_FILE, 'status: active', 'status: open')
+    const form = (await get(`/p/demo/mistakes/${MISTAKE_ID}/edit`)).html
+    expect(form).toContain('<option value="open" selected')
+    const m0 = loadRegister(root).mistakes[0]
+    const res = await post(`/p/demo/mistakes/${MISTAKE_ID}/edit`, { status: 'open', tags: 'auth, new', superseded_by: '', promoted_to: '', body: m0.body, hash: hashIn(form) })
+    expect(res.status).toBe(302)
+    expect(str(loadRegister(root).mistakes[0].data.status)).toBe('open')
+    expect(list(loadRegister(root).mistakes[0].data.tags)).toEqual(['auth', 'new'])
   })
 
   it('supersedes a mistake with one that exists, and refuses one that does not', async () => {

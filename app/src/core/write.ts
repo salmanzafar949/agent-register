@@ -222,7 +222,8 @@ export function updateTask(root: string, id: string, edit: TaskEdit): void {
   recorded(root, edit.actor, (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     checkFresh(e, edit.expectedHash)
-    if (!TASK_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+    // A status the file already has is let through, so that an edit of something else keeps it.
+    if (!TASK_STATUSES.includes(edit.status) && (!edit.status || edit.status !== str(e.data.status))) throw new Error(`unknown status: ${edit.status}`)
     checkPriority(edit.priority ?? '')
     checkSprint(reg, edit.sprint ?? '')
     if (edit.status === 'done') checkDone(reg, e)
@@ -403,7 +404,7 @@ export function updateMistake(root: string, id: string, edit: MistakeEdit): void
   recorded(root, edit.actor, (reg) => {
     const e = mustFind(reg.mistakes, id, 'Mistake')
     checkFresh(e, edit.expectedHash)
-    if (!MISTAKE_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+    if (!MISTAKE_STATUSES.includes(edit.status) && (!edit.status || edit.status !== str(e.data.status))) throw new Error(`unknown status: ${edit.status}`)
     const raw = setFrontMatter(e.raw, {
       status: edit.status, tags: edit.tags,
       superseded_by: oneLine(edit.supersededBy) || null, promoted_to: oneLine(edit.promotedTo) || null,
