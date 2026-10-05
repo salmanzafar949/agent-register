@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { claimState } from '../core/health'
 import { str } from '../core/parse'
+import { memoryOf } from '../core/register'
 import {
   type Config, type Project, addProject, checkProject, hasRegister, initRegister, loadConfig, removeProject, setIdentity,
 } from '../projects'
@@ -14,7 +15,7 @@ function summarise(p: Project, now: Date): Summary | string {
   if (!hasRegister(p.path)) return '.register/ not found'
   try {
     const { reg, warnings } = readProject(p, now)
-    const states = reg.tasks.map((t) => claimState(t, reg.memory.find((m) => m.id === t.id), now))
+    const states = reg.tasks.map((t) => claimState(t, memoryOf(reg, t), now))
     return {
       tasks: reg.tasks.length,
       inProgress: reg.tasks.filter((t) => str(t.data.status) === 'in progress').length,

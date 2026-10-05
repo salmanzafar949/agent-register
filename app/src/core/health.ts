@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import { type IndexLine, list, oneLine, statusWord, str } from './parse'
 import { resolveInside } from './paths'
-import { type Entry, FOLDERS, type Folder, type Register, ruleOf, titleOf } from './register'
+import {
+  type Entry, FOLDERS, type Folder, type Register, UNFINISHED_STATUSES, fileChildrenOf, memoryOf, parentOf, ruleOf, sprintOf,
+  statusOf, titleOf,
+} from './register'
 
 export const CLAIM_TTL_MS = 4 * 60 * 60 * 1000
 export const STALE_COMMITS = 20
@@ -20,7 +23,7 @@ export function claimState(task: Entry, memory: Entry | undefined, now: Date): C
 
 export type WarningKind =
   | 'expired-claim' | 'missing-file' | 'not-indexed' | 'index-out-of-date' | 'broken-link' | 'stale-memory' | 'malformed'
-  | 'duplicate-id' | 'one-way-link' | 'empty-rule'
+  | 'duplicate-id' | 'one-way-link' | 'empty-rule' | 'active-sprints' | 'unfinished-child'
 
 /** `where` is an entry ID, a file path or `<folder>/index`. */
 export interface Warning { kind: WarningKind; where: string; detail: string }
@@ -54,15 +57,15 @@ const outOfDate = (diffs: Diff[]): string =>
 export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
   const out: Warning[] = []
   const add = (kind: WarningKind, where: string, detail: string) => out.push({ kind, where, detail })
-  const memoryOf = new Map(reg.memory.map((m) => [m.id, m]))
   const taskOf = new Map(reg.tasks.map((t) => [t.id, t]))
   const mistakeIds = new Set(reg.mistakes.map((m) => m.id))
+  const sprintIds = new Set(reg.sprints.map((s) => s.id))
 
-  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes]) {
+  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints]) {
     if (e.error) add('malformed', e.path, e.error)
   }
 
-  for (const entries of [reg.tasks, reg.memory, reg.mistakes]) {
+  for (const entries of [reg.tasks, reg.memory, reg.mistakes, reg.sprints]) {
     for (const [id, files] of repeated(entries, (e) => e.id)) {
       add('duplicate-id', id, `${files.map((f) => f.path).join(' and ')} carry the same ID`)
     }
@@ -77,7 +80,8 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
 
   for (const t of reg.tasks) {
     if (t.error) continue
-    const memory = memoryOf.get(t.id)
+    // A subtask with no memory file of its own keeps its notes in its parent's.
+    const memory = memoryOf(reg, t)
     if (claimState(t, memory, opts.now) === 'expired') {
       const hours = Math.floor((opts.now.getTime() - lastActivity(t, memory)) / 3_600_000)
       add('expired-claim', t.id, `Claimed by ${str(t.data.claimed_by)}, no update for ${hours} hours`)
@@ -94,6 +98,24 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
       if (!reg.mistakes.some((m) => names(item, m)) && !exists(reg.root, item)) {
         add('broken-link', t.id, `mistake ${item} does not exist`)
       }
+    }
+    const parent = parentOf(t)
+    if (parent && !taskOf.has(parent)) add('broken-link', t.id, `parent ${parent} does not exist`)
+    const sprint = sprintOf(t)
+    if (sprint && !sprintIds.has(sprint)) add('broken-link', t.id, `sprint ${sprint} does not exist`)
+    // Only a child with a file has a status; an inline child never holds its parent back.
+    if (statusOf(t) === 'done') {
+      for (const c of fileChildrenOf(reg, t)) {
+        if (UNFINISHED_STATUSES.includes(statusOf(c))) add('unfinished-child', t.id, `Done, but ${c.id} is ${statusOf(c)}`)
+      }
+    }
+  }
+
+  const active = reg.sprints.filter((s) => !s.error && statusOf(s) === 'active')
+  if (active.length > 1) {
+    for (const s of active) {
+      const others = active.filter((o) => o !== s).map((o) => o.id).join(', ')
+      add('active-sprints', s.id, `Active at the same time as ${others}; at most one sprint is active`)
     }
   }
 
@@ -159,6 +181,17 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
       ['agent', line.status, oneLine(str(m.data.agent))],
       ['updated', line.updated, str(m.data.updated)],
     ])
+  }
+  // A sprint's index line carries the day the file was last written, which the file
+  // itself does not hold, so the date is not compared.
+  for (const sp of reg.sprints) {
+    compare('sprints', sp, (line) => {
+      const sameName = oneLine(line.title).toLowerCase() === oneLine(titleOf(sp)).toLowerCase()
+      return [
+        ['name', sameName ? '' : `"${line.title}"`, sameName ? '' : `"${titleOf(sp)}"`],
+        ['status', statusWord(line.status), statusOf(sp)],
+      ]
+    })
   }
   // A mistake's index title is its rule in one sentence, or a plain title in older
   // registers. Either is fine, so it is not compared.

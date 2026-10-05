@@ -3,7 +3,9 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
-import { HEADER, MISTAKE_FILE, MISTAKE_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, makeProject, tempDir } from './helpers'
+import {
+  CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3, makeProject, tempDir,
+} from './helpers'
 
 let root: string
 const get = async (url: string) => {
@@ -231,5 +233,26 @@ describe('safety of the read pages', () => {
     expect((await get(`/p/demo/raw/${TASK_FILE}`)).status).toBe(404)
     expect((await get(`/p/demo/raw/artifacts/..%2F${TASK_FILE}`)).status).toBe(404)
     expect((await get(`/p/demo/raw/artifacts/${TASK_ID}`)).status).toBe(404)
+  })
+})
+
+describe('a register in the v0.3 shape', () => {
+  it('shows every existing page, a subtask as a task, and a new health warning by name', async () => {
+    const files = fixtureV3()
+    const second = 'sprints/S-20261020-1-next.md'
+    files[second] = files[SPRINT_FILE].replace('id: S-20261006-1', 'id: S-20261020-1')
+    files['sprints/index'] += `- S-20261020-1 | Board foundations | active | 2026-10-06 | ${second}\n`
+    files[`history/${TASK_ID}.ndjson`] = '{"id":"1","at":"2026-10-06T09:00:00Z","actor":"unknown","type":"created","task":"x","data":{}}\n'
+    const made = makeProject(files)
+    saveConfig({ initials: 'sz', name: 'salman', projects: [{ id: 'v3', name: 'V3', path: made.project }] })
+    for (const url of ['/', '/p/v3', '/p/v3/tasks', '/p/v3/memory', '/p/v3/mistakes', '/p/v3/artifacts', '/p/v3/health', '/p/v3/search?q=retry', `/p/v3/tasks/${TASK_ID}`]) {
+      expect((await get(url)).status, url).toBe(200)
+    }
+    const child = await get(`/p/v3/tasks/${CHILD_ID}`)
+    expect(child.status).toBe(200)
+    expect(child.html).toContain('retry wrapper')
+    expect((await get('/p/v3/tasks')).html).toContain(CHILD_ID)
+    const health = (await get('/p/v3/health')).html
+    expect(health).toContain('Two active sprints')
   })
 })

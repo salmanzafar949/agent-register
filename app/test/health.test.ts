@@ -5,8 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { makeCommitsBehind } from '../src/core/git'
 import { checkHealth, checkNotes, claimState } from '../src/core/health'
 import { loadRegister } from '../src/core/register'
-import { claimTask, createMistake, createTask, saveMemory, updateMistake } from '../src/core/write'
-import { HEADER, MISTAKE_FILE, MISTAKE_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, makeProject, tempDir } from './helpers'
+import {
+  addChild, claimTask, createMistake, createSprint, createTask, saveMemory, setTaskPriority, setTaskSprint, updateMistake,
+  updateSprint, updateTask,
+} from '../src/core/write'
+import {
+  CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
+  fixtureV3, makeProject, tempDir,
+} from './helpers'
 
 const kinds = (root: string, opts: Partial<Parameters<typeof checkHealth>[1]> = {}) =>
   checkHealth(loadRegister(root), { now: new Date(), ...opts }).map((w) => `${w.kind}:${w.where}`)
@@ -219,6 +225,130 @@ describe('checkHealth', () => {
     updateMistake(root, MISTAKE_ID, { status: 'promoted', tags: ['auth'], supersededBy: '', promotedTo: 'AGENTS.md', body, today: '2026-10-03' })
     createMistake(root, { taskId: TASK_ID, summary: 'Second', tags: [], body, initials: 'sz', today: '2026-10-03' })
     expect(m).toBe('M-20261003-sz-1')
+    expect(checkHealth(loadRegister(root), { now: new Date() })).toEqual([])
+    expect(checkNotes(loadRegister(root))).toEqual([])
+  })
+})
+
+describe('checkHealth, spec v0.3', () => {
+  it('reports nothing for a healthy register with a subtask, an inline child, a sprint and a priority', () => {
+    const reg = loadRegister(makeProject(fixtureV3()).root)
+    expect(checkHealth(reg, { now: new Date() })).toEqual([])
+    expect(checkNotes(reg)).toEqual([])
+  })
+
+  it('does not mind a history folder, or a register with no sprints folder', () => {
+    const files = fixtureV2()
+    files[`history/${TASK_ID}.ndjson`] = '{"id":"1","at":"2026-10-06T09:00:00Z","actor":"unknown","type":"created","task":"x","data":{}}\n'
+    files['history/notes.md'] = 'not an entry'
+    const { root } = makeProject(files)
+    expect(fs.existsSync(path.join(root, 'sprints'))).toBe(false)
+    expect(kinds(root)).toEqual([])
+  })
+
+  it('does not mind empty optional fields, as the task template has them', () => {
+    const files = fixtureV2()
+    files[TASK_FILE] = files[TASK_FILE].replace('updated: 2026-10-01\n', 'updated: 2026-10-01\npriority:    # optional\nsprint:\nparent:\n')
+    expect(details(files)).toEqual([])
+  })
+
+  it('flags a parent that names no existing task', () => {
+    const files = fixtureV3()
+    files[CHILD_FILE] = files[CHILD_FILE].replace(`parent: ${TASK_ID}`, 'parent: T-nope')
+    expect(details(files)).toEqual([`broken-link:${CHILD_ID}:parent T-nope does not exist`])
+  })
+
+  it('flags a sprint that names no existing sprint', () => {
+    const files = fixtureV3()
+    files[TASK_FILE] = files[TASK_FILE].replace(`sprint: ${SPRINT_ID}`, 'sprint: S-nope')
+    expect(details(files)).toEqual([`broken-link:${TASK_ID}:sprint S-nope does not exist`])
+    // A register with no sprints folder at all has no sprint to name either.
+    const bare = fixtureV2()
+    bare[TASK_FILE] = bare[TASK_FILE].replace('updated: 2026-10-01\n', `updated: 2026-10-01\nsprint: ${SPRINT_ID}\n`)
+    expect(details(bare)).toEqual([`broken-link:${TASK_ID}:sprint ${SPRINT_ID} does not exist`])
+  })
+
+  it('flags more than one active sprint, on each of them', () => {
+    const files = fixtureV3()
+    const second = 'sprints/S-20261020-1-next.md'
+    files[second] = files[SPRINT_FILE].replace(`id: ${SPRINT_ID}`, 'id: S-20261020-1').replace('name: Board foundations', 'name: Next')
+    files['sprints/index'] += `- S-20261020-1 | Next | active | 2026-10-06 | ${second}\n`
+    expect(details(files)).toEqual([
+      `active-sprints:${SPRINT_ID}:Active at the same time as S-20261020-1; at most one sprint is active`,
+      `active-sprints:S-20261020-1:Active at the same time as ${SPRINT_ID}; at most one sprint is active`,
+    ])
+    files[second] = files[second].replace('status: active', 'status: planned')
+    files['sprints/index'] = files['sprints/index'].replace('Next | active', 'Next | planned')
+    expect(details(files)).toEqual([])
+  })
+
+  it('flags a parent marked done with an unfinished child, but not for inline, done or dropped children', () => {
+    const files = fixtureV3()
+    files[TASK_FILE] = files[TASK_FILE].replace('status: in progress', 'status: done')
+    files['tasks/index'] = files['tasks/index'].replace('in progress (codex/sz)', 'done (codex/sz)')
+    expect(details(files)).toEqual([`unfinished-child:${TASK_ID}:Done, but ${CHILD_ID} is open`])
+    for (const status of ['in progress', 'in review', 'blocked']) {
+      const f: Record<string, string> = { ...files, [CHILD_FILE]: files[CHILD_FILE].replace('status: open', `status: ${status}`) }
+      f['tasks/index'] = f['tasks/index'].replace('retry wrapper | open', `retry wrapper | ${status}`)
+      expect(details(f).filter((d) => d.startsWith('unfinished-child'))).toEqual([`unfinished-child:${TASK_ID}:Done, but ${CHILD_ID} is ${status}`])
+    }
+    for (const status of ['done', 'dropped']) {
+      const f: Record<string, string> = { ...files, [CHILD_FILE]: files[CHILD_FILE].replace('status: open', `status: ${status}`) }
+      f['tasks/index'] = f['tasks/index'].replace('retry wrapper | open', `retry wrapper | ${status}`)
+      expect(details(f)).toEqual([])
+    }
+  })
+
+  it('checks sprints like the other folders: index lines, their files, and malformed files', () => {
+    const files = fixtureV3()
+    files['sprints/index'] = `${HEADER}- ${SPRINT_ID} | Old name | closed | 2026-09-01 | ${SPRINT_FILE}\n- S-gone | gone | closed | 2026-09-01 | sprints/S-gone.md\n`
+    files['sprints/S-20261101-1-loose.md'] = files[SPRINT_FILE].replace(`id: ${SPRINT_ID}`, 'id: S-20261101-1').replace('status: active', 'status: planned')
+    files['sprints/S-bad.md'] = '---\nid: S-bad\n---\n'
+    expect(details(files)).toEqual([
+      'malformed:sprints/S-bad.md:missing required field: name, status',
+      'missing-file:sprints/index:Line for S-gone points at sprints/S-gone.md, which does not exist',
+      'not-indexed:sprints/S-20261101-1-loose.md:No line in sprints/index',
+      'not-indexed:sprints/S-bad.md:No line in sprints/index',
+      `index-out-of-date:${SPRINT_ID}:Index says name "Old name", status closed; the file says "Board foundations", active`,
+    ])
+  })
+
+  it('flags a subtask file with no index line, and two sprint files with one ID', () => {
+    const files = fixtureV3()
+    files['tasks/index'] = files['tasks/index'].split('\n').slice(0, 2).join('\n') + '\n'
+    const copy = 'sprints/S-copy.md'
+    files[copy] = files[SPRINT_FILE].replace('status: active', 'status: closed')
+    expect(details(files)).toEqual([
+      `duplicate-id:${SPRINT_ID}:${SPRINT_FILE} and ${copy} carry the same ID`,
+      `not-indexed:${CHILD_FILE}:No line in tasks/index`,
+      `not-indexed:${copy}:No line in sprints/index`,
+    ])
+  })
+
+  it('keeps a subtask\'s claim alive while the parent\'s memory file, where its notes go, is being written', () => {
+    const files = fixtureV3()
+    files[CHILD_FILE] = files[CHILD_FILE].replace('status: open', 'status: in progress')
+      .replace('claimed_by:', 'claimed_by: cursor/ak').replace('claimed_at:', 'claimed_at: 2026-10-01T09:12:00Z')
+    files['tasks/index'] = files['tasks/index'].replace('retry wrapper | open', 'retry wrapper | in progress (cursor/ak)')
+    const { root } = makeProject(files)
+    age(root, CHILD_FILE, 6)
+    expect(kinds(root)).toEqual([])
+    age(root, `memory/${TASK_ID}.md`, 5)
+    age(root, TASK_FILE, 5)
+    expect(kinds(root)).toEqual([`expired-claim:${TASK_ID}`, `expired-claim:${CHILD_ID}`])
+  })
+
+  it('finds nothing wrong with the subtasks, sprints and history the library writes', () => {
+    const { root } = makeProject(fixtureV2())
+    const child = addChild(root, TASK_ID, 'Tune | timeouts', '2026-10-06', 'salman/sz')
+    const sprint = createSprint(root, { name: 'Board | foundations', start: '2026-10-06', end: '2026-10-19', goal: 'g', today: '2026-10-06' })
+    updateSprint(root, sprint, { name: 'Foundations', start: '2026-10-06', end: '2026-10-19', status: 'active', body: '## Goal\ng\n', today: '2026-10-06' })
+    setTaskSprint(root, TASK_ID, sprint, '2026-10-06')
+    setTaskPriority(root, child, 'high', '2026-10-06')
+    claimTask(root, child, 'cursor/ak', new Date(), '2026-10-06')
+    saveMemory(root, child, { agent: 'cursor', commit: '', body: '', today: '2026-10-06' })
+    updateTask(root, child, { title: 'Tune timeouts', status: 'in review', tags: ['e2e'], body: '## Goal\n', today: '2026-10-06', sprint })
+    expect(new Set(fs.readdirSync(path.join(root, 'history')))).toEqual(new Set([`${TASK_ID}.ndjson`, `${child}.ndjson`]))
     expect(checkHealth(loadRegister(root), { now: new Date() })).toEqual([])
     expect(checkNotes(loadRegister(root))).toEqual([])
   })

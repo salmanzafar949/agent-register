@@ -6,7 +6,7 @@ import type { Child, PropsWithChildren } from 'hono/jsx'
 import { type Warning, type WarningKind, checkNotes, claimState } from '../core/health'
 import { list, str } from '../core/parse'
 import { resolveInside } from '../core/paths'
-import type { ArtifactFile, Entry, Register } from '../core/register'
+import { type ArtifactFile, type Entry, type Register, memoryOf } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
 import { type Deps, type Opened, identity, open, page } from './context'
@@ -35,6 +35,8 @@ const WARNING_LABELS: Record<WarningKind, string> = {
   'duplicate-id': 'Duplicate ID',
   'one-way-link': 'One-way link',
   'empty-rule': 'Empty rule',
+  'active-sprints': 'Two active sprints',
+  'unfinished-child': 'Parent done early',
 }
 const WARNING_KINDS = Object.keys(WARNING_LABELS) as WarningKind[]
 // Warnings that mean something is lost or unreadable, not just out of step.
@@ -141,7 +143,7 @@ function WarningCount({ n }: { n: number }) {
 function Claim({ o, t }: { o: Opened; t: Entry }) {
   const who = str(t.data.claimed_by)
   if (!who) return <span class="muted">unclaimed</span>
-  const state = claimState(t, o.reg.memory.find((m) => m.id === t.id), o.now)
+  const state = claimState(t, memoryOf(o.reg, t), o.now)
   return <><span class="who">{who}</span> <Chip tone={state === 'live' ? 'live' : 'warn'}>{state}</Chip></>
 }
 

@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'hono/jsx'
 import { claimState } from '../core/health'
 import { list, str } from '../core/parse'
 import { PathEscapeError } from '../core/paths'
-import { type Entry, RULE_HEADING, parentOf, ruleOf } from '../core/register'
+import { type Entry, RULE_HEADING, memoryOf, parentOf, ruleOf } from '../core/register'
 import {
   BlockedByParentError, MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
   createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
@@ -25,7 +25,7 @@ const STALE = 'This file changed on disk after you opened it, so nothing was sav
 export function liveClaimByOther(o: Opened, t: Entry): string | undefined {
   const who = str(t.data.claimed_by)
   if (!who || who === identity(o.config)) return undefined
-  return claimState(t, o.reg.memory.find((m) => m.id === t.id), o.now) === 'live' ? who : undefined
+  return claimState(t, memoryOf(o.reg, t), o.now) === 'live' ? who : undefined
 }
 
 function find(entries: Entry[], id: string, what: string): Entry {
