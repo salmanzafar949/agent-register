@@ -6,8 +6,9 @@ import { FRONT_MATTER, type IndexLine, formatIndexLine, hashOf, list, oneLine, p
 import { resolveInside } from './paths'
 import {
   type Entry, type Folder, PRIORITIES, type Register, SPRINT_STATUSES, TASK_STATUSES, UNFINISHED_STATUSES, blockedByParent,
-  fileChildrenOf, loadRegister, parentOf, statusOf, titleOf,
+  fileChildrenOf, loadRegister, memoryOf, parentOf, statusOf, titleOf,
 } from './register'
+import { claimState } from './health'
 import { diffSnapshots, recordChanges, takeSnapshot } from './snapshot'
 
 export { TASK_STATUSES, hashOf, oneLine }
@@ -301,8 +302,46 @@ export function claimTask(root: string, id: string, who: string, now: Date, toda
     if (blockedByParent(reg, e)) throw new BlockedByParentError(`${id} cannot be claimed: its parent ${parentOf(e)} is blocked`)
     const status = str(e.data.status) === 'open' ? 'in progress' : str(e.data.status)
     const claimedAt = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
+    const previous = str(e.data.claimed_by)
+    if (previous && previous !== claimedBy && claimState(e, memoryOf(reg, e), now) === 'expired') {
+      noteTakeover(root, reg, e, claimedBy, previous, str(e.data.claimed_at).slice(0, 10) || str(e.data.updated), today)
+    }
     writeTask(root, e, setFrontMatter(e.raw, { status, claimed_by: claimedBy, claimed_at: claimedAt, updated: today }))
   })
+}
+
+// Put `line` at the end of the `## Done` section; add the section when there is none.
+function addToDone(body: string, line: string): string {
+  const lines = unix(body).trimEnd().split('\n')
+  const start = lines.findIndex((l) => /^##\s+Done\s*$/.test(l))
+  if (start < 0) return `${lines.join('\n').trimEnd()}\n\n## Done\n${line}\n`
+  let end = start + 1
+  while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++
+  while (end > start + 1 && lines[end - 1].trim() === '') end--
+  lines.splice(end, 0, line)
+  return `${lines.join('\n')}\n`
+}
+
+/**
+ * SPEC.md section 6: an agent that takes over an expired claim says so in the task's
+ * memory file. The line goes under Done in the task's own memory file, or in its
+ * parent's for a subtask with none; a file is made when there is neither.
+ */
+function noteTakeover(root: string, reg: Register, task: Entry, who: string, previous: string, claimDate: string, today: string): void {
+  const line = `- ${today} ${who} started. Took over from ${previous}, whose claim of ${claimDate || 'an unknown date'} had expired.`
+  const existing = memoryOf(reg, task)
+  if (existing && !existing.error) {
+    writeAtomic(resolveInside(root, existing.path), setBody(setFrontMatter(existing.raw, { updated: today }), addToDone(existing.body, line)))
+    upsertIndexLine(root, 'memory', {
+      id: existing.id, title: titleOf(reg.tasks.find((t) => t.id === existing.id) ?? task), status: str(existing.data.agent), updated: today, path: existing.path,
+    })
+    return
+  }
+  if (existing) return // a malformed memory file is not rewritten
+  const rel = `memory/${task.id}.md`
+  const body = addToDone(MEMORY_BODY, line)
+  writeAtomic(resolveInside(root, rel), renderDoc({ task: task.id, agent: who, updated: today, commit: null }, body))
+  upsertIndexLine(root, 'memory', { id: task.id, title: titleOf(task), status: who, updated: today, path: rel })
 }
 
 export function releaseTask(root: string, id: string, today: string, actor?: string): void {

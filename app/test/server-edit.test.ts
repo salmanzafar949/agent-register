@@ -341,6 +341,11 @@ describe('children, claiming and releasing', () => {
     expect(str(task().data.claimed_by)).toBe('salman/sz')
   })
 
+  it('says in the memory file that an expired claim was taken over, as SPEC.md section 6 asks', async () => {
+    await post(`/p/demo/tasks/${TASK_ID}/claim`, {}, { now: later })
+    expect(read(`memory/${TASK_ID}.md`)).toMatch(/^- \d{4}-\d{2}-\d{2} salman\/sz started\. Took over from codex\/sz, whose claim of 2026-10-01 had expired\.$/m)
+  })
+
   it('refreshes your own claim', async () => {
     setClaim('salman/sz')
     expect((await post(`/p/demo/tasks/${TASK_ID}/claim`, {})).status).toBe(302)

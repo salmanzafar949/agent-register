@@ -623,3 +623,49 @@ describe('history written by the library', () => {
     expect(fs.existsSync(path.join(root, 'history'))).toBe(false)
   })
 })
+
+describe('taking over an expired claim', () => {
+  const soon = () => new Date(Date.now() + 5 * 3600_000)
+  const NOTE = `- ${TODAY} salman/sz started. Took over from codex/sz, whose claim of 2026-10-01 had expired.`
+
+  it('writes the takeover note under Done in the existing memory file, without touching its other text', () => {
+    const { root } = makeProject(fixtureV2())
+    claimTask(root, TASK_ID, 'salman/sz', soon(), TODAY)
+    const mem = read(root, `memory/${TASK_ID}.md`)
+    expect(mem).toContain(`## Done\nAdded a retry wrapper.\n${NOTE}\n\n## Decisions`)
+    expect(parseDoc(mem).data.updated).toBe(TODAY)
+    expect(parseDoc(mem).data.agent).toBe('claude-code')
+    expect(read(root, 'memory/index').split('\n').filter((l) => l.startsWith('- '))).toHaveLength(1)
+  })
+
+  it('creates the memory file when there is none, and indexes it', () => {
+    const files = fixtureV2()
+    delete files[`memory/${TASK_ID}.md`]
+    files['memory/index'] = HEADER
+    const { root } = makeProject(files)
+    claimTask(root, TASK_ID, 'salman/sz', soon(), TODAY)
+    const raw = read(root, `memory/${TASK_ID}.md`)
+    expect(raw).toContain(`## Done\n${NOTE}\n\n## Decisions`)
+    expect(parseDoc(raw).data.task).toBe(TASK_ID)
+    expect(read(root, 'memory/index')).toContain(`- ${TASK_ID} |`)
+    expect(loadRegister(root).memory[0].error).toBeUndefined()
+  })
+
+  it('writes no note for a first claim, a refreshed claim or a live claim', () => {
+    const { root } = makeProject(fixtureV2())
+    const before = read(root, `memory/${TASK_ID}.md`)
+    claimTask(root, TASK_ID, 'codex/sz', soon(), TODAY)
+    expect(read(root, `memory/${TASK_ID}.md`)).toBe(before)
+    claimTask(root, TASK_ID, 'salman/sz', new Date(), TODAY)
+    expect(read(root, `memory/${TASK_ID}.md`)).toBe(before)
+    releaseTask(root, TASK_ID, TODAY)
+    claimTask(root, TASK_ID, 'salman/sz', soon(), TODAY)
+    expect(read(root, `memory/${TASK_ID}.md`)).toBe(before)
+  })
+
+  it('records the memory change once in history', () => {
+    const { root } = makeProject(fixtureV2())
+    claimTask(root, TASK_ID, 'salman/sz', soon(), TODAY)
+    expect(events(root, TASK_ID).filter(([, type]) => type === 'memory')).toHaveLength(1)
+  })
+})
