@@ -128,13 +128,15 @@ a.chip[aria-current]{box-shadow:0 0 0 1.5px currentColor}
 .empty-state{border:1.5px dashed var(--line-strong);border-radius:14px;padding:36px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--muted)}
 .empty-state strong{color:var(--fg);font-size:1.05rem}
 .empty-state p{max-width:52ch}
+.error-page{max-width:520px;margin:48px auto 0;width:100%}
 .error-code{font-size:3.4rem;line-height:1;font-weight:800;letter-spacing:-.04em;color:var(--line-strong)}
 
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card:hover{border-color:var(--line-strong)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0;box-shadow:var(--shadow)}
 .card.bad{border-color:var(--c-bad)}
 .card .grow{flex:1}
-.name{font-size:1.08rem;font-weight:650;letter-spacing:-.01em}
+.name{font-size:1.12rem;font-weight:650;letter-spacing:-.01em}
 .card .name a{color:var(--fg)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;color:var(--fg);position:relative;box-shadow:var(--shadow)}

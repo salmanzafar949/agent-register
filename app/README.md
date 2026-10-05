@@ -47,8 +47,9 @@ them.
 - Filter by sprint (or the backlog), tag and holder, hide subtasks or show
   dropped cards. Filters are in the address, so a filtered board can be
   bookmarked.
-- Move a card with the select and button on it, or by dragging it to another
-  column. A move is an edit of the card's status and follows the same rules: it
+- Move a card with the Move control at the foot of it (it opens a list of stages
+  and a button), or by dragging it to another column; the columns it can go to
+  are outlined while you drag. A move is an edit of the card's status and follows the same rules: it
   is refused when it would mark a card done while a subtask is unfinished, and it
   asks first when someone else holds a live lock on the card. A refusal is shown
   above the board.
@@ -98,7 +99,20 @@ the app are still recorded, but nothing updates live.
 events, each one a line of JSON. The board, sprint, task and overview pages
 listen to it and show a change within a moment of it being made, by you or by an
 agent, without a reload. A page is left alone while you are typing in it or
-dragging a card.
+dragging a card. When it does refresh, it keeps your scroll position, the control
+you had focused and any open Move form, and a card that changed is outlined for a
+moment.
+
+## Look and feel
+
+One style block in every page, system fonts only, no images and no icon files (the
+few icons are inline SVG). Light and dark follow the system setting, and each is
+designed on its own. A stage has one colour, used for its column, its chips and its
+dots: open is grey, in progress blue, in review violet, blocked orange, done green.
+The board is five columns from about 1240 pixels wide, three from about 860, two
+from about 560 and one below that, with a row of jump links to each stage on a
+phone. Animation is limited to the live dot on a live claim and the outline on a
+card that just changed, and both stop when the system asks for reduced motion.
 
 ## What you can change
 
