@@ -7,7 +7,7 @@ export interface Hit { path: string; line: number; snippet: string }
 export const TEXT_FILE = /\.(md|txt|json|ya?ml|csv|log|html?|xml|js|ts|py|sh)$/i
 const MAX_BYTES = 1_000_000
 
-/** Case-insensitive plain-text search over tasks, memory, mistakes and text artifacts, one hit per matching line. */
+/** Case-insensitive plain-text search over tasks, memory, mistakes, sprints and text artifacts, one hit per matching line. */
 export function search(reg: Register, query: string, limit = 200): Hit[] {
   const q = query.trim().toLowerCase()
   if (!q) return []
@@ -21,7 +21,7 @@ export function search(reg: Register, query: string, limit = 200): Hit[] {
     }
     return false
   }
-  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes]) {
+  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints]) {
     if (scan(e.path, e.raw)) return hits
   }
   for (const a of reg.artifacts) {

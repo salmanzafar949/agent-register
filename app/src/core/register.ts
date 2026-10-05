@@ -184,6 +184,14 @@ export const parentOf = (t: Fields): string => str(t.data.parent)
 /** The ID of the sprint a task is in. Empty for the backlog. */
 export const sprintOf = (t: Fields): string => str(t.data.sprint)
 
+/** The sprint a task is shown in: its own, or its parent's for a subtask with none. Worked out, never written. */
+export function effectiveSprint(reg: Register, t: Fields): string {
+  const own = sprintOf(t)
+  if (own) return own
+  const parent = parentTaskOf(reg, t)
+  return parent ? sprintOf(parent) : ''
+}
+
 /** A task's priority. A task with none, or with a value that is not a priority, is normal. */
 export function priorityOf(t: Fields): Priority {
   const p = str(t.data.priority) as Priority

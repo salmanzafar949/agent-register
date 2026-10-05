@@ -1,6 +1,6 @@
-import { type EventType, type HistoryEvent, appendEvent } from './history'
+import { type EventType, type HistoryEvent, type Seen, appendEvent, readNewEvents } from './history'
 import { hashOf, list, str } from './parse'
-import { type Entry, type Register, childHeadings, childrenOf } from './register'
+import { type Entry, type Register, childHeadings, childrenOf, loadRegister } from './register'
 
 type FieldValue = string | string[]
 
@@ -123,4 +123,37 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): Change[] {
 /** Append each change to its task's history. `actor`, when given, replaces the guessed one. Returns the events as written. */
 export function recordChanges(root: string, changes: Change[], opts: { actor?: string; at?: Date } = {}): HistoryEvent[] {
   return changes.map((c) => appendEvent(root, c.task, { type: c.type, actor: opts.actor || c.actor, at: opts.at, data: c.data }))
+}
+
+/** What a watcher remembers of a register between two looks at it. It is plain data and can be saved as JSON. */
+export interface WatchState { snapshot: Snapshot; seen: Record<string, Seen> }
+
+/**
+ * Look at a register again and bring its history up to date with what changed
+ * outside the app since `state` was taken.
+ *
+ * Changes made through the write functions are already in history; an agent's
+ * direct edit of a file is not. So the new history lines are read first, and a
+ * difference in the files is recorded only when none of those lines already says
+ * it. Returns the new state and every event since the last look, the ones found
+ * and then the ones written here, so that each is handed on exactly once.
+ *
+ * With no state, the register is taken as it is and nothing is recorded. Throws
+ * RegisterNotFoundError when the folder is not there.
+ */
+export function recordOutsideChanges(root: string, state: WatchState | undefined): { state: WatchState; events: HistoryEvent[] } {
+  const reg = loadRegister(root)
+  if (!state) return { state: { snapshot: takeSnapshot(reg), seen: readNewEvents(root, {}).seen }, events: [] }
+  const found = readNewEvents(root, state.seen)
+  const snapshot = takeSnapshot(reg, state.snapshot)
+  const said = found.events.map((e) => `${e.task}\n${e.type}\n${JSON.stringify(e.data)}`)
+  const unsaid = diffSnapshots(state.snapshot, snapshot).filter((c) => {
+    const at = said.indexOf(`${c.task}\n${c.type}\n${JSON.stringify(c.data)}`)
+    if (at >= 0) said.splice(at, 1)
+    return at < 0
+  })
+  const written = recordChanges(root, unsaid)
+  // Read the positions again so that the lines just written are not handed on a second time.
+  const seen = written.length ? readNewEvents(root, found.seen).seen : found.seen
+  return { state: { snapshot, seen }, events: [...found.events, ...written] }
 }
