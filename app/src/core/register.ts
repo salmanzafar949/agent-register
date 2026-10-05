@@ -212,6 +212,24 @@ export function childHeadings(parentId: string, body: string): { id: string; tit
   return out
 }
 
+/**
+ * The body without its Children section, for a page that shows the children as cards
+ * of their own. The section is left in when it holds anything besides the child
+ * headings and blank lines, so that text written there is not hidden.
+ */
+export function withoutChildrenList(body: string): string {
+  const lines = body.split(/\r?\n/)
+  const heading = /^(#{1,6})\s+(.*?)\s*$/
+  const start = lines.findIndex((l) => heading.exec(l)?.[2].toLowerCase() === 'children')
+  if (start < 0) return body
+  const level = heading.exec(lines[start])![1].length
+  let end = start + 1
+  while (end < lines.length && !((heading.exec(lines[end])?.[1].length ?? 99) <= level)) end++
+  const prose = lines.slice(start + 1, end).some((l) => l.trim() !== '' && !/^#{3,6}\s/.test(l))
+  if (prose) return body
+  return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
+}
+
 /** The tasks whose `parent` names this task: its children that have a file. */
 export function fileChildrenOf(reg: Register, t: Pick<Entry, 'id'>): Entry[] {
   return reg.tasks.filter((c) => parentOf(c) === t.id && c.id !== t.id)

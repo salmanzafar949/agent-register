@@ -324,6 +324,14 @@ label select,label input[type=text],label input[type=date],label input[type=sear
 .rowcards td:nth-child(4){grid-area:3/1/4/3;font-size:.85rem;color:var(--muted)}
 .rowcards td.empty{grid-area:1/1/2/3;text-align:left}
 .rowcards td.main{min-width:0}
+.stacked thead{display:none}
+.stacked,.stacked tbody{display:block}
+.stacked tr{display:block;padding:11px 14px;border-bottom:1px solid var(--line-soft)}
+.stacked tr:last-child{border-bottom:0}
+.stacked td{display:block;padding:0;border:0;min-width:0}
+.stacked td+td{margin-top:3px}
+.stacked td.opt{display:block;font-size:.85rem;color:var(--muted)}
+.stacked td.opt:empty{display:none}
 }
 @media (pointer:coarse){
 button,.btn,input,select{min-height:44px}

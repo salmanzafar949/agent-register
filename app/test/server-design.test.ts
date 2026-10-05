@@ -90,3 +90,26 @@ describe('the board markup', () => {
     expect((await get(`/p/demo/sprints/${SPRINT_ID}`)).html).toContain('day 2 of 14')
   })
 })
+
+describe('tables on a phone', () => {
+  // The warnings, search results and artifacts lists stack their cells at phone width,
+  // like the tasks table, and do not scroll sideways.
+  it.each([
+    ['/p/demo/health?kind=broken-link', 'health'], ['/p/demo/search?q=token', 'search'], ['/p/demo/artifacts', 'artifacts'], ['/p/demo', 'overview'],
+  ])('%s marks its table as stacked', async (url) => {
+    // The health table needs a warning to show.
+    fs.writeFileSync(path.join(root, 'tasks/index'), '# x\n- T-ghost | ghost | open | 2026-10-01 | tasks/T-ghost.md\n')
+    const { html } = await get(url)
+    if (url.includes('health')) expect(html).toContain('<table class="stacked">')
+    else expect(html).toMatch(/<table class="[^"]*stacked/)
+  })
+
+  it('has the rule that stacks them at 640px', async () => {
+    const { html } = await get('/')
+    const css = html.split('<style>')[1].split('</style>')[0]
+    const phone = css.split('@media (max-width:640px){').slice(1).join('')
+    expect(phone).toContain('.stacked thead{display:none}')
+    expect(phone).toMatch(/\.stacked tr\{[^}]*display:block/)
+    expect(phone).toMatch(/\.stacked td\{[^}]*display:block/)
+  })
+})

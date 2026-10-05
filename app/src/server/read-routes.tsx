@@ -9,7 +9,7 @@ import { type HistoryEvent, describeEvent, readHistory } from '../core/history'
 import { list, str } from '../core/parse'
 import { resolveInside } from '../core/paths'
 import {
-  type ArtifactFile, type Entry, type Register, blockedByParent, childrenOf, effectiveSprint, memoryOf, parentOf, parentTaskOf, priorityOf,
+  type ArtifactFile, type Entry, type Register, blockedByParent, childrenOf, withoutChildrenList, effectiveSprint, memoryOf, parentOf, parentTaskOf, priorityOf,
   sprintOf,
 } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
@@ -133,7 +133,7 @@ export function Tags({ tags }: { tags: string[] }) {
   return <span class="chips">{tags.map((tag) => <Chip>{tag}</Chip>)}</span>
 }
 
-export function Body({ e, goal }: { e: Entry; goal?: boolean }) {
+export function Body({ e, goal, body }: { e: Entry; goal?: boolean; body?: string }) {
   if (e.error) {
     return (
       <>
@@ -142,8 +142,9 @@ export function Body({ e, goal }: { e: Entry; goal?: boolean }) {
       </>
     )
   }
-  if (!e.body.trim()) return <p class="panel muted">This file has no text under its front matter.</p>
-  return <div class={goal ? 'md goal' : 'md'} dangerouslySetInnerHTML={{ __html: renderMarkdown(e.body) }} />
+  const text = body ?? e.body
+  if (!text.trim()) return <p class="panel muted">This file has no text under its front matter.</p>
+  return <div class={goal ? 'md goal' : 'md'} dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
 }
 
 export function Notes({ warnings }: { warnings: Warning[] }) {
@@ -300,7 +301,7 @@ function TaskTable({ o, tasks, empty }: { o: Opened; tasks: Entry[]; empty: stri
 function WarningTable({ o, rows }: { o: Opened; rows: Warning[] }) {
   return (
     <div class="tablewrap">
-      <table>
+      <table class="stacked">
         <thead><tr><th>Warning</th><th>Where</th><th>Detail</th></tr></thead>
         <tbody>
           {rows.map((w) => {
@@ -501,7 +502,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         {!t.error && <TaskActions o={o} t={t} hasMemory={Boolean(memory)} />}
         <div class="split">
           <div class="stack">
-            <Body e={t} />
+            <Body e={t} body={!t.error && childrenOf(o.reg, t).length > 0 ? withoutChildrenList(t.body) : undefined} />
             {!t.error && !str(t.data.parent) && (
               <form method="post" action={`${base}/tasks/${enc(t.id)}/children`} class="row end">
                 <label class="grow">Add a child: follow-up work that belongs to this task<input type="text" name="title" id="child-title" required /></label>
@@ -730,7 +731,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
                   : <><span class="mono">{taskId}</span> <Chip tone="warn">no such task</Chip></>}
               </h2>
               <div class="tablewrap">
-                <table>
+                <table class="stacked">
                   <tbody>
                     {o.reg.artifacts.filter((a) => a.taskId === taskId).map((a) => {
                       const line = o.reg.indexes.artifacts.find((l) => l.path === a.path)
@@ -817,7 +818,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
           : <p class="muted">Searches the text of tasks, memory, mistakes, sprints and text artifacts. Upper and lower case are treated the same.</p>}
         {hits.length > 0 && (
           <div class="tablewrap">
-            <table>
+            <table class="stacked">
               <thead><tr><th>File and line</th><th>Text</th></tr></thead>
               <tbody>
                 {hits.map((h) => (

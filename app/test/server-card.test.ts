@@ -28,6 +28,33 @@ beforeEach(() => {
 })
 
 describe('the card page', () => {
+  it('shows the subtasks once: as cards, not also as the Children section of the body', async () => {
+    const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
+    expect(html).toContain('<li class="subtask-card')
+    const body = html.split('<div class="md')[1].split('</div>')[0]
+    expect(body).toContain('The login test passes 50 runs in a row.')
+    expect(body).not.toContain('Children')
+    expect(body).not.toContain(`${CHILD_ID}`)
+    expect(body).not.toContain('tune timeouts')
+    // The file is not changed.
+    expect(read(TASK_FILE)).toContain('## Children')
+  })
+
+  it('keeps a Children section that has text of its own, so nothing written there is hidden', async () => {
+    swap(TASK_FILE, `### ${CHILD_ID} — retry wrapper`, `Order matters here.\n\n### ${CHILD_ID} — retry wrapper`)
+    const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
+    expect(html).toContain('Order matters here.')
+  })
+
+  it('shows the Children section when there are no subtask cards to take its place', async () => {
+    swap(TASK_FILE, `### ${CHILD_ID} — retry wrapper\n`, '')
+    swap(TASK_FILE, '### T-20261001-sz-1.2 — tune timeouts\n', '')
+    fs.rmSync(path.join(root, CHILD_FILE))
+    const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
+    expect(html).not.toContain('<li class="subtask-card')
+    expect(html).toContain('Children')
+  })
+
   it('shows a card\'s sprint and priority', async () => {
     const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
     expect(html).toMatch(new RegExp(`<dt>Sprint</dt><dd><a href="/p/demo/sprints/${SPRINT_ID}">Board foundations</a>`))
