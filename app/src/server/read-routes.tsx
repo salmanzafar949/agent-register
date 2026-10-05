@@ -114,9 +114,9 @@ function whereHref(o: Opened, w: Warning): string | undefined {
   return undefined
 }
 
-export function Shell({ o, title, section, query, wide, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string; wide?: boolean }>) {
+export function Shell({ o, title, section, query, wide, live, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string; wide?: boolean; live?: boolean }>) {
   return (
-    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query} wide={wide}>
+    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query} wide={wide} live={live}>
       {children}
     </Layout>
   )
@@ -385,7 +385,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
       .slice(0, 5)
     const activeMistakes = o.reg.mistakes.filter((m) => str(m.data.status) === 'active').length
     return page(c, (
-      <Shell o={o} title="Overview" section="overview">
+      <Shell o={o} title="Overview" section="overview" live>
         <div class="stack">
           <h1>{o.project.name}</h1>
           <p class="muted small mono wrap">{o.root}</p>
@@ -428,7 +428,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
       (!claimedBy || str(t.data.claimed_by) === claimedBy))
     const filtered = Boolean(status || tag || claimedBy)
     return page(c, (
-      <Shell o={o} title="Tasks" section="tasks">
+      <Shell o={o} title="Tasks" section="tasks" live>
         <div class="row">
           <h1>Tasks</h1>
           <Chip>{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
@@ -469,7 +469,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const sprint = o.reg.sprints.find((s) => s.id === sprintId)
     const priority = priorityOf(t)
     return page(c, (
-      <Shell o={o} title={t.title} section="tasks">
+      <Shell o={o} title={t.title} section="tasks" live>
         <p class="crumb"><a href={`${base}/tasks`}>Tasks</a> / <span class="mono">{t.id}</span></p>
         {parentId && (
           <p class="muted small card-parent">

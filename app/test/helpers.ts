@@ -152,8 +152,9 @@ export function scriptProblems(html: string): string[] {
   const tags = html.match(/<script\b[^>]*>/gi) ?? []
   if (tags.length !== 1 || tags[0] !== SCRIPT_TAG) problems.push(`script tags: ${JSON.stringify(tags)}`)
   if (!html.includes(`${SCRIPT_TAG}</script>`)) problems.push('the script tag has content')
-  const handler = /<[^>]*\son[a-z]+\s*=/i.exec(html)
+  // Attribute values are emptied first, so that escaped text inside one is not taken for an attribute.
+  const handler = /<[^>]*\son[a-z]+\s*=/i.exec(html.replace(/"[^"]*"/g, '""'))
   if (handler) problems.push(`inline event handler: ${handler[0]}`)
-  if (/javascript:/i.test(html)) problems.push('a javascript: address')
+  if (/\s(href|src|action|formaction)\s*=\s*"?\s*javascript:/i.test(html)) problems.push('a javascript: address')
   return problems
 }

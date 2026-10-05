@@ -8,7 +8,7 @@ import { MEMORY_BODY, MISTAKE_BODY } from '../src/core/write'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
 import { identity } from '../src/server/context'
-import { MISTAKE_FILE, MISTAKE_ID, TASK_FILE, TASK_ID, fixtureV2, makeProject, tempDir } from './helpers'
+import { MISTAKE_FILE, MISTAKE_ID, SCRIPT_TAG, TASK_FILE, TASK_ID, fixtureV2, makeProject, scriptProblems, tempDir } from './helpers'
 
 let root: string
 let project: string
@@ -59,7 +59,7 @@ describe('creating a task', () => {
     expect(status).toBe(200)
     expect(html).toContain('<h1>New task</h1>')
     expect(html).toContain('action="/p/demo/tasks"')
-    expect(html).not.toContain('<script')
+    expect(scriptProblems(html)).toEqual([])
   })
 
   it('writes the file and its index line, and redirects to the task', async () => {
@@ -114,7 +114,7 @@ describe('editing a task', () => {
     expect(html).toContain('The login test passes 50 runs in a row.')
     expect(hashIn(html)).toMatch(/^[0-9a-f]{64}$/)
     expect(html).not.toContain('name="confirm"')
-    expect(html).not.toContain('<script')
+    expect(scriptProblems(html)).toEqual([])
   })
 
   it('saves the fields and the body, sets updated, and rewrites only its own index line', async () => {
@@ -554,14 +554,15 @@ describe('safety of the edit routes', () => {
     expect(loadRegister(root).tasks).toHaveLength(1)
   })
 
-  it('escapes register text in the forms and sends no script', async () => {
+  it('escapes register text in the forms and sends no script but the app\'s own', async () => {
     fs.writeFileSync(path.join(root, TASK_FILE), read(TASK_FILE)
       .replace('title: Flaky e2e login test', 'title: "\\"><img src=x onerror=alert(1)>"')
       .replace('## Goal', '</textarea><script>alert(2)</script>\n## Goal'))
     for (const p of [`/tasks/${TASK_ID}/edit`, `/mistakes/new?task=${TASK_ID}`, `/memory/${TASK_ID}/edit`, `/mistakes/${MISTAKE_ID}/edit`, '/tasks/new']) {
       const { status, html } = await get(`/p/demo${p}`)
       expect(status, p).toBe(200)
-      expect(html, p).not.toMatch(/<script|<img src=x|<\/textarea><script/)
+      expect(html, p).not.toMatch(/<script>|<img src=x|<\/textarea><script/)
+      expect(html.match(/<script\b[^>]*>/g), p).toEqual([SCRIPT_TAG])
     }
   })
 })

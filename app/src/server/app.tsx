@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { createEventBus } from '../core/bus'
@@ -8,16 +9,19 @@ import { boardRoutes } from './board-routes'
 import { type Deps, page } from './context'
 import { editRoutes } from './edit-routes'
 import { eventRoutes } from './event-routes'
-import { Layout } from './layout'
+import { Layout, SCRIPT_PATH } from './layout'
 import { projectRoutes } from './project-routes'
 import { readRoutes } from './read-routes'
 import { sprintRoutes } from './sprint-routes'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-// No script source is allowed at all: the pages send no JavaScript.
+// One script, the app's own, from the app's own origin: nothing inline, nothing from
+// anywhere else. It may talk only to this origin (the events stream, and the page it is on).
 const CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+  "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+const SCRIPT = fs.readFileSync(new URL('./static/board.js', import.meta.url), 'utf8')
 
 function parseHost(host: string): URL | undefined {
   try {
@@ -66,6 +70,9 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
       }
     }
   })
+
+  // Checked for changes on each load, so an edit to the script is not hidden by a cached copy.
+  app.get(SCRIPT_PATH, (c) => c.body(SCRIPT, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }))
 
   eventRoutes(app, deps.bus ?? createEventBus(), deps.heartbeatMs)
 

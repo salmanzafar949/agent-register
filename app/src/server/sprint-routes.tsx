@@ -122,7 +122,7 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     ]
     const backlog = cardsIn(o, '')
     return page(c, (
-      <Shell o={o} title="Sprints" section="sprints">
+      <Shell o={o} title="Sprints" section="sprints" live>
         <div class="row">
           <h1>Sprints</h1>
           <Chip name="count">{plural(o.reg.sprints.length, 'sprint')}</Chip>
@@ -202,7 +202,7 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     const tasks = cardsIn(o, s.id)
     const board = buildBoard(o.reg, { sprint: s.id })
     return page(c, (
-      <Shell o={o} title={s.title} section="sprints" wide>
+      <Shell o={o} title={s.title} section="sprints" wide live>
         <p class="crumb"><a href={`${base}/sprints`}>Sprints</a> / <span class="mono">{s.id}</span></p>
         <div class="row">
           <h1>{s.title}</h1>

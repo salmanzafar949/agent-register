@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { configFile, loadConfig, saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
 import { renderMarkdown } from '../src/server/markdown'
-import { fixture, makeProject, tempDir } from './helpers'
+import { fixture, makeProject, scriptProblems, tempDir } from './helpers'
 
 const post = (url: string, fields: Record<string, string>, origin = 'http://localhost') =>
   createApp().request(url, { method: 'POST', body: new URLSearchParams(fields), headers: { origin } })
@@ -101,9 +101,10 @@ describe('request safety', () => {
     expect(ok.status).toBe(200)
   })
 
-  it('sends no script and no link to a page that does not exist yet', async () => {
+  it('sends only the app\'s own script and no link to a page that does not exist yet', async () => {
     const html = await (await createApp().request('/')).text()
-    expect(html).not.toMatch(/<script|\/new"|\/edit"/)
+    expect(scriptProblems(html)).toEqual([])
+    expect(html).not.toMatch(/\/new"|\/edit"/)
   })
 
   it('sends a content security policy and a 404 page', async () => {

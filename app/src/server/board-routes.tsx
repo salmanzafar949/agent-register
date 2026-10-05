@@ -168,7 +168,7 @@ function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string,
   ]
   const same = (xs: string[]): [string, string][] => xs.map((x) => [x, x])
   return page(c, (
-    <Shell o={o} title="Board" section="board" wide>
+    <Shell o={o} title="Board" section="board" wide live={c.req.method === 'GET'}>
       <div class="row">
         <h1>Board</h1>
         <Chip name="count">{plural(shown, 'card')}</Chip>

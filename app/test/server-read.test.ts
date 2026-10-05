@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
 import {
-  CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3, makeProject, tempDir,
+  CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3, makeProject, scriptProblems, tempDir,
 } from './helpers'
 
 let root: string
@@ -201,13 +201,14 @@ describe('health page', () => {
 })
 
 describe('safety of the read pages', () => {
-  it('sends no script and has nothing that deletes', async () => {
+  it('sends only the app\'s own script and has nothing that deletes', async () => {
     const pages = ['', '/tasks', `/tasks/${TASK_ID}`, '/memory', `/memory/${TASK_ID}`, '/mistakes', `/mistakes/${MISTAKE_ID}`,
       '/artifacts', `/artifacts/${TASK_ID}/retry-report.md`, '/search?q=token', '/health']
     for (const p of pages) {
       const { status, html } = await get(`/p/demo${p}`)
       expect(status, p).toBe(200)
-      expect(html, p).not.toMatch(/<script|\/delete"|\/remove"/)
+      expect(scriptProblems(html), p).toEqual([])
+      expect(html, p).not.toMatch(/\/delete"|\/remove"/)
     }
   })
 
@@ -215,7 +216,8 @@ describe('safety of the read pages', () => {
     fs.writeFileSync(path.join(root, 'tasks/T-20261003-sz-1-x.md'), '---\nid: T-20261003-sz-1\ntitle: "<img src=x onerror=alert(1)>"\nstatus: open\ntags: ["<b>t</b>"]\nupdated: 2026-10-03\n---\n<script>alert(2)</script>\n\n[x](javascript:alert(3))\n')
     for (const p of ['/p/demo', '/p/demo/tasks', '/p/demo/tasks/T-20261003-sz-1', '/p/demo/health']) {
       const { html } = await get(p)
-      expect(html, p).not.toMatch(/<img src=x|<b>t<\/b>|<script|javascript:/)
+      expect(html, p).not.toMatch(/<img src=x|<b>t<\/b>|<script>|javascript:/)
+      expect(scriptProblems(html), p).toEqual([])
     }
     expect((await get('/p/demo/search?q=%3Cscript%3E')).html).toContain('&lt;script&gt;')
   })

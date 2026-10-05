@@ -154,9 +154,18 @@ interface LayoutProps {
   query?: string
   /** Use the full width of the window: for the board. */
   wide?: boolean
+  /**
+   * The page shows the register as it is and can be fetched again at its own
+   * address, so the script may replace its content when the project changes.
+   */
+  live?: boolean
 }
 
-export function Layout({ title, project, section, warnings, query, wide, children }: PropsWithChildren<LayoutProps>) {
+/** The one script the pages load. It is served by the app; the content security policy allows no other. */
+export const SCRIPT_PATH = '/static/board.js'
+
+
+export function Layout({ title, project, section, warnings, query, wide, live, children }: PropsWithChildren<LayoutProps>) {
   const base = project ? `/p/${encodeURIComponent(project.id)}` : ''
   const link = (to: Section, href: string, label: string) => (
     <a href={href} aria-current={section === to ? 'page' : undefined}>{label}</a>
@@ -168,8 +177,9 @@ export function Layout({ title, project, section, warnings, query, wide, childre
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title} · Agent Register</title>
         <style dangerouslySetInnerHTML={{ __html: CSS }} />
+        <script src={SCRIPT_PATH} defer></script>
       </head>
-      <body>
+      <body data-events={project ? `${base}/events` : undefined}>
         <header class="top">
           <a class="brand" href="/">Agent Register</a>
           {project && (
@@ -194,7 +204,7 @@ export function Layout({ title, project, section, warnings, query, wide, childre
             </form>
           )}
         </header>
-        <main class={wide ? 'wide' : undefined}>{children}</main>
+        <main class={wide ? 'wide' : undefined} data-live={live && project ? '' : undefined}>{children}</main>
       </body>
     </html>
   )
