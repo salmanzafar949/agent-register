@@ -2,14 +2,24 @@ import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { EventBus } from '../core/bus'
 import { makeCommitsBehind } from '../core/git'
 import { INITIALS } from '../core/ids'
 import { type Warning, checkHealth } from '../core/health'
 import { registerRoot } from '../core/paths'
 import { type Register, loadRegister } from '../core/register'
 import { type Config, type Project, hasRegister, loadConfig } from '../projects'
+import type { Watcher } from '../watcher'
 
-export interface Deps { now: () => Date }
+export interface Deps {
+  now: () => Date
+  /** Where history events are published and the events stream listens. Default: a bus of the app's own. */
+  bus?: EventBus
+  /** Told after each write, so that the events it made are published at once. Without one, nothing watches the files. */
+  watcher?: Pick<Watcher, 'check' | 'refresh'>
+  /** How often the events stream sends a comment line. */
+  heartbeatMs?: number
+}
 
 /** YYYY-MM-DD in local time. */
 export function localDate(d: Date): string {

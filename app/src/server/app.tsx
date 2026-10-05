@@ -1,11 +1,13 @@
 import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+import { createEventBus } from '../core/bus'
 import { PathEscapeError } from '../core/paths'
 import { RegisterNotFoundError } from '../core/register'
 import { NotFoundError } from '../core/write'
 import { boardRoutes } from './board-routes'
 import { type Deps, page } from './context'
 import { editRoutes } from './edit-routes'
+import { eventRoutes } from './event-routes'
 import { Layout } from './layout'
 import { projectRoutes } from './project-routes'
 import { readRoutes } from './read-routes'
@@ -52,7 +54,20 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
       return c.text('Cross-origin request rejected', 403)
     }
     await next()
+    // A write has just been made, or refused. Tell the watcher now, so that the events
+    // reach open boards at once and not when it next looks at the folder.
+    if (deps.watcher && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+      const project = /^\/p\/([^/]+)\//.exec(url.pathname)
+      try {
+        if (project) deps.watcher.check(decodeURIComponent(project[1]))
+        else deps.watcher.refresh()
+      } catch (e) {
+        console.error(e)
+      }
+    }
   })
+
+  eventRoutes(app, deps.bus ?? createEventBus(), deps.heartbeatMs)
 
   projectRoutes(app, deps)
   // Before the read routes, so that /tasks/new is not taken for /tasks/:id.
