@@ -3,8 +3,14 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { str } from '../src/core/parse'
 import { PathEscapeError, registerRoot, resolveInside } from '../src/core/paths'
-import { RegisterNotFoundError, loadRegister, ruleOf, titleOf } from '../src/core/register'
-import { MISTAKE_FILE, MISTAKE_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, makeProject, tempDir } from './helpers'
+import {
+  FOLDERS, RegisterNotFoundError, blockedByParent, blockedChildCount, childrenOf, effectiveStatus, fileChildrenOf,
+  loadRegister, memoryOf, parentOf, priorityOf, ruleOf, sprintOf, titleOf,
+} from '../src/core/register'
+import {
+  CHILD_FILE, CHILD_ID, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3,
+  makeProject, tempDir,
+} from './helpers'
 
 describe('resolveInside', () => {
   it('returns an absolute path inside the root', () => {
@@ -170,5 +176,155 @@ describe('titleOf', () => {
     expect(ruleOf(m)).toBe('')
     expect(m.title).toBe('token expiry')
     expect(reg.mistakes.find((x) => x.id === 'M-9')!.title).toBe('M-9')
+  })
+})
+
+describe('spec v0.3', () => {
+  const load = (files: Record<string, string>) => loadRegister(makeProject(files).root)
+  const byId = (reg: ReturnType<typeof loadRegister>, id: string) => reg.tasks.find((t) => t.id === id)!
+
+  it('has a fifth folder, sprints', () => {
+    expect(FOLDERS).toEqual(['tasks', 'memory', 'mistakes', 'artifacts', 'sprints'])
+  })
+
+  it('loads a register with no sprints or history folder as before', () => {
+    const reg = load(fixtureV2())
+    expect(reg.sprints).toEqual([])
+    expect(reg.indexes.sprints).toEqual([])
+    expect(parentOf(reg.tasks[0])).toBe('')
+    expect(sprintOf(reg.tasks[0])).toBe('')
+    expect(priorityOf(reg.tasks[0])).toBe('normal')
+  })
+
+  it('loads a child task file with its parent, and a task\'s sprint and priority', () => {
+    const reg = load(fixtureV3())
+    expect(reg.tasks.map((t) => t.id)).toEqual([TASK_ID, CHILD_ID])
+    const child = byId(reg, CHILD_ID)
+    expect(child.path).toBe(CHILD_FILE)
+    expect(child.error).toBeUndefined()
+    expect(child.title).toBe('retry wrapper')
+    expect(parentOf(child)).toBe(TASK_ID)
+    const parent = byId(reg, TASK_ID)
+    expect(sprintOf(parent)).toBe(SPRINT_ID)
+    expect(priorityOf(parent)).toBe('high')
+    expect(priorityOf(child)).toBe('normal')
+  })
+
+  it('reads an unknown or empty priority as normal', () => {
+    const files = fixtureV3()
+    files[TASK_FILE] = files[TASK_FILE].replace('priority: high', 'priority: urgent')
+    expect(priorityOf(load(files).tasks[0])).toBe('normal')
+    files[TASK_FILE] = files[TASK_FILE].replace('priority: urgent', 'priority:      # optional')
+    expect(priorityOf(load(files).tasks[0])).toBe('normal')
+  })
+
+  it('lists a task\'s children, telling file children from inline ones', () => {
+    const reg = load(fixtureV3())
+    const kids = childrenOf(reg, byId(reg, TASK_ID))
+    expect(kids.map((k) => [k.id, k.title, k.task?.path])).toEqual([
+      [CHILD_ID, 'retry wrapper', CHILD_FILE],
+      [`${TASK_ID}.2`, 'tune timeouts', undefined],
+    ])
+    expect(fileChildrenOf(reg, byId(reg, TASK_ID)).map((t) => t.id)).toEqual([CHILD_ID])
+    expect(childrenOf(reg, byId(reg, CHILD_ID))).toEqual([])
+  })
+
+  it('lists a file child whose heading is missing from the parent, and ignores other headings', () => {
+    const files = fixtureV3()
+    files[TASK_FILE] = files[TASK_FILE]
+      .replace(`### ${TASK_ID}.1 — retry wrapper\n`, '### Not a child\n<!-- ### T-x.1 — example -->\n')
+    const reg = load(files)
+    expect(childrenOf(reg, byId(reg, TASK_ID)).map((k) => [k.id, Boolean(k.task)])).toEqual([
+      [`${TASK_ID}.2`, false],
+      [CHILD_ID, true],
+    ])
+  })
+
+  it('keeps the older inline-only shape valid: every child of a v0.2 task is inline', () => {
+    const reg = load(fixtureV2())
+    expect(childrenOf(reg, reg.tasks[0])).toEqual([{ id: `${TASK_ID}.1`, title: 'retry wrapper' }])
+  })
+
+  it('finds a subtask\'s memory: its own file, or its parent\'s', () => {
+    const files = fixtureV3()
+    let reg = load(files)
+    expect(memoryOf(reg, byId(reg, CHILD_ID))?.path).toBe(`memory/${TASK_ID}.md`)
+    expect(memoryOf(reg, byId(reg, TASK_ID))?.path).toBe(`memory/${TASK_ID}.md`)
+    files[`memory/${CHILD_ID}.md`] = `---\ntask: ${CHILD_ID}\nagent: codex\nupdated: 2026-10-01\ncommit:\n---\n## Done\n`
+    reg = load(files)
+    expect(memoryOf(reg, byId(reg, CHILD_ID))?.path).toBe(`memory/${CHILD_ID}.md`)
+  })
+
+  it('loads sprints and the sprints index', () => {
+    const reg = load(fixtureV3())
+    expect(reg.sprints).toHaveLength(1)
+    const s = reg.sprints[0]
+    expect([s.kind, s.id, s.path, s.title, s.error]).toEqual(['sprint', SPRINT_ID, SPRINT_FILE, 'Board foundations', undefined])
+    expect([str(s.data.start), str(s.data.end), str(s.data.status)]).toEqual(['2026-10-06', '2026-10-19', 'active'])
+    expect(reg.indexes.sprints).toEqual([
+      { id: SPRINT_ID, title: 'Board foundations', status: 'active', updated: '2026-10-06', path: SPRINT_FILE },
+    ])
+    const bad = load({ 'sprints/S-1-x.md': '---\nid: S-1\n---\n' }).sprints[0]
+    expect(bad.error).toBe('missing required field: name, status')
+  })
+})
+
+describe('blocked parents', () => {
+  const second = `${TASK_ID}.2`
+  // The fixture with a second file child, in progress.
+  const files = (parentStatus: string, firstChild = 'open') => {
+    const f = fixtureV3()
+    f[TASK_FILE] = f[TASK_FILE].replace('status: in progress', `status: ${parentStatus}`)
+    f[CHILD_FILE] = f[CHILD_FILE].replace('status: open', `status: ${firstChild}`)
+    f[`tasks/${second}-tune-timeouts.md`] = f[CHILD_FILE]
+      .replace(`id: ${CHILD_ID}`, `id: ${second}`).replace(/status: .*/, 'status: in progress')
+    return f
+  }
+  const statuses = (f: Record<string, string>) => {
+    const reg = loadRegister(makeProject(f).root)
+    return reg.tasks.map((t) => [t.id, str(t.data.status), effectiveStatus(reg, t), blockedByParent(reg, t)])
+  }
+
+  it('makes every unfinished child of a blocked parent effectively blocked, without changing its own status', () => {
+    expect(statuses(files('blocked'))).toEqual([
+      [TASK_ID, 'blocked', 'blocked', false],
+      [CHILD_ID, 'open', 'blocked', true],
+      [second, 'in progress', 'blocked', true],
+    ])
+  })
+
+  it('gives each child its own status back when the parent is unblocked, with no change to the child files', () => {
+    const { root } = makeProject(files('blocked'))
+    const before = fs.readFileSync(path.join(root, CHILD_FILE), 'utf8')
+    const parent = path.join(root, TASK_FILE)
+    fs.writeFileSync(parent, fs.readFileSync(parent, 'utf8').replace('status: blocked', 'status: in progress'))
+    const reg = loadRegister(root)
+    expect(reg.tasks.map((t) => effectiveStatus(reg, t))).toEqual(['in progress', 'open', 'in progress'])
+    expect(fs.readFileSync(path.join(root, CHILD_FILE), 'utf8')).toBe(before)
+  })
+
+  it('leaves the siblings and the parent alone when one child is blocked', () => {
+    expect(statuses(files('in progress', 'blocked'))).toEqual([
+      [TASK_ID, 'in progress', 'in progress', false],
+      [CHILD_ID, 'blocked', 'blocked', false],
+      [second, 'in progress', 'in progress', false],
+    ])
+  })
+
+  it('leaves a done or dropped child of a blocked parent as it is', () => {
+    expect(statuses(files('blocked', 'done'))[1]).toEqual([CHILD_ID, 'done', 'done', false])
+    expect(statuses(files('blocked', 'dropped'))[1]).toEqual([CHILD_ID, 'dropped', 'dropped', false])
+  })
+
+  it('counts a parent\'s blocked children', () => {
+    const count = (f: Record<string, string>) => {
+      const reg = loadRegister(makeProject(f).root)
+      return blockedChildCount(reg, reg.tasks[0])
+    }
+    expect(count(files('in progress'))).toBe(0)
+    expect(count(files('in progress', 'blocked'))).toBe(1)
+    expect(count(files('blocked', 'done'))).toBe(1)
+    expect(count(files('blocked'))).toBe(2)
+    expect(count(fixtureV2())).toBe(0)
   })
 })

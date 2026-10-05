@@ -1,3 +1,5 @@
+import { escapeRe } from './parse'
+
 export const INITIALS = /^[a-z0-9]{1,8}$/
 
 export function slugify(title: string): string {
@@ -22,7 +24,6 @@ export function nextId(prefix: 'T' | 'M', date: string, initials: string, existi
   return `${stem}${max + 1}`
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The next child ID, from the `### <parent id>.<n>` headings in a task body. */
 export function nextChildId(parentId: string, body: string): string {

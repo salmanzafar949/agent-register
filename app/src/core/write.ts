@@ -5,16 +5,15 @@ import { Document, isMap, isNode, isSeq, parseDocument, visit } from 'yaml'
 import { INITIALS, nextChildId, nextId, slugify } from './ids'
 import { FRONT_MATTER, type IndexLine, formatIndexLine, list, oneLine, parseDoc, str } from './parse'
 import { resolveInside } from './paths'
-import { type Entry, type Folder, loadRegister, titleOf } from './register'
+import { type Entry, type Folder, TASK_STATUSES, loadRegister, titleOf } from './register'
 
-export { oneLine }
+export { TASK_STATUSES, oneLine }
 
 export class StaleError extends Error {}
 export class NotFoundError extends Error {}
 
 export const INDEX_HEADER =
   "# One line per entry, never details. Edit only your own task's lines.\n# id | title | status | last updated | path\n"
-export const TASK_STATUSES = ['open', 'in progress', 'blocked', 'done', 'dropped']
 export const MISTAKE_STATUSES = ['active', 'superseded', 'promoted']
 export const MISTAKE_BODY =
   '## What happened\n\n## How it was caught\n\n## Root cause\n\n## Fix\n\n## Rule for next time\n'

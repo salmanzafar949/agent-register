@@ -34,6 +34,8 @@ export function parseDoc(raw: string): Parsed {
   }
 }
 
+export const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 export const str = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim())
 
 export const list = (v: unknown): string[] =>

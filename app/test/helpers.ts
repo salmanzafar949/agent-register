@@ -99,3 +99,46 @@ export function fixtureV2(): Record<string, string> {
     `${HEADER}- ${MISTAKE_ID} | Refresh the token before each login step. | active [auth] | 2026-09-28 | ${MISTAKE_FILE}\n`
   return f
 }
+
+export const CHILD_ID = `${TASK_ID}.1`
+export const CHILD_FILE = `tasks/${CHILD_ID}-retry-wrapper.md`
+export const SPRINT_ID = 'S-20261006-1'
+export const SPRINT_FILE = `sprints/${SPRINT_ID}-board-foundations.md`
+
+// fixtureV2() with what spec v0.3 adds: the first child has its own file, a second
+// child is inline, and the task has a priority and is in a sprint.
+export function fixtureV3(): Record<string, string> {
+  const f = fixtureV2()
+  f[TASK_FILE] = f[TASK_FILE]
+    .replace('updated: 2026-10-01\n', `updated: 2026-10-01\npriority: high\nsprint: ${SPRINT_ID}\n`)
+    .replace(/$/, `### ${TASK_ID}.2 — tune timeouts\n`)
+  f[CHILD_FILE] = `---
+id: ${CHILD_ID}
+title: retry wrapper
+parent: ${TASK_ID}
+status: open
+claimed_by:
+claimed_at:
+tags: [e2e, auth]
+updated: 2026-10-01
+memory: memory/${TASK_ID}.md
+artifacts: []
+mistakes: []
+---
+## Goal
+Retries are wrapped.
+`
+  f['tasks/index'] += `- ${CHILD_ID} | retry wrapper | open | 2026-10-01 | ${CHILD_FILE}\n`
+  f[SPRINT_FILE] = `---
+id: ${SPRINT_ID}
+name: Board foundations
+start: 2026-10-06
+end: 2026-10-19
+status: active              # planned | active | closed
+---
+## Goal
+A board on files.
+`
+  f['sprints/index'] = `${HEADER}- ${SPRINT_ID} | Board foundations | active | 2026-10-06 | ${SPRINT_FILE}\n`
+  return f
+}

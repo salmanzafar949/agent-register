@@ -123,7 +123,7 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
   }
 
   const filesIn: Record<Folder, { path: string }[]> = {
-    tasks: reg.tasks, memory: reg.memory, mistakes: reg.mistakes, artifacts: reg.artifacts,
+    tasks: reg.tasks, memory: reg.memory, mistakes: reg.mistakes, artifacts: reg.artifacts, sprints: reg.sprints,
   }
   for (const folder of FOLDERS) {
     const lines = reg.indexes[folder]
