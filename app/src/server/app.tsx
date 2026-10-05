@@ -47,7 +47,9 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   app.use('*', async (c, next) => {
     c.header('Content-Security-Policy', CSP)
     c.header('X-Content-Type-Options', 'nosniff')
-    c.header('Referrer-Policy', 'no-referrer')
+    // Not `no-referrer`: under it a browser sends `Origin: null` with a form post, and the
+    // check below would refuse the app's own forms. No other site is sent a referrer either way.
+    c.header('Referrer-Policy', 'same-origin')
     // A page on another site can point a host name at 127.0.0.1 (DNS rebinding) or post
     // a form here. The first shows up as a foreign Host, the second as a foreign Origin.
     const url = new URL(c.req.url)

@@ -107,6 +107,19 @@ describe('request safety', () => {
     expect(html).not.toMatch(/\/new"|\/edit"/)
   })
 
+  it('lets a browser name the app as the origin of its own forms, and tells other sites nothing', async () => {
+    // Under `no-referrer` a browser sends `Origin: null` with a form post, even to the page's
+    // own origin, and the post would be refused as cross-origin. `same-origin` keeps the
+    // Origin on the app's own forms and still sends no referrer to any other site.
+    const res = await createApp().request('/')
+    expect(res.headers.get('referrer-policy')).toBe('same-origin')
+    const refused = await createApp().request('/settings', {
+      method: 'POST', body: new URLSearchParams({ initials: 'zz', name: '' }), headers: { origin: 'null' },
+    })
+    expect(refused.status).toBe(403)
+    expect(loadConfig().initials).toBe('')
+  })
+
   it('sends a content security policy and a 404 page', async () => {
     const res = await createApp().request('/nope')
     expect(res.status).toBe(404)
