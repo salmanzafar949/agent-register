@@ -142,14 +142,16 @@ Because agents write the same files:
   holds a live claim on it. A claim is live for 4 hours after the latest of
   `claimed_at` and the last change to the task or its memory file. You cannot
   claim a task while someone else's claim is live; you can take over an expired
-  one.
+  one, and the app then adds a line to the task's memory file under Done (SPEC.md
+  section 6): who took over, from whom, and the date of the expired claim.
 
 ## Health
 
 The Health page lists expired claims, index lines that point at missing files,
 files with no index line, index lines that disagree with their file, broken and
 one-way links, duplicate IDs, malformed files, active mistakes with no rule,
-memory written more than 20 commits behind HEAD, tasks that name a parent or a
+memory written more than 20 commits behind HEAD (not for a task that is done or
+dropped), a task that is in review or done whose memory file does not exist, tasks that name a parent or a
 sprint that does not exist, more than one active sprint, and a parent marked done
 while a subtask is unfinished.
 
