@@ -19,14 +19,28 @@
   /** The card being dragged, if any. */
   let dragging = null
 
+  // Whether a control holds something the reader has changed and not sent yet.
+  function changed(field) {
+    if (field.tagName === 'SELECT') {
+      // A menu with no option marked in the page starts on its first one.
+      const options = [...field.options]
+      const first = options.findIndex((o) => o.defaultSelected)
+      const start = first < 0 ? 0 : first
+      return options.findIndex((o) => o.selected) !== start
+    }
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked
+    if (field.type === 'hidden' || field.type === 'submit' || field.type === 'button') return false
+    return field.value !== field.defaultValue
+  }
+
   // True while replacing the page's content would take something from under the
-  // reader: a drag, a field being used, or text typed and not yet sent.
+  // reader: a drag, a field being used, or a change made and not yet sent.
   function busy() {
     if (dragging) return true
     const active = document.activeElement
     if (active && main.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return true
-    for (const field of main.querySelectorAll('input[type=text], input[type=search], input:not([type]), textarea')) {
-      if (field.value !== field.defaultValue) return true
+    for (const field of main.querySelectorAll('input, select, textarea')) {
+      if (changed(field)) return true
     }
     return false
   }
