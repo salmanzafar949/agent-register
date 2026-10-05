@@ -532,8 +532,12 @@ describe('sprints', () => {
     expect(() => createSprint(root, { ...NEW, name: ' ' })).toThrow(/name/)
     expect(() => createSprint(root, { ...NEW, start: '06/10/2026' })).toThrow(/YYYY-MM-DD/)
     expect(() => createSprint(root, { ...NEW, end: '2026-13-45' })).toThrow(/YYYY-MM-DD/)
+    expect(() => createSprint(root, { ...NEW, start: '2026-02-30', end: '2026-03-10' })).toThrow(/YYYY-MM-DD/)
+    expect(() => createSprint(root, { ...NEW, start: '2026-04-31' })).toThrow(/YYYY-MM-DD/)
+    expect(() => createSprint(root, { ...NEW, start: '2027-02-29', end: '2027-03-10' })).toThrow(/YYYY-MM-DD/)
     expect(() => createSprint(root, { ...NEW, end: '2026-10-05' })).toThrow(/end before/)
     expect(loadRegister(root).sprints).toEqual([])
+    expect(createSprint(root, { ...NEW, start: '2028-02-29', end: '2028-03-10' })).toBe('S-20280229-1')
   })
 
   it('updates a sprint and its index line, keeping the comment after the status', () => {
