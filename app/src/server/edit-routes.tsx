@@ -28,7 +28,8 @@ export function liveClaimByOther(o: Opened, t: Entry): string | undefined {
   return claimState(t, memoryOf(o.reg, t), o.now) === 'live' ? who : undefined
 }
 
-function find(entries: Entry[], id: string, what: string): Entry {
+/** The entry with this ID, ready to be changed. Throws a 404 when there is none and a 400 when its file is malformed. */
+export function find(entries: Entry[], id: string, what: string): Entry {
   const e = entries.find((x) => x.id === id)
   if (!e) throw new HTTPException(404, { message: `${what} ${id} not found` })
   if (e.error) throw new HTTPException(400, { message: `${e.path} is malformed and cannot be edited here: ${e.error}` })
@@ -36,7 +37,7 @@ function find(entries: Entry[], id: string, what: string): Entry {
 }
 
 // What a failed save says to the user. Errors that have their own page are passed on.
-function messageOf(e: unknown): string {
+export function messageOf(e: unknown): string {
   if (e instanceof HTTPException || e instanceof NotFoundError || e instanceof PathEscapeError || !(e instanceof Error)) throw e
   return e.message
 }

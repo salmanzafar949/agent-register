@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { PathEscapeError } from '../core/paths'
 import { RegisterNotFoundError } from '../core/register'
 import { NotFoundError } from '../core/write'
+import { boardRoutes } from './board-routes'
 import { type Deps, page } from './context'
 import { editRoutes } from './edit-routes'
 import { Layout } from './layout'
@@ -55,6 +56,7 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   projectRoutes(app, deps)
   // Before the read routes, so that /tasks/new is not taken for /tasks/:id.
   editRoutes(app, deps)
+  boardRoutes(app, deps)
   readRoutes(app, deps)
 
   const errorPage = (c: Context, status: number, message: string) =>

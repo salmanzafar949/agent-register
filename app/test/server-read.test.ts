@@ -119,13 +119,13 @@ describe('read pages over a spec v0.2 register', () => {
     expect(html).toContain('Flaky e2e login test')
     expect(html).not.toContain('Other work')
     expect(html).toContain('codex/sz')
-    expect(html).toContain('<span class="chip live">live</span>')
+    expect(html).toContain('<span class="chip live badge-lock">live</span>')
   })
 
   it('marks a claim with no activity for four hours as expired', async () => {
     const later = () => new Date(Date.now() + 5 * 60 * 60 * 1000)
     const html = await (await createApp({ now: later }).request('/p/demo')).text()
-    expect(html).toContain('<span class="chip warn">expired</span>')
+    expect(html).toContain('<span class="chip warn badge-lock">expired</span>')
     expect(html).toContain('Expired claim')
   })
 

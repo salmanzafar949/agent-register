@@ -101,20 +101,20 @@ function whereHref(o: Opened, w: Warning): string | undefined {
   return undefined
 }
 
-function Shell({ o, title, section, query, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string }>) {
+export function Shell({ o, title, section, query, wide, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string; wide?: boolean }>) {
   return (
-    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query}>
+    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query} wide={wide}>
       {children}
     </Layout>
   )
 }
 
-function Status({ value }: { value: unknown }) {
+export function Status({ value }: { value: unknown }) {
   const status = str(value)
   return <Chip tone={statusTone(status)}>{status || 'unknown'}</Chip>
 }
 
-function Tags({ tags }: { tags: string[] }) {
+export function Tags({ tags }: { tags: string[] }) {
   if (tags.length === 0) return <span class="muted">none</span>
   return <span class="chips">{tags.map((tag) => <Chip>{tag}</Chip>)}</span>
 }
@@ -132,7 +132,7 @@ function Body({ e }: { e: Entry }) {
   return <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.body) }} />
 }
 
-function Notes({ warnings }: { warnings: Warning[] }) {
+export function Notes({ warnings }: { warnings: Warning[] }) {
   return <>{warnings.map((w) => <p class={`note ${warningTone(w.kind) === 'bad' ? 'bad' : ''}`}><strong>{WARNING_LABELS[w.kind]}.</strong> {w.detail}</p>)}</>
 }
 
@@ -140,11 +140,11 @@ function WarningCount({ n }: { n: number }) {
   return n > 0 ? <> <Chip tone="warn">{plural(n, 'warning')}</Chip></> : null
 }
 
-function Claim({ o, t }: { o: Opened; t: Entry }) {
+export function Claim({ o, t }: { o: Opened; t: Entry }) {
   const who = str(t.data.claimed_by)
   if (!who) return <span class="muted">unclaimed</span>
   const state = claimState(t, memoryOf(o.reg, t), o.now)
-  return <><span class="who">{who}</span> <Chip tone={state === 'live' ? 'live' : 'warn'}>{state}</Chip></>
+  return <><span class="who">{who}</span> <Chip tone={state === 'live' ? 'live' : 'warn'} name="lock">{state}</Chip></>
 }
 
 // What can be done to a task from its page. Claiming needs an identity, and a live
@@ -243,7 +243,7 @@ function Select({ name, label, value, options }: { name: string; label: string; 
   )
 }
 
-function Stat({ n, label, href, tone }: { n: number; label: string; href?: string; tone?: Tone }) {
+export function Stat({ n, label, href, tone }: { n: number; label: string; href?: string; tone?: Tone }) {
   const cls = ['stat', tone, n === 0 ? 'zero' : ''].filter(Boolean).join(' ')
   const inner = <><b>{n}</b><span>{label}</span></>
   return href ? <a class={cls} href={href}>{inner}</a> : <div class={cls}>{inner}</div>

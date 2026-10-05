@@ -33,7 +33,7 @@ function ProjectCard({ p, now }: { p: Project; now: Date }) {
   const href = `/p/${encodeURIComponent(p.id)}`
   return (
     <div class={typeof s === 'string' ? 'card bad' : 'card'}>
-      <span class="name">{typeof s === 'string' ? p.name : <a href={href}>{p.name}</a>}</span>
+      <span class="name">{typeof s === 'string' ? p.name : <a href={`${href}/board`}>{p.name}</a>}</span>
       <span class="muted small mono wrap">{p.path}</span>
       <div class="chips grow">
         {typeof s === 'string' ? (
@@ -117,7 +117,7 @@ export function projectRoutes(app: Hono, deps: Deps): void {
         initRegister(abs)
       }
       const project = addProject(values.name, values.path)
-      return c.redirect(`/p/${encodeURIComponent(project.id)}`)
+      return c.redirect(`/p/${encodeURIComponent(project.id)}/board`)
     } catch (e) {
       return page(c, <ProjectsPage config={config} now={deps.now()} error={(e as Error).message} values={values} />, 400)
     }

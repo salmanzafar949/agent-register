@@ -89,7 +89,45 @@ dd>div+div{margin-top:4px}
 .shot{max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 ul.quiet{margin:0;padding-left:1.2em;color:var(--muted);font-size:.9rem}
 .crumb{font-size:.85rem;color:var(--muted)}
+main.wide{max-width:1640px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:12px;align-items:start;overflow-x:auto;padding-bottom:6px}
+.board-column{background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.board-column.is-drop-target{outline:2px solid var(--accent);outline-offset:-2px}
+.board-column-head{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.board-column-head h2{margin:0;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.board-cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.board-empty{color:var(--muted);font-size:.85rem;padding:6px 2px}
+.board-card{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.board-card.priority-high{border-left-color:var(--bad)}
+.board-card.priority-low{border-left-color:var(--idle-soft)}
+.board-card.is-blocked-by-parent{border-left-color:var(--warn)}
+.board-card.is-dragging{opacity:.5}
+.board-card[draggable=true]{cursor:grab}
+.board-card-head{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:baseline;font-size:.8rem}
+.board-card-id{font-weight:600}
+.board-card-parent{color:var(--muted)}
+.board-card-title{font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.board-card-badges{display:flex;gap:4px;flex-wrap:wrap}
+.board-card-holder{font-size:.85rem;overflow-wrap:anywhere}
+.board-card-move{display:flex;gap:6px;margin:0}
+.board-card-move select{flex:1;min-width:0;padding:3px 6px;font-size:.85rem}
+.board-card-move button{padding:3px 10px;font-size:.85rem}
+.board-confirm{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0}
+.board-off{font-size:.9rem;color:var(--muted)}
+.subtasks{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.subtask-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.subtask-card.is-inline{background:transparent;border-style:dashed}
+.subtask-title{overflow-wrap:anywhere}
+.timeline{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.timeline-event{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--line)}
+.timeline-event:last-child{border-bottom:0}
+.timeline-time{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.timeline-text{flex:1 1 240px;overflow-wrap:anywhere}
+.timeline-actor{color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+.sprint-counts{display:flex;gap:4px;flex-wrap:wrap}
 @media (max-width:760px){
+.board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible}
 .split{grid-template-columns:1fr}
 .top{padding:10px 14px}.top form{margin-left:0;width:100%}.top input{width:100%}
 main{padding:18px 14px 48px}
@@ -101,7 +139,7 @@ form.row label{flex:1 1 140px}
 }
 `
 
-export type Section = 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'search'
+export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'search'
 
 interface LayoutProps {
   title: string
@@ -112,12 +150,14 @@ interface LayoutProps {
   warnings?: number
   /** The text in the search box. */
   query?: string
+  /** Use the full width of the window: for the board. */
+  wide?: boolean
 }
 
-export function Layout({ title, project, section, warnings, query, children }: PropsWithChildren<LayoutProps>) {
+export function Layout({ title, project, section, warnings, query, wide, children }: PropsWithChildren<LayoutProps>) {
   const base = project ? `/p/${encodeURIComponent(project.id)}` : ''
-  const link = (to: Section, href: string, label: string, cls?: string) => (
-    <a href={href} class={cls} aria-current={section === to ? 'page' : undefined}>{label}</a>
+  const link = (to: Section, href: string, label: string) => (
+    <a href={href} aria-current={section === to ? 'page' : undefined}>{label}</a>
   )
   return (
     <html lang="en">
@@ -132,8 +172,10 @@ export function Layout({ title, project, section, warnings, query, children }: P
           <a class="brand" href="/">Agent Register</a>
           {project && (
             <nav aria-label="Project">
-              {link('overview', base, project.name, 'project')}
+              <a href={`${base}/board`} class="project">{project.name}</a>
               <span class="sep" aria-hidden="true">/</span>
+              {link('board', `${base}/board`, 'Board')}
+              {link('sprints', `${base}/sprints`, 'Sprints')}
               {link('tasks', `${base}/tasks`, 'Tasks')}
               {link('memory', `${base}/memory`, 'Memory')}
               {link('mistakes', `${base}/mistakes`, 'Mistakes')}
@@ -141,6 +183,7 @@ export function Layout({ title, project, section, warnings, query, children }: P
               <a href={`${base}/health`} aria-current={section === 'health' ? 'page' : undefined}>
                 Health{warnings ? <> <Chip tone="warn">{warnings}</Chip></> : null}
               </a>
+              {link('overview', base, 'Overview')}
             </nav>
           )}
           {project && (
@@ -149,7 +192,7 @@ export function Layout({ title, project, section, warnings, query, children }: P
             </form>
           )}
         </header>
-        <main>{children}</main>
+        <main class={wide ? 'wide' : undefined}>{children}</main>
       </body>
     </html>
   )
@@ -157,8 +200,9 @@ export function Layout({ title, project, section, warnings, query, children }: P
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'live'
 
-export function Chip({ tone, children }: PropsWithChildren<{ tone?: Tone }>) {
-  return <span class={tone ? `chip ${tone}` : 'chip'}>{children}</span>
+/** `name` says what the chip is a badge for (`lock`, `priority`, `sprint`), as the class `badge-<name>`. */
+export function Chip({ tone, name, children }: PropsWithChildren<{ tone?: Tone; name?: string }>) {
+  return <span class={['chip', tone, name && `badge-${name}`].filter(Boolean).join(' ')}>{children}</span>
 }
 
 export function statusTone(status: string): Tone | undefined {

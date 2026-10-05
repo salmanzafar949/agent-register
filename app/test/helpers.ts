@@ -142,3 +142,18 @@ A board on files.
   f['sprints/index'] = `${HEADER}- ${SPRINT_ID} | Board foundations | active | 2026-10-06 | ${SPRINT_FILE}\n`
   return f
 }
+
+/** The one script the pages may load: the app's own, from its own origin. */
+export const SCRIPT_TAG = '<script src="/static/board.js" defer="">'
+
+/** What is wrong with a page's scripts, as a list of findings; empty when the page keeps the script rule. */
+export function scriptProblems(html: string): string[] {
+  const problems: string[] = []
+  const tags = html.match(/<script\b[^>]*>/gi) ?? []
+  if (tags.length !== 1 || tags[0] !== SCRIPT_TAG) problems.push(`script tags: ${JSON.stringify(tags)}`)
+  if (!html.includes(`${SCRIPT_TAG}</script>`)) problems.push('the script tag has content')
+  const handler = /<[^>]*\son[a-z]+\s*=/i.exec(html)
+  if (handler) problems.push(`inline event handler: ${handler[0]}`)
+  if (/javascript:/i.test(html)) problems.push('a javascript: address')
+  return problems
+}

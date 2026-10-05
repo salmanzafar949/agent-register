@@ -21,7 +21,7 @@ describe('project pages', () => {
     expect(res.status).toBe(200)
     const html = await res.text()
     expect(html).toMatch(/^<!doctype html>/)
-    expect(html).toContain('href="/p/demo"')
+    expect(html).toContain('href="/p/demo/board"')
     expect(html).toContain('1 task')
     expect(html).toContain('no warnings')
   })
@@ -39,7 +39,7 @@ describe('project pages', () => {
     const { project } = makeProject()
     const res = await post('/projects', { name: 'Demo', path: project })
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/p/demo')
+    expect(res.headers.get('location')).toBe('/p/demo/board')
   })
 
   it('asks before creating a register, then creates it', async () => {
