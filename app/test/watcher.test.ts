@@ -94,12 +94,28 @@ describe('the watcher, checked by hand', () => {
     await app.request(`/p/demo/tasks/${TASK_ID}/move`, {
       method: 'POST', body: new URLSearchParams({ status: 'in review', confirm: '1' }), headers: { origin: 'http://localhost' },
     })
+    // The agent's edit came first, and is published first.
     expect(brief(seen)).toEqual([
-      [TASK_ID, 'changed', 'salman/sz', { field: 'status', from: 'in progress', to: 'in review' }],
       ...TAKEN,
+      [TASK_ID, 'changed', 'salman/sz', { field: 'status', from: 'in progress', to: 'in review' }],
     ])
     expect(readHistory(root, TASK_ID)).toHaveLength(1)
     expect(readHistory(root, CHILD_ID)).toHaveLength(2)
+  })
+
+  it('records an agent\'s change to a field, then an app write to the same field, as two steps', async () => {
+    const w = watcher()
+    w.start()
+    const swap = (from: string, to: string) => fs.writeFileSync(path.join(root, TASK_FILE), fs.readFileSync(path.join(root, TASK_FILE), 'utf8').replace(from, to))
+    swap('status: in progress', 'status: blocked')
+    const app = createApp({ now: () => new Date(), bus, watcher: w })
+    await app.request(`/p/demo/tasks/${TASK_ID}/move`, {
+      method: 'POST', body: new URLSearchParams({ status: 'in review', confirm: '1' }), headers: { origin: 'http://localhost' },
+    })
+    expect(brief(readHistory(root, TASK_ID)).map(([, , actor, data]) => [actor, data])).toEqual([
+      ['codex/sz', { field: 'status', from: 'in progress', to: 'blocked' }],
+      ['salman/sz', { field: 'status', from: 'blocked', to: 'in review' }],
+    ])
   })
 
   it('records on start what changed while it was not running', () => {

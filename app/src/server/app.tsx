@@ -59,11 +59,21 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(c.req.header('origin'), host.host)) {
       return c.text('Cross-origin request rejected', 403)
     }
+    // Before a write, look at what an agent may have changed in the files already, so that
+    // history says who changed what in the order it happened.
+    const isWrite = deps.watcher && c.req.method !== 'GET' && c.req.method !== 'HEAD'
+    const project = isWrite ? /^\/p\/([^/]+)\//.exec(url.pathname) : null
+    if (project) {
+      try {
+        deps.watcher!.check(decodeURIComponent(project[1]))
+      } catch (e) {
+        console.error(e)
+      }
+    }
     await next()
     // A write has just been made, or refused. Tell the watcher now, so that the events
     // reach open boards at once and not when it next looks at the folder.
-    if (deps.watcher && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-      const project = /^\/p\/([^/]+)\//.exec(url.pathname)
+    if (deps.watcher && isWrite) {
       try {
         if (project) deps.watcher.check(decodeURIComponent(project[1]))
         else deps.watcher.refresh()
