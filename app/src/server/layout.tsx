@@ -125,6 +125,8 @@ main.wide{max-width:1640px}
 .timeline-time{color:var(--muted);font-size:.8rem;white-space:nowrap}
 .timeline-text{flex:1 1 240px;overflow-wrap:anywhere}
 .timeline-actor{color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+.sprint-group,.sprint-backlog{display:flex;flex-direction:column;gap:10px}
+.sprint-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .sprint-counts{display:flex;gap:4px;flex-wrap:wrap}
 @media (max-width:760px){
 .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible}

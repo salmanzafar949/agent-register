@@ -9,6 +9,7 @@ import { editRoutes } from './edit-routes'
 import { Layout } from './layout'
 import { projectRoutes } from './project-routes'
 import { readRoutes } from './read-routes'
+import { sprintRoutes } from './sprint-routes'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -57,6 +58,7 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   // Before the read routes, so that /tasks/new is not taken for /tasks/:id.
   editRoutes(app, deps)
   boardRoutes(app, deps)
+  sprintRoutes(app, deps)
   readRoutes(app, deps)
 
   const errorPage = (c: Context, status: number, message: string) =>

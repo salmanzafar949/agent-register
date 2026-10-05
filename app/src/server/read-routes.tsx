@@ -52,6 +52,8 @@ export function hrefFor(projectId: string, reg: Register, filePath: string): str
   if (memory) return `${base}/memory/${enc(memory.id)}`
   const mistake = reg.mistakes.find((e) => e.path === filePath)
   if (mistake) return `${base}/mistakes/${enc(mistake.id)}`
+  const sprint = reg.sprints.find((e) => e.path === filePath)
+  if (sprint) return `${base}/sprints/${enc(sprint.id)}`
   if (reg.artifacts.some((a) => a.path === filePath)) return `${base}/${encPath(filePath)}`
   return `${base}/health`
 }
@@ -87,6 +89,11 @@ function warningsOf(o: Opened, e: Entry): Warning[] {
     w.where === e.path || (w.where === e.id && (e.kind === 'mistake' || aboutMemory(o, w) === (e.kind === 'memory'))))
 }
 
+/** The warnings about a sprint. A sprint shares its ID with nothing else. */
+export function sprintWarnings(o: Opened, s: Entry): Warning[] {
+  return o.warnings.filter((w) => w.where === s.path || w.where === s.id)
+}
+
 // The page for what a warning is about, when there is one.
 function whereHref(o: Opened, w: Warning): string | undefined {
   const base = baseOf(o)
@@ -98,6 +105,7 @@ function whereHref(o: Opened, w: Warning): string | undefined {
   if (has(o.reg.memory) && (aboutMemory(o, w) || !has(o.reg.tasks))) return `${base}/memory/${enc(w.where)}`
   if (has(o.reg.tasks)) return `${base}/tasks/${enc(w.where)}`
   if (has(o.reg.mistakes)) return `${base}/mistakes/${enc(w.where)}`
+  if (has(o.reg.sprints)) return `${base}/sprints/${enc(w.where)}`
   return undefined
 }
 
@@ -119,7 +127,7 @@ export function Tags({ tags }: { tags: string[] }) {
   return <span class="chips">{tags.map((tag) => <Chip>{tag}</Chip>)}</span>
 }
 
-function Body({ e }: { e: Entry }) {
+export function Body({ e }: { e: Entry }) {
   if (e.error) {
     return (
       <>
@@ -688,7 +696,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         </form>
         {q.trim()
           ? <p class="muted small">{plural(hits.length, 'matching line')} for “{q.trim()}”{hits.length >= SEARCH_LIMIT && `, showing the first ${SEARCH_LIMIT}`}</p>
-          : <p class="muted">Searches the text of tasks, memory, mistakes and text artifacts. Upper and lower case are treated the same.</p>}
+          : <p class="muted">Searches the text of tasks, memory, mistakes, sprints and text artifacts. Upper and lower case are treated the same.</p>}
         {hits.length > 0 && (
           <div class="tablewrap">
             <table>
@@ -724,8 +732,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
         </div>
         {o.warnings.length === 0 ? (
           <p class="panel muted">
-            Checked {plural(o.reg.tasks.length, 'task')}, {plural(o.reg.memory.length, 'memory file')}, {plural(o.reg.mistakes.length, 'mistake')}
-            {' '}and {plural(o.reg.artifacts.length, 'artifact')} against their indexes and links. Nothing is wrong.
+            Checked {plural(o.reg.tasks.length, 'task')}, {plural(o.reg.memory.length, 'memory file')}, {plural(o.reg.mistakes.length, 'mistake')},
+            {' '}{plural(o.reg.sprints.length, 'sprint')} and {plural(o.reg.artifacts.length, 'artifact')} against their indexes and links. Nothing is wrong.
           </p>
         ) : (
           <>

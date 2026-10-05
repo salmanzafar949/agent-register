@@ -49,9 +49,13 @@ export function open(c: Context, deps: Deps): Opened {
   return { project, now, config, ...readProject(project, now) }
 }
 
-export async function formOf(c: Context): Promise<(key: string) => string> {
+/** The text of a posted form's fields. A field that was not sent reads as ''; `has` tells the two apart. */
+export interface FormFields { (key: string): string; has(key: string): boolean }
+
+export async function formOf(c: Context): Promise<FormFields> {
   const body = await c.req.parseBody()
-  return (key) => (typeof body[key] === 'string' ? (body[key] as string) : '')
+  const get = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '')
+  return Object.assign(get, { has: (key: string) => typeof body[key] === 'string' })
 }
 
 export const tagList = (s: string): string[] => s.split(',').map((t) => t.trim()).filter(Boolean)

@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'hono/jsx'
 import { claimState } from '../core/health'
 import { list, str } from '../core/parse'
 import { PathEscapeError } from '../core/paths'
-import { type Entry, RULE_HEADING, memoryOf, parentOf, ruleOf } from '../core/register'
+import { type Entry, PRIORITIES, RULE_HEADING, memoryOf, parentOf, ruleOf, sprintOf, statusOf } from '../core/register'
 import {
   BlockedByParentError, MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
   createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
@@ -97,10 +97,35 @@ function NeedInitials() {
   return <p class="note">Set your initials first, under You on the <a href="/">Projects page</a>. They go into the ID.</p>
 }
 
-interface TaskValues { title: string; status: string; tags: string; body: string }
+interface TaskValues { title: string; status: string; tags: string; body: string; sprint: string; priority: string }
 const taskValues = (t: Entry): TaskValues => ({
   title: str(t.data.title), status: str(t.data.status), tags: list(t.data.tags).join(', '), body: t.body,
+  sprint: sprintOf(t), priority: str(t.data.priority),
 })
+
+// Sprint and priority, for the task forms. A closed sprint is offered only to a task
+// that is already in it; a value the file has and the lists do not is kept as it is.
+function PlanFields({ o, v, subtask }: { o: Opened; v: { sprint: string; priority: string }; subtask?: boolean }) {
+  const sprints = o.reg.sprints.filter((s) => !s.error && (statusOf(s) !== 'closed' || s.id === v.sprint))
+  const priorities: string[] = v.priority && !(PRIORITIES as readonly string[]).includes(v.priority) ? [...PRIORITIES, v.priority] : [...PRIORITIES]
+  return (
+    <>
+      <label>Sprint
+        <select name="sprint" id="sprint">
+          <option value="" selected={!v.sprint}>{subtask ? 'same as its parent' : 'backlog (no sprint)'}</option>
+          {sprints.map((s) => <option value={s.id} selected={s.id === v.sprint}>{s.title} ({statusOf(s)})</option>)}
+          {v.sprint && !sprints.some((s) => s.id === v.sprint) && <option value={v.sprint} selected>{v.sprint}</option>}
+        </select>
+      </label>
+      <label>Priority
+        <select name="priority" id="priority">
+          <option value="" selected={!v.priority}>not set (normal)</option>
+          {priorities.map((p) => <option value={p} selected={p === v.priority}>{p}</option>)}
+        </select>
+      </label>
+    </>
+  )
+}
 
 function TaskForm({ o, t, v, hash, s }: { o: Opened; t: Entry; v: TaskValues; hash: string; s: FormState }) {
   const href = `${baseOf(o)}/tasks/${enc(t.id)}`
@@ -115,6 +140,7 @@ function TaskForm({ o, t, v, hash, s }: { o: Opened; t: Entry; v: TaskValues; ha
           <label class="grow">Title<input type="text" name="title" id="title" value={v.title} required /></label>
           <StatusSelect value={v.status} options={TASK_STATUSES} />
           <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+          <PlanFields o={o} v={v} subtask={Boolean(parentOf(t))} />
         </div>
         <BodyField value={v.body} />
         <p class="muted small">Saving sets the updated date to today and rewrites this task's line in tasks/index. Claims are changed on the task page.</p>
@@ -124,7 +150,7 @@ function TaskForm({ o, t, v, hash, s }: { o: Opened; t: Entry; v: TaskValues; ha
   )
 }
 
-interface NewTaskValues { title: string; tags: string; goal: string }
+interface NewTaskValues { title: string; tags: string; goal: string; sprint: string; priority: string }
 
 function NewTaskForm({ o, v, error }: { o: Opened; v: NewTaskValues; error?: string }) {
   return (
@@ -137,6 +163,7 @@ function NewTaskForm({ o, v, error }: { o: Opened; v: NewTaskValues; error?: str
         <div class="row end">
           <label class="grow">Title<input type="text" name="title" id="title" value={v.title} required /></label>
           <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+          <PlanFields o={o} v={v} />
         </div>
         <label>Goal: what done looks like<textarea name="goal" id="goal" class="short">{`\n${v.goal}`}</textarea></label>
         <p class="muted small">The task gets an ID from today's date, your initials and the next free number. It starts open and unclaimed.</p>
@@ -244,18 +271,22 @@ export function editRoutes(app: Hono, deps: Deps): void {
 
   const confirmNote = (who: string) => `This task is claimed by ${who} and the claim is live. Saving may overwrite work in progress.`
 
-  app.get('/p/:p/tasks/new', (c) => page(c, <NewTaskForm o={open(c, deps)} v={{ title: '', tags: '', goal: '' }} />))
+  app.get('/p/:p/tasks/new', (c) => page(c, <NewTaskForm o={open(c, deps)} v={{ title: '', tags: '', goal: '', sprint: c.req.query('sprint') ?? '', priority: '' }} />))
 
   app.post('/p/:p/tasks', async (c) => {
     const o = open(c, deps)
     const f = await formOf(c)
-    const v = { title: f('title'), tags: f('tags'), goal: f('goal') }
+    const v = { title: f('title'), tags: f('tags'), goal: f('goal'), sprint: f('sprint').trim(), priority: f('priority').trim() }
     const refuse = (error: string) => page(c, <NewTaskForm o={o} v={v} error={error} />, 400)
     if (!identity(o.config)) return refuse(NEED_INITIALS)
     if (!v.title.trim()) return refuse('A task needs a title.')
+    if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return refuse(`Sprint ${v.sprint} not found. Choose one from the list.`)
     let id: string
     try {
-      id = createTask(o.root, { title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today(), actor: actorOf(o) })
+      id = createTask(o.root, {
+        title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today(), actor: actorOf(o),
+        sprint: v.sprint, priority: v.priority,
+      })
     } catch (e) {
       return refuse(messageOf(e))
     }
@@ -280,7 +311,11 @@ export function editRoutes(app: Hono, deps: Deps): void {
     const o = open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
-    const v = { title: f('title'), status: f('status'), tags: f('tags'), body: f('body') }
+    // A form that sends no sprint or priority field leaves the file's own alone.
+    const v = {
+      title: f('title'), status: f('status'), tags: f('tags'), body: f('body'),
+      sprint: f.has('sprint') ? f('sprint').trim() : sprintOf(t), priority: f.has('priority') ? f('priority').trim() : str(t.data.priority),
+    }
     const hash = f('hash')
     if (hash !== hashOf(t.raw)) return staleTask(c, o, t, v.body)
     const other = liveClaimByOther(o, t)
@@ -290,8 +325,12 @@ export function editRoutes(app: Hono, deps: Deps): void {
       page(c, <TaskForm o={o} t={t} v={v} hash={hash} s={{ needsConfirm: other && confirmNote(other), confirmed, ...s }} />, status)
     if (other && !confirmed) return again({ needsConfirm: `${confirmNote(other)} Tick the box to save anyway.` }, 409)
     if (!v.title.trim()) return again({ error: 'A task needs a title.' }, 400)
+    if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return again({ error: `Sprint ${v.sprint} not found. Choose one from the list.` }, 400)
     try {
-      updateTask(o.root, t.id, { title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o) })
+      updateTask(o.root, t.id, {
+        title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o),
+        sprint: v.sprint, priority: v.priority,
+      })
     } catch (e) {
       if (e instanceof StaleError) {
         const now = open(c, deps)
