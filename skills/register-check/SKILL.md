@@ -18,9 +18,9 @@ these checks find. Change nothing unless the user asks you to fix it.
 | 4 | Duplicate ID | Two files, or two index lines, carry the same ID. |
 | 5 | Malformed file | Front matter does not open and close with `---`, does not parse, or lacks a required field. Required: task `id title status tags updated`; memory `task agent updated commit`; mistake `id task tags date status`; sprint `id name start end status`. |
 | 6 | Expired claim | `claimed_by` is set and the latest of `claimed_at`, the task's `updated` and its memory's `updated` is more than 4 hours ago (or the limit set in AGENTS.md). |
-| 7 | Broken link | A path in a task's `artifacts` or `mistakes` does not exist; a task that has left `open` names a `memory` file that does not exist; a mistake's `task` or `superseded_by`, or a memory's `task`, names an ID with no file; a task's `parent` names no existing task; a task's `sprint` names no existing sprint. |
+| 7 | Broken link | A path in a task's `artifacts` or `mistakes` does not exist; a task that is `in review` or `done` names a `memory` file that does not exist; a mistake's `task` or `superseded_by`, or a memory's `task`, names an ID with no file; a task's `parent` names no existing task; a task's `sprint` names no existing sprint. |
 | 8 | One-way link | A mistake names a task whose `mistakes` list does not include it. |
-| 9 | Stale memory | The memory's `commit` is not in the repository (`git cat-file -e <commit>^{commit}` fails) or is more than 20 commits behind (`git rev-list --count <commit>..HEAD`). Pass a value to git only if it is 7 to 40 hex characters; otherwise report it as unknown. Skip this check outside a Git repository. |
+| 9 | Stale memory | The memory's `commit` is not in the repository (`git cat-file -e <commit>^{commit}` fails) or is more than 20 commits behind (`git rev-list --count <commit>..HEAD`). Pass a value to git only if it is 7 to 40 hex characters; otherwise report it as unknown. Skip this check outside a Git repository, and skip it for a memory whose task is `done` or `dropped`. |
 | 10 | Empty rule | An `active` mistake has nothing under "Rule for next time". |
 | 11 | Two active sprints | More than one sprint file has `status: active`. |
 | 12 | Parent done early | A task is `done` while a task whose `parent` names it is `open`, `in progress`, `in review` or `blocked`. |
@@ -31,7 +31,7 @@ Do not report any of these:
 
 - The status field of `memory/index` holding an agent name, or of
   `artifacts/index` holding a file type. That is the format.
-- A task still `open` whose memory file does not exist yet.
+- A task that is `open`, `in progress`, `blocked` or `dropped` whose memory file does not exist yet.
 - No `memory/index` line for a task that has no memory file.
 - IDs with other people's initials.
 - A `### <child id> — <title>` heading under `## Children` with no file of its

@@ -9,6 +9,11 @@ import {
 export const CLAIM_TTL_MS = 4 * 60 * 60 * 1000
 export const STALE_COMMITS = 20
 
+/** The statuses from which a task's memory file is expected to exist. */
+const MEMORY_EXPECTED = ['in review', 'done']
+/** A task in one of these is finished: its memory is expected to fall behind HEAD, so it is never called stale. */
+const FINISHED = ['done', 'dropped']
+
 export type ClaimState = 'none' | 'live' | 'expired'
 
 export function lastActivity(task: Entry, memory: Entry | undefined): number {
@@ -87,8 +92,9 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
       add('expired-claim', t.id, `Claimed by ${str(t.data.claimed_by)}, no update for ${hours} hours`)
     }
     const mem = str(t.data.memory)
-    // A new task names its memory file before any agent has written it.
-    if (mem && str(t.data.status) !== 'open' && !exists(reg.root, mem)) {
+    // A new task names its memory file before any agent has written it. It is expected
+    // once the task is in review or done; a task that is only started or blocked may lack it.
+    if (mem && MEMORY_EXPECTED.includes(str(t.data.status)) && !exists(reg.root, mem)) {
       add('broken-link', t.id, `memory ${mem} does not exist`)
     }
     for (const a of list(t.data.artifacts)) {
@@ -137,7 +143,9 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
     if (m.error) continue
     if (!taskOf.has(m.id)) add('broken-link', m.id, `task ${m.id} does not exist`)
     const commit = str(m.data.commit)
-    if (commit && opts.commitsBehind) {
+    // A finished task's memory is a record, not a guide to the current code.
+    const finished = FINISHED.includes(str(taskOf.get(m.id)?.data.status))
+    if (commit && opts.commitsBehind && !finished) {
       const behind = opts.commitsBehind(commit)
       if (behind === null) add('stale-memory', m.id, `Written at commit ${commit}, which is not in the repository`)
       else if (behind > STALE_COMMITS) add('stale-memory', m.id, `Written at commit ${commit}, now ${behind} commits behind HEAD`)

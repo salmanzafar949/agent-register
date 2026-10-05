@@ -214,7 +214,12 @@ phase: build                # optional; set by the work loop (section 8)
 ```
 
 If the code has moved well past `commit`, treat the memory as possibly stale and
-check it against the code before relying on it.
+check it against the code before relying on it. This does not apply to a task that
+is `done` or `dropped`: its memory is a record, and it is expected to fall behind
+HEAD.
+
+A task names its memory file from the start, but the file is expected to exist only
+once the task is `in review` or `done`. Before that it may not have been written yet.
 
 ### Mistake — `mistakes/<id>-<slug>.md`
 

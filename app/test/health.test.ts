@@ -141,13 +141,19 @@ describe('checkHealth', () => {
     expect(details(files)).toEqual(['broken-link:T-orphan:task T-orphan does not exist'])
   })
 
-  it('does not ask an open task for its memory file, but asks once it has started', () => {
+  it('expects a task\'s memory file only once the task is in review or done', () => {
     const open = `---\nid: T-1\ntitle: one\nstatus: open\nmemory: memory/T-1.md\n---\n`
     const { root } = makeProject({ 'tasks/T-1-one.md': open, 'tasks/index': `${HEADER}- T-1 | one | open | 2026-10-01 | tasks/T-1-one.md\n` })
-    expect(kinds(root)).toEqual([])
-    fs.writeFileSync(path.join(root, 'tasks/T-1-one.md'), open.replace('status: open', 'status: done'))
-    fs.writeFileSync(path.join(root, 'tasks/index'), `${HEADER}- T-1 | one | done | 2026-10-01 | tasks/T-1-one.md\n`)
-    expect(kinds(root)).toEqual(['broken-link:T-1'])
+    for (const status of ['open', 'in progress', 'blocked', 'dropped']) {
+      fs.writeFileSync(path.join(root, 'tasks/T-1-one.md'), open.replace('status: open', `status: ${status}`))
+      fs.writeFileSync(path.join(root, 'tasks/index'), `${HEADER}- T-1 | one | ${status} | 2026-10-01 | tasks/T-1-one.md\n`)
+      expect(kinds(root), status).toEqual([])
+    }
+    for (const status of ['in review', 'done']) {
+      fs.writeFileSync(path.join(root, 'tasks/T-1-one.md'), open.replace('status: open', `status: ${status}`))
+      fs.writeFileSync(path.join(root, 'tasks/index'), `${HEADER}- T-1 | one | ${status} | 2026-10-01 | tasks/T-1-one.md\n`)
+      expect(kinds(root), status).toEqual(['broken-link:T-1'])
+    }
   })
 
   it('flags malformed files', () => {
@@ -164,6 +170,20 @@ describe('checkHealth', () => {
     expect(kinds(root, { commitsBehind: () => 21 })).toEqual([`stale-memory:${TASK_ID}`])
     expect(kinds(root, { commitsBehind: () => null })).toEqual([`stale-memory:${TASK_ID}`])
     expect(kinds(root)).toEqual([])
+  })
+
+  it('does not call the memory of a done or dropped task stale', () => {
+    const files = fixture()
+    const mem = `memory/${TASK_ID}.md`
+    files[mem] = files[mem].replace('commit:', 'commit: abc1234')
+    const { root } = makeProject(files)
+    expect(kinds(root, { commitsBehind: () => 99 })).toEqual([`stale-memory:${TASK_ID}`])
+    for (const status of ['done', 'dropped']) {
+      fs.writeFileSync(path.join(root, TASK_FILE), files[TASK_FILE].replace('status: in progress', `status: ${status}`).replace('claimed_by: codex', 'claimed_by:'))
+      fs.writeFileSync(path.join(root, 'tasks/index'), `${HEADER}- ${TASK_ID} | Flaky e2e login test | ${status} | 2026-10-01 | ${TASK_FILE}\n`)
+      expect(kinds(root, { commitsBehind: () => 99 }), status).toEqual([])
+      expect(kinds(root, { commitsBehind: () => null }), status).toEqual([])
+    }
   })
 
   it('flags two files in one folder with the same ID', () => {
