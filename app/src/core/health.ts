@@ -1,0 +1,190 @@
+import fs from 'node:fs'
+import { type IndexLine, list, oneLine, statusWord, str } from './parse'
+import { resolveInside } from './paths'
+import { type Entry, FOLDERS, type Folder, type Register, ruleOf, titleOf } from './register'
+
+export const CLAIM_TTL_MS = 4 * 60 * 60 * 1000
+export const STALE_COMMITS = 20
+
+export type ClaimState = 'none' | 'live' | 'expired'
+
+export function lastActivity(task: Entry, memory: Entry | undefined): number {
+  const claimedAt = Date.parse(str(task.data.claimed_at))
+  return Math.max(Number.isNaN(claimedAt) ? 0 : claimedAt, task.mtimeMs, memory?.mtimeMs ?? 0)
+}
+
+export function claimState(task: Entry, memory: Entry | undefined, now: Date): ClaimState {
+  if (!str(task.data.claimed_by)) return 'none'
+  return now.getTime() - lastActivity(task, memory) > CLAIM_TTL_MS ? 'expired' : 'live'
+}
+
+export type WarningKind =
+  | 'expired-claim' | 'missing-file' | 'not-indexed' | 'index-out-of-date' | 'broken-link' | 'stale-memory' | 'malformed'
+  | 'duplicate-id' | 'one-way-link' | 'empty-rule'
+
+/** `where` is an entry ID, a file path or `<folder>/index`. */
+export interface Warning { kind: WarningKind; where: string; detail: string }
+
+export interface HealthOpts { now: Date; commitsBehind?: (commit: string) => number | null }
+
+function exists(root: string, rel: string): boolean {
+  try {
+    return fs.existsSync(resolveInside(root, rel))
+  } catch {
+    return false
+  }
+}
+
+// Keys that occur more than once, in first-seen order, with what carries them.
+function repeated<T>(items: T[], key: (item: T) => string): [string, T[]][] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item])
+  return [...groups].filter(([, group]) => group.length > 1)
+}
+
+// A task's `mistakes` list holds paths. The mistake's ID is accepted too: registers
+// written before spec v0.2 have it.
+const names = (item: string, m: Entry): boolean => item === m.path || item === m.id
+
+type Diff = [label: string, index: string, file: string]
+
+const outOfDate = (diffs: Diff[]): string =>
+  `Index says ${diffs.map(([label, index]) => `${label} ${index}`).join(', ')}; the file says ${diffs.map(([, , file]) => file).join(', ')}`
+
+export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
+  const out: Warning[] = []
+  const add = (kind: WarningKind, where: string, detail: string) => out.push({ kind, where, detail })
+  const memoryOf = new Map(reg.memory.map((m) => [m.id, m]))
+  const taskOf = new Map(reg.tasks.map((t) => [t.id, t]))
+  const mistakeIds = new Set(reg.mistakes.map((m) => m.id))
+
+  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes]) {
+    if (e.error) add('malformed', e.path, e.error)
+  }
+
+  for (const entries of [reg.tasks, reg.memory, reg.mistakes]) {
+    for (const [id, files] of repeated(entries, (e) => e.id)) {
+      add('duplicate-id', id, `${files.map((f) => f.path).join(' and ')} carry the same ID`)
+    }
+  }
+  for (const folder of FOLDERS) {
+    // One task has many artifacts, so its ID repeats there; a repeated path does not.
+    const key = (l: IndexLine) => (folder === 'artifacts' ? l.path : l.id)
+    for (const [k, lines] of repeated(reg.indexes[folder], key)) {
+      add('duplicate-id', `${folder}/index`, `${lines.length} lines for ${k}`)
+    }
+  }
+
+  for (const t of reg.tasks) {
+    if (t.error) continue
+    const memory = memoryOf.get(t.id)
+    if (claimState(t, memory, opts.now) === 'expired') {
+      const hours = Math.floor((opts.now.getTime() - lastActivity(t, memory)) / 3_600_000)
+      add('expired-claim', t.id, `Claimed by ${str(t.data.claimed_by)}, no update for ${hours} hours`)
+    }
+    const mem = str(t.data.memory)
+    // A new task names its memory file before any agent has written it.
+    if (mem && str(t.data.status) !== 'open' && !exists(reg.root, mem)) {
+      add('broken-link', t.id, `memory ${mem} does not exist`)
+    }
+    for (const a of list(t.data.artifacts)) {
+      if (!exists(reg.root, a)) add('broken-link', t.id, `artifact ${a} does not exist`)
+    }
+    for (const item of list(t.data.mistakes)) {
+      if (!reg.mistakes.some((m) => names(item, m)) && !exists(reg.root, item)) {
+        add('broken-link', t.id, `mistake ${item} does not exist`)
+      }
+    }
+  }
+
+  for (const m of reg.mistakes) {
+    if (m.error) continue
+    const task = taskOf.get(str(m.data.task))
+    if (!task) add('broken-link', m.id, `task ${str(m.data.task)} does not exist`)
+    else if (!task.error && !list(task.data.mistakes).some((item) => names(item, m))) {
+      add('one-way-link', m.id, `Task ${task.id} does not list ${m.path} in its mistakes`)
+    }
+    const sup = str(m.data.superseded_by)
+    if (sup && !mistakeIds.has(sup)) add('broken-link', m.id, `superseded_by ${sup} does not exist`)
+    if (str(m.data.status) === 'active' && !ruleOf(m)) {
+      add('empty-rule', m.id, 'Active, with nothing under "Rule for next time"')
+    }
+  }
+
+  for (const m of reg.memory) {
+    if (m.error) continue
+    if (!taskOf.has(m.id)) add('broken-link', m.id, `task ${m.id} does not exist`)
+    const commit = str(m.data.commit)
+    if (commit && opts.commitsBehind) {
+      const behind = opts.commitsBehind(commit)
+      if (behind === null) add('stale-memory', m.id, `Written at commit ${commit}, which is not in the repository`)
+      else if (behind > STALE_COMMITS) add('stale-memory', m.id, `Written at commit ${commit}, now ${behind} commits behind HEAD`)
+    }
+  }
+
+  const filesIn: Record<Folder, { path: string }[]> = {
+    tasks: reg.tasks, memory: reg.memory, mistakes: reg.mistakes, artifacts: reg.artifacts,
+  }
+  for (const folder of FOLDERS) {
+    const lines = reg.indexes[folder]
+    for (const l of lines) {
+      if (!exists(reg.root, l.path)) add('missing-file', `${folder}/index`, `Line for ${l.id} points at ${l.path}, which does not exist`)
+    }
+    for (const f of filesIn[folder]) {
+      const indexed = lines.some((l) => l.path === f.path || f.path.startsWith(`${l.path.replace(/\/$/, '')}/`))
+      if (!indexed) add('not-indexed', f.path, `No line in ${folder}/index`)
+    }
+  }
+
+  // Index lines against their files. A status is compared without the claim or tags
+  // after it, and a date or agent only when the file has one.
+  const compare = (folder: Folder, e: Entry, diffsOf: (line: IndexLine) => Diff[]) => {
+    const line = reg.indexes[folder].find((l) => l.path === e.path)
+    if (!line || e.error) return
+    const diffs = diffsOf(line).filter(([, index, file]) => file !== '' && index !== file)
+    if (diffs.length) add('index-out-of-date', e.id, outOfDate(diffs))
+  }
+  for (const t of reg.tasks) {
+    compare('tasks', t, (line) => {
+      const sameTitle = oneLine(line.title).toLowerCase() === oneLine(titleOf(t)).toLowerCase()
+      return [
+        ['title', sameTitle ? '' : `"${line.title}"`, sameTitle ? '' : `"${titleOf(t)}"`],
+        ['status', statusWord(line.status), str(t.data.status)],
+        ['updated', line.updated, str(t.data.updated)],
+      ]
+    })
+  }
+  for (const m of reg.memory) {
+    compare('memory', m, (line) => [
+      ['agent', line.status, oneLine(str(m.data.agent))],
+      ['updated', line.updated, str(m.data.updated)],
+    ])
+  }
+  // A mistake's index title is its rule in one sentence, or a plain title in older
+  // registers. Either is fine, so it is not compared.
+  for (const m of reg.mistakes) {
+    compare('mistakes', m, (line) => [
+      ['status', statusWord(line.status), str(m.data.status)],
+      ['date', line.updated, str(m.data.date)],
+    ])
+  }
+
+  return out
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Things in the older (spec v0.1) format. They are fine and are not warnings; each is
+ * mentioned once, with a count.
+ */
+export function checkNotes(reg: Register): string[] {
+  const notes: string[] = []
+  const oldLines = reg.indexes.mistakes.filter((l) => !/\s\[.*\]/.test(` ${l.status}`)).length
+  if (oldLines) {
+    notes.push(`${count(oldLines, 'line in mistakes/index is', 'lines in mistakes/index are')} in the older format (a title instead of a rule, no tags)`)
+  }
+  const bare = reg.tasks.filter((t) => str(t.data.claimed_by) && !str(t.data.claimed_by).includes('/')).length
+  if (bare) notes.push(`${count(bare, 'task has', 'tasks have')} a claimed_by without initials`)
+  return notes
+}
