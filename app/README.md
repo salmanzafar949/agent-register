@@ -156,6 +156,21 @@ submits the form the card already has. Every action works as a link or a plain
 form with scripts turned off. The app makes no outbound requests and loads no
 fonts, styles or scripts from anywhere else.
 
+## Try it with demo data
+
+    npm run demo -- /path/to/an/empty/folder
+
+This writes a made-up project register into `<folder>/.register`: two sprints (one
+active, one closed), about 25 tasks in every stage with tags and priorities,
+subtasks in mixed states, one blocked card with subtasks, live and expired claims
+held by different agents, memory files, a few mistakes with rules, a card with a
+very long title and enough history to fill a timeline. It goes through the same
+write functions the app uses, then moves the history times and the files' modified
+times back so the claims and the timeline look lived in. Add the folder as a
+project on the Projects page to look at it. It refuses a folder that already has
+tasks. The expired claims are meant to show up as health warnings; there are no
+others, and a test checks that.
+
 ## Develop
 
     npm test
