@@ -199,13 +199,13 @@ describe('health page', () => {
 })
 
 describe('safety of the read pages', () => {
-  it('sends no script, and no link or form for pages that do not exist yet', async () => {
+  it('sends no script and has nothing that deletes', async () => {
     const pages = ['', '/tasks', `/tasks/${TASK_ID}`, '/memory', `/memory/${TASK_ID}`, '/mistakes', `/mistakes/${MISTAKE_ID}`,
       '/artifacts', `/artifacts/${TASK_ID}/retry-report.md`, '/search?q=token', '/health']
     for (const p of pages) {
       const { status, html } = await get(`/p/demo${p}`)
       expect(status, p).toBe(200)
-      expect(html, p).not.toMatch(/<script|\/new["?]|\/edit"|method="post"|\/claim"|\/release"|\/children"/)
+      expect(html, p).not.toMatch(/<script|\/delete"|\/remove"/)
     }
   })
 

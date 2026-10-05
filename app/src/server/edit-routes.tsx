@@ -1,0 +1,433 @@
+import type { Context, Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import type { PropsWithChildren } from 'hono/jsx'
+import { claimState } from '../core/health'
+import { list, str } from '../core/parse'
+import { PathEscapeError } from '../core/paths'
+import { type Entry, RULE_HEADING, ruleOf } from '../core/register'
+import {
+  MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
+  createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
+} from '../core/write'
+import { type Deps, type Opened, formOf, identity, localDate, open, page, tagList, textOf } from './context'
+import { Layout, type Section } from './layout'
+
+/** The phases of the optional work loop (SPEC.md section 8). A memory file may have none. */
+export const PHASES = ['research', 'approach', 'build', 'review', 'done']
+
+const enc = encodeURIComponent
+const baseOf = (o: Opened) => `/p/${enc(o.project.id)}`
+
+const NEED_INITIALS = 'Set your initials first, under You on the Projects page.'
+const STALE = 'This file changed on disk after you opened it, so nothing was saved.'
+
+/** The person a live claim on the task belongs to, when that is not the person at the viewer. */
+export function liveClaimByOther(o: Opened, t: Entry): string | undefined {
+  const who = str(t.data.claimed_by)
+  if (!who || who === identity(o.config)) return undefined
+  return claimState(t, o.reg.memory.find((m) => m.id === t.id), o.now) === 'live' ? who : undefined
+}
+
+function find(entries: Entry[], id: string, what: string): Entry {
+  const e = entries.find((x) => x.id === id)
+  if (!e) throw new HTTPException(404, { message: `${what} ${id} not found` })
+  if (e.error) throw new HTTPException(400, { message: `${e.path} is malformed and cannot be edited here: ${e.error}` })
+  return e
+}
+
+// What a failed save says to the user. Errors that have their own page are passed on.
+function messageOf(e: unknown): string {
+  if (e instanceof HTTPException || e instanceof NotFoundError || e instanceof PathEscapeError || !(e instanceof Error)) throw e
+  return e.message
+}
+
+interface FormState {
+  error?: string
+  /** What the user typed in the body, when a stale save put the file's own text in the editor. */
+  unsaved?: string
+  /** Why saving needs the box ticked. */
+  needsConfirm?: string
+  confirmed?: boolean
+}
+
+function Frame({ o, title, section, children }: PropsWithChildren<{ o: Opened; title: string; section: Section }>) {
+  return (
+    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length}>
+      {children}
+    </Layout>
+  )
+}
+
+function Notices({ s }: { s: FormState }) {
+  return (
+    <>
+      {s.error && <p class="note bad" role="alert">{s.error}</p>}
+      {s.needsConfirm && (
+        <div class="note stack">
+          <span>{s.needsConfirm}</span>
+          <label class="check"><input type="checkbox" name="confirm" id="confirm" value="1" checked={s.confirmed} /> Save anyway</label>
+        </div>
+      )}
+      {s.unsaved !== undefined && (
+        <label>Your unsaved text. The editor below now shows the file as it is on disk; copy what you need into it.
+          <textarea id="unsaved" class="short" readonly>{`\n${s.unsaved}`}</textarea>
+        </label>
+      )}
+    </>
+  )
+}
+
+// A browser drops one line break at the start of a textarea, so one is always sent.
+function BodyField({ value, label = 'Body (markdown)' }: { value: string; label?: string }) {
+  return <label>{label}<textarea name="body" id="body">{`\n${value}`}</textarea></label>
+}
+
+function StatusSelect({ value, options }: { value: string; options: string[] }) {
+  return (
+    <label>Status
+      <select name="status" id="status">
+        {options.map((s) => <option value={s} selected={s === value}>{s}</option>)}
+      </select>
+    </label>
+  )
+}
+
+function NeedInitials() {
+  return <p class="note">Set your initials first, under You on the <a href="/">Projects page</a>. They go into the ID.</p>
+}
+
+interface TaskValues { title: string; status: string; tags: string; body: string }
+const taskValues = (t: Entry): TaskValues => ({
+  title: str(t.data.title), status: str(t.data.status), tags: list(t.data.tags).join(', '), body: t.body,
+})
+
+function TaskForm({ o, t, v, hash, s }: { o: Opened; t: Entry; v: TaskValues; hash: string; s: FormState }) {
+  const href = `${baseOf(o)}/tasks/${enc(t.id)}`
+  return (
+    <Frame o={o} title={`Edit ${t.id}`} section="tasks">
+      <p class="crumb"><a href={`${baseOf(o)}/tasks`}>Tasks</a> / <a class="mono" href={href}>{t.id}</a> / Edit</p>
+      <h1>Edit task</h1>
+      <form method="post" action={`${href}/edit`} class="stack">
+        <Notices s={s} />
+        <input type="hidden" name="hash" value={hash} />
+        <div class="row end">
+          <label class="grow">Title<input type="text" name="title" id="title" value={v.title} required /></label>
+          <StatusSelect value={v.status} options={TASK_STATUSES} />
+          <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+        </div>
+        <BodyField value={v.body} />
+        <p class="muted small">Saving sets the updated date to today and rewrites this task's line in tasks/index. Claims are changed on the task page.</p>
+        <div class="row"><button type="submit">Save task</button><a class="btn ghost" href={href}>Cancel</a></div>
+      </form>
+    </Frame>
+  )
+}
+
+interface NewTaskValues { title: string; tags: string; goal: string }
+
+function NewTaskForm({ o, v, error }: { o: Opened; v: NewTaskValues; error?: string }) {
+  return (
+    <Frame o={o} title="New task" section="tasks">
+      <p class="crumb"><a href={`${baseOf(o)}/tasks`}>Tasks</a> / New</p>
+      <h1>New task</h1>
+      {!identity(o.config) && <NeedInitials />}
+      <form method="post" action={`${baseOf(o)}/tasks`} class="stack">
+        {error && <p class="note bad" role="alert">{error}</p>}
+        <div class="row end">
+          <label class="grow">Title<input type="text" name="title" id="title" value={v.title} required /></label>
+          <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+        </div>
+        <label>Goal: what done looks like<textarea name="goal" id="goal" class="short">{`\n${v.goal}`}</textarea></label>
+        <p class="muted small">The task gets an ID from today's date, your initials and the next free number. It starts open and unclaimed.</p>
+        <div class="row"><button type="submit">Create task</button><a class="btn ghost" href={`${baseOf(o)}/tasks`}>Cancel</a></div>
+      </form>
+    </Frame>
+  )
+}
+
+interface NewMistakeValues { task: string; summary: string; tags: string; body: string }
+
+function NewMistakeForm({ o, v, error }: { o: Opened; v: NewMistakeValues; error?: string }) {
+  const tasks = o.reg.tasks.filter((t) => !t.error)
+  return (
+    <Frame o={o} title="Record a mistake" section="mistakes">
+      <p class="crumb"><a href={`${baseOf(o)}/mistakes`}>Mistakes</a> / New</p>
+      <h1>Record a mistake</h1>
+      {!identity(o.config) && <NeedInitials />}
+      {tasks.length === 0 && <p class="note">A mistake belongs to a task, and this register has none yet. <a href={`${baseOf(o)}/tasks/new`}>Create a task</a> first.</p>}
+      <form method="post" action={`${baseOf(o)}/mistakes`} class="stack">
+        {error && <p class="note bad" role="alert">{error}</p>}
+        <div class="row end">
+          <label>Task
+            <select name="task" id="task" required>
+              {tasks.map((t) => <option value={t.id} selected={t.id === v.task}>{t.id} · {t.title}</option>)}
+            </select>
+          </label>
+          <label class="grow">Short summary (names the file)<input type="text" name="summary" id="summary" value={v.summary} required /></label>
+          <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+        </div>
+        <BodyField value={v.body} />
+        <p class="muted small">
+          The first sentence under “{RULE_HEADING}” becomes the index line, and agents act on it without opening the file.
+          Write it as an instruction that makes sense on its own.
+        </p>
+        <div class="row"><button type="submit">Save mistake</button><a class="btn ghost" href={`${baseOf(o)}/mistakes`}>Cancel</a></div>
+      </form>
+    </Frame>
+  )
+}
+
+interface MistakeValues { status: string; tags: string; supersededBy: string; promotedTo: string; body: string }
+const mistakeValues = (m: Entry): MistakeValues => ({
+  status: str(m.data.status) || 'active', tags: list(m.data.tags).join(', '),
+  supersededBy: str(m.data.superseded_by), promotedTo: str(m.data.promoted_to), body: m.body,
+})
+
+function MistakeForm({ o, m, v, hash, s }: { o: Opened; m: Entry; v: MistakeValues; hash: string; s: FormState }) {
+  const href = `${baseOf(o)}/mistakes/${enc(m.id)}`
+  return (
+    <Frame o={o} title={`Edit ${m.id}`} section="mistakes">
+      <p class="crumb"><a href={`${baseOf(o)}/mistakes`}>Mistakes</a> / <a class="mono" href={href}>{m.id}</a> / Edit</p>
+      <h1>Edit mistake</h1>
+      <form method="post" action={`${href}/edit`} class="stack">
+        <Notices s={s} />
+        <input type="hidden" name="hash" value={hash} />
+        <div class="row end">
+          <StatusSelect value={v.status} options={MISTAKE_STATUSES} />
+          <label>Tags, comma-separated<input type="text" name="tags" id="tags" value={v.tags} /></label>
+          <label>Superseded by (mistake ID)<input type="text" name="superseded_by" id="superseded_by" value={v.supersededBy} /></label>
+          <label>Promoted to (where the rule lives now)<input type="text" name="promoted_to" id="promoted_to" value={v.promotedTo} /></label>
+        </div>
+        <BodyField value={v.body} />
+        <p class="muted small">The first sentence under “{RULE_HEADING}” becomes the index line. Agents follow active mistakes and skip superseded and promoted ones.</p>
+        <div class="row"><button type="submit">Save mistake</button><a class="btn ghost" href={href}>Cancel</a></div>
+      </form>
+    </Frame>
+  )
+}
+
+interface MemoryValues { agent: string; commit: string; phase: string; body: string }
+
+function MemoryForm({ o, task, existing, v, hash, s }: { o: Opened; task: Entry; existing?: Entry; v: MemoryValues; hash: string; s: FormState }) {
+  const taskHref = `${baseOf(o)}/tasks/${enc(task.id)}`
+  const phases = v.phase && !PHASES.includes(v.phase) ? [...PHASES, v.phase] : PHASES
+  return (
+    <Frame o={o} title={`Memory ${task.id}`} section="memory">
+      <p class="crumb"><a href={`${baseOf(o)}/memory`}>Memory</a> / <a class="mono" href={taskHref}>{task.id}</a> / {existing ? 'Edit' : 'Write'}</p>
+      <h1>{existing ? 'Edit' : 'Write'} memory</h1>
+      <p class="muted small">For task <a class="mono" href={taskHref}>{task.id}</a>: {task.title}</p>
+      <form method="post" action={`${baseOf(o)}/memory/${enc(task.id)}/edit`} class="stack">
+        <Notices s={s} />
+        <input type="hidden" name="hash" value={hash} />
+        <div class="row end">
+          <label>Written by<input type="text" name="agent" id="agent" value={v.agent} /></label>
+          <label>Commit (HEAD when written)<input type="text" name="commit" id="commit" value={v.commit} /></label>
+          <label>Phase (optional)
+            <select name="phase" id="phase">
+              <option value="" selected={!v.phase}>none</option>
+              {phases.map((p) => <option value={p} selected={p === v.phase}>{p}</option>)}
+            </select>
+          </label>
+        </div>
+        <BodyField value={v.body} />
+        <div class="row"><button type="submit">Save memory</button><a class="btn ghost" href={existing ? `${baseOf(o)}/memory/${enc(task.id)}` : taskHref}>Cancel</a></div>
+      </form>
+    </Frame>
+  )
+}
+
+export function editRoutes(app: Hono, deps: Deps): void {
+  const today = () => localDate(deps.now())
+
+  const confirmNote = (who: string) => `This task is claimed by ${who} and the claim is live. Saving may overwrite work in progress.`
+
+  app.get('/p/:p/tasks/new', (c) => page(c, <NewTaskForm o={open(c, deps)} v={{ title: '', tags: '', goal: '' }} />))
+
+  app.post('/p/:p/tasks', async (c) => {
+    const o = open(c, deps)
+    const f = await formOf(c)
+    const v = { title: f('title'), tags: f('tags'), goal: f('goal') }
+    const refuse = (error: string) => page(c, <NewTaskForm o={o} v={v} error={error} />, 400)
+    if (!identity(o.config)) return refuse(NEED_INITIALS)
+    if (!v.title.trim()) return refuse('A task needs a title.')
+    let id: string
+    try {
+      id = createTask(o.root, { title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today() })
+    } catch (e) {
+      return refuse(messageOf(e))
+    }
+    return c.redirect(`${baseOf(o)}/tasks/${enc(id)}`)
+  })
+
+  // The form again after a stale save: the file as it is now, with what was typed beside it.
+  const staleTask = (c: Context, o: Opened, t: Entry, unsaved: string) => {
+    const other = liveClaimByOther(o, t)
+    const s = { error: STALE, unsaved, needsConfirm: other && confirmNote(other) }
+    return page(c, <TaskForm o={o} t={t} v={taskValues(t)} hash={hashOf(t.raw)} s={s} />, 409)
+  }
+
+  app.get('/p/:p/tasks/:id/edit', (c) => {
+    const o = open(c, deps)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const other = liveClaimByOther(o, t)
+    return page(c, <TaskForm o={o} t={t} v={taskValues(t)} hash={hashOf(t.raw)} s={{ needsConfirm: other && confirmNote(other) }} />)
+  })
+
+  app.post('/p/:p/tasks/:id/edit', async (c) => {
+    const o = open(c, deps)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const f = await formOf(c)
+    const v = { title: f('title'), status: f('status'), tags: f('tags'), body: f('body') }
+    const hash = f('hash')
+    if (hash !== hashOf(t.raw)) return staleTask(c, o, t, v.body)
+    const other = liveClaimByOther(o, t)
+    const confirmed = f('confirm') === '1'
+    // The form keeps the hash it was opened with, so a change made meanwhile is still caught.
+    const again = (s: FormState, status: number) =>
+      page(c, <TaskForm o={o} t={t} v={v} hash={hash} s={{ needsConfirm: other && confirmNote(other), confirmed, ...s }} />, status)
+    if (other && !confirmed) return again({ needsConfirm: `${confirmNote(other)} Tick the box to save anyway.` }, 409)
+    if (!v.title.trim()) return again({ error: 'A task needs a title.' }, 400)
+    try {
+      updateTask(o.root, t.id, { title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today() })
+    } catch (e) {
+      if (e instanceof StaleError) {
+        const now = open(c, deps)
+        return staleTask(c, now, find(now.reg.tasks, t.id, 'Task'), v.body)
+      }
+      return again({ error: messageOf(e) }, 400)
+    }
+    return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
+  })
+
+  app.post('/p/:p/tasks/:id/children', async (c) => {
+    const o = open(c, deps)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const f = await formOf(c)
+    if (!f('title').trim()) throw new HTTPException(400, { message: 'A child task needs a title' })
+    addChild(o.root, t.id, f('title'), today())
+    return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
+  })
+
+  app.post('/p/:p/tasks/:id/claim', (c) => {
+    const o = open(c, deps)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const who = identity(o.config)
+    if (!who) throw new HTTPException(400, { message: `${NEED_INITIALS} A claim is written as <name>/<initials>.` })
+    const other = liveClaimByOther(o, t)
+    if (other) throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live` })
+    claimTask(o.root, t.id, who, o.now, today())
+    return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
+  })
+
+  app.post('/p/:p/tasks/:id/release', async (c) => {
+    const o = open(c, deps)
+    const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+    const f = await formOf(c)
+    const other = liveClaimByOther(o, t)
+    if (other && f('confirm') !== '1') {
+      throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live. Tick the box on the task page to release it.` })
+    }
+    releaseTask(o.root, t.id, today())
+    return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
+  })
+
+  app.get('/p/:p/mistakes/new', (c) => {
+    const v = { task: c.req.query('task') ?? '', summary: '', tags: '', body: MISTAKE_BODY }
+    return page(c, <NewMistakeForm o={open(c, deps)} v={v} />)
+  })
+
+  app.post('/p/:p/mistakes', async (c) => {
+    const o = open(c, deps)
+    const f = await formOf(c)
+    const v = { task: f('task'), summary: f('summary'), tags: f('tags'), body: f('body') }
+    const refuse = (error: string) => page(c, <NewMistakeForm o={o} v={v} error={error} />, 400)
+    if (!identity(o.config)) return refuse(NEED_INITIALS)
+    if (!o.reg.tasks.some((t) => t.id === v.task && !t.error)) return refuse('Choose the task this mistake belongs to.')
+    if (!v.summary.trim()) return refuse('A mistake needs a short summary.')
+    if (!ruleOf({ body: v.body })) return refuse(`Write the rule under “${RULE_HEADING}”. Its first sentence becomes the index line.`)
+    let id: string
+    try {
+      id = createMistake(o.root, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today() })
+    } catch (e) {
+      return refuse(messageOf(e))
+    }
+    return c.redirect(`${baseOf(o)}/mistakes/${enc(id)}`)
+  })
+
+  const staleMistake = (c: Context, o: Opened, m: Entry, unsaved: string) =>
+    page(c, <MistakeForm o={o} m={m} v={mistakeValues(m)} hash={hashOf(m.raw)} s={{ error: STALE, unsaved }} />, 409)
+
+  app.get('/p/:p/mistakes/:id/edit', (c) => {
+    const o = open(c, deps)
+    const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
+    return page(c, <MistakeForm o={o} m={m} v={mistakeValues(m)} hash={hashOf(m.raw)} s={{}} />)
+  })
+
+  app.post('/p/:p/mistakes/:id/edit', async (c) => {
+    const o = open(c, deps)
+    const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
+    const f = await formOf(c)
+    const v = { status: f('status'), tags: f('tags'), supersededBy: f('superseded_by').trim(), promotedTo: f('promoted_to'), body: f('body') }
+    const hash = f('hash')
+    if (hash !== hashOf(m.raw)) return staleMistake(c, o, m, v.body)
+    const again = (error: string) => page(c, <MistakeForm o={o} m={m} v={v} hash={hash} s={{ error }} />, 400)
+    if (v.supersededBy === m.id) return again('A mistake cannot be superseded by itself.')
+    if (v.supersededBy && !o.reg.mistakes.some((x) => x.id === v.supersededBy)) return again(`There is no mistake with the ID ${v.supersededBy}.`)
+    try {
+      updateMistake(o.root, m.id, {
+        status: v.status, tags: tagList(v.tags), supersededBy: v.supersededBy, promotedTo: v.promotedTo,
+        body: textOf(v.body), expectedHash: hash, today: today(),
+      })
+    } catch (e) {
+      if (e instanceof StaleError) {
+        const now = open(c, deps)
+        return staleMistake(c, now, find(now.reg.mistakes, m.id, 'Mistake'), v.body)
+      }
+      return again(messageOf(e))
+    }
+    return c.redirect(`${baseOf(o)}/mistakes/${enc(m.id)}`)
+  })
+
+  // A task's memory file, which may not be written yet. The task itself may be malformed: only its ID is needed.
+  const memoryOf = (o: Opened, id: string): { task: Entry; existing?: Entry } => {
+    const task = o.reg.tasks.find((t) => t.id === id)
+    if (!task) throw new HTTPException(404, { message: `Task ${id} not found` })
+    const existing = o.reg.memory.find((m) => m.id === id)
+    if (existing?.error) throw new HTTPException(400, { message: `${existing.path} is malformed and cannot be edited here: ${existing.error}` })
+    return { task, existing }
+  }
+  const memoryValues = (o: Opened, existing?: Entry): MemoryValues =>
+    existing
+      ? { agent: str(existing.data.agent), commit: str(existing.data.commit), phase: str(existing.data.phase), body: existing.body }
+      : { agent: identity(o.config) || 'viewer', commit: '', phase: '', body: MEMORY_BODY }
+  const hashOfMemory = (existing?: Entry) => (existing ? hashOf(existing.raw) : '')
+
+  const staleMemory = (c: Context, o: Opened, id: string, unsaved: string) => {
+    const { task, existing } = memoryOf(o, id)
+    const s = { error: existing ? STALE : 'The memory file is no longer on disk, so nothing was saved. Save again to write it.', unsaved }
+    return page(c, <MemoryForm o={o} task={task} existing={existing} v={memoryValues(o, existing)} hash={hashOfMemory(existing)} s={s} />, 409)
+  }
+
+  app.get('/p/:p/memory/:id/edit', (c) => {
+    const o = open(c, deps)
+    const { task, existing } = memoryOf(o, c.req.param('id'))
+    return page(c, <MemoryForm o={o} task={task} existing={existing} v={memoryValues(o, existing)} hash={hashOfMemory(existing)} s={{}} />)
+  })
+
+  app.post('/p/:p/memory/:id/edit', async (c) => {
+    const o = open(c, deps)
+    const { task, existing } = memoryOf(o, c.req.param('id'))
+    const f = await formOf(c)
+    const v = { agent: f('agent'), commit: f('commit'), phase: f('phase'), body: f('body') }
+    const hash = f('hash')
+    // An empty hash means the form was opened when there was no file: if one has been written since, the save is stale too.
+    if (hash !== hashOfMemory(existing)) return staleMemory(c, o, task.id, v.body)
+    try {
+      saveMemory(o.root, task.id, { agent: v.agent, commit: v.commit, phase: v.phase, body: textOf(v.body), expectedHash: hash, today: today() })
+    } catch (e) {
+      if (e instanceof StaleError) return staleMemory(c, open(c, deps), task.id, v.body)
+      return page(c, <MemoryForm o={o} task={task} existing={existing} v={v} hash={hash} s={{ error: messageOf(e) }} />, 400)
+    }
+    return c.redirect(`${baseOf(o)}/memory/${enc(task.id)}`)
+  })
+}

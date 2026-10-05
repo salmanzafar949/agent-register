@@ -59,6 +59,14 @@ button,.btn{background:var(--accent);color:var(--surface);border-color:var(--acc
 button.ghost,.btn.ghost{background:transparent;color:var(--accent);border-color:var(--line)}
 button.ghost:hover,.btn.ghost:hover{border-color:var(--accent);text-decoration:none}
 label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted)}
+label.check{flex-direction:row;align-items:center;gap:8px;color:var(--fg)}
+label.grow{flex:1 1 260px}label.grow input{width:100%}
+textarea{width:100%;min-height:360px;resize:vertical;line-height:1.5;color:var(--fg);font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.88rem}
+textarea.short{min-height:120px}
+textarea[readonly]{background:var(--sunk)}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row>form{margin:0}
+.push{margin-left:auto}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
 .note{border-left:3px solid var(--warn);background:var(--warn-soft);padding:8px 12px;border-radius:0 6px 6px 0;overflow-wrap:anywhere}
 .note.bad{border-color:var(--bad);background:var(--bad-soft)}

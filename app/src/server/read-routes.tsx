@@ -9,7 +9,8 @@ import { resolveInside } from '../core/paths'
 import type { ArtifactFile, Entry, Register } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
-import { type Deps, type Opened, open, page } from './context'
+import { type Deps, type Opened, identity, open, page } from './context'
+import { liveClaimByOther } from './edit-routes'
 import { Chip, Layout, type Section, type Tone, plural, statusTone } from './layout'
 import { renderMarkdown } from './markdown'
 
@@ -142,6 +143,38 @@ function Claim({ o, t }: { o: Opened; t: Entry }) {
   if (!who) return <span class="muted">unclaimed</span>
   const state = claimState(t, o.reg.memory.find((m) => m.id === t.id), o.now)
   return <><span class="who">{who}</span> <Chip tone={state === 'live' ? 'live' : 'warn'}>{state}</Chip></>
+}
+
+// What can be done to a task from its page. Claiming needs an identity, and a live
+// claim held by someone else is never taken over, only released with a tick.
+function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: boolean }) {
+  const href = `${baseOf(o)}/tasks/${enc(t.id)}`
+  const me = identity(o.config)
+  const who = str(t.data.claimed_by)
+  const other = liveClaimByOther(o, t)
+  return (
+    <div class="stack">
+      <div class="row">
+        <a class="btn" href={`${href}/edit`}>Edit</a>
+        {me && !other && (
+          <form method="post" action={`${href}/claim`}>
+            <button type="submit" class="ghost" title={`Sets claimed_by to ${me} and claimed_at to now`}>
+              {!who ? 'Claim' : who === me ? 'Refresh my claim' : 'Take over expired claim'}
+            </button>
+          </form>
+        )}
+        {who && (
+          <form method="post" action={`${href}/release`} class="row">
+            <button type="submit" class="ghost">Release claim</button>
+            {other && <label class="check"><input type="checkbox" name="confirm" id="release-confirm" value="1" required /> {other} holds a live claim; release it anyway</label>}
+          </form>
+        )}
+        <a class="btn ghost" href={`${baseOf(o)}/memory/${enc(t.id)}/edit`}>{hasMemory ? 'Edit memory' : 'Write memory'}</a>
+        <a class="btn ghost" href={`${baseOf(o)}/mistakes/new?task=${enc(t.id)}`}>Record a mistake</a>
+      </div>
+      {!me && <p class="muted small">Set your initials under You on the <a href="/">Projects page</a> to claim tasks and create entries.</p>}
+    </div>
+  )
 }
 
 function TaskTable({ o, tasks, empty }: { o: Opened; tasks: Entry[]; empty: string }) {
@@ -309,6 +342,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <div class="row">
           <h1>Tasks</h1>
           <Chip>{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
+          <a class="btn push" href={`${baseOf(o)}/tasks/new`}>New task</a>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={TASK_STATUSES} />
@@ -346,8 +380,17 @@ export function readRoutes(app: Hono, deps: Deps): void {
           <Status value={t.data.status} />
         </div>
         <Notes warnings={warningsOf(o, t)} />
+        {!t.error && <TaskActions o={o} t={t} hasMemory={Boolean(memory)} />}
         <div class="split">
-          <div class="stack"><Body e={t} /></div>
+          <div class="stack">
+            <Body e={t} />
+            {!t.error && (
+              <form method="post" action={`${base}/tasks/${enc(t.id)}/children`} class="row end">
+                <label class="grow">Add a child: follow-up work that belongs to this task<input type="text" name="title" id="child-title" required /></label>
+                <button type="submit" class="ghost">Add child</button>
+              </form>
+            )}
+          </div>
           <dl class="panel">
             <dt>Claim</dt><dd><Claim o={o} t={t} /></dd>
             {str(t.data.claimed_at) && <><dt>Claimed at</dt><dd class="mono">{str(t.data.claimed_at)}</dd></>}
@@ -433,6 +476,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <div class="row">
           <h1>{task ? task.title : m.id}</h1>
           {m.phase && <Chip tone="live">{m.phase}</Chip>}
+          {task && !m.error && <a class="btn push" href={`${base}/memory/${enc(m.id)}/edit`}>Edit</a>}
         </div>
         <p class="muted small">
           Memory for task {task ? <a class="mono" href={`${base}/tasks/${enc(m.id)}`}>{m.id}</a> : <><span class="mono">{m.id}</span>, which is not in the register</>}.
@@ -459,6 +503,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <div class="row">
           <h1>Mistakes</h1>
           <Chip>{filtered ? `${rows.length} of ${o.reg.mistakes.length}` : plural(rows.length, 'mistake')}</Chip>
+          <a class="btn push" href={`${base}/mistakes/new`}>Record a mistake</a>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={MISTAKE_STATUSES} />
@@ -510,6 +555,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <div class="row">
           <h1>{m.title}</h1>
           <Status value={m.data.status} />
+          {!m.error && <a class="btn push" href={`${base}/mistakes/${enc(m.id)}/edit`}>Edit</a>}
         </div>
         <Notes warnings={warningsOf(o, m)} />
         <div class="split">

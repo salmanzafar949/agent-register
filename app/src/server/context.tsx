@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { makeCommitsBehind } from '../core/git'
+import { INITIALS } from '../core/ids'
 import { type Warning, checkHealth } from '../core/health'
 import { registerRoot } from '../core/paths'
 import { type Register, loadRegister } from '../core/register'
@@ -55,4 +56,21 @@ export async function formOf(c: Context): Promise<(key: string) => string> {
 
 export const tagList = (s: string): string[] => s.split(',').map((t) => t.trim()).filter(Boolean)
 
-export const me = (config: Config): string => config.name || config.initials || 'human'
+/**
+ * Who the person at the viewer is, as written to `claimed_by`: `<name>/<initials>`,
+ * with the saved name in lowercase and hyphens for spaces, or `viewer` when no name
+ * is saved. Empty when no usable initials are saved: nothing can be claimed or
+ * given an ID without them.
+ */
+export function identity(config: Config): string {
+  const initials = config.initials.trim().toLowerCase()
+  if (!INITIALS.test(initials)) return ''
+  const name = config.name.trim().toLowerCase().replace(/\s+/g, '-') || 'viewer'
+  return `${name}/${initials}`
+}
+
+/** Text from a form field as it is stored: \n line endings, and a line break at the end when there is any text. */
+export function textOf(s: string): string {
+  const text = s.replace(/\r\n?/g, '\n')
+  return text === '' || text.endsWith('\n') ? text : `${text}\n`
+}
