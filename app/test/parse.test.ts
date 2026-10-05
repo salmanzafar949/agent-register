@@ -29,6 +29,12 @@ describe('parseDoc', () => {
     expect(parseDoc('---\n- a\n- b\n---\nbody').error).toBe('front matter is not a list of fields')
   })
 
+  it('reads a file that starts with a byte order mark, as some editors write it', () => {
+    const r = parseDoc('\uFEFF---\nid: T-1\n---\nbody\n')
+    expect(r.error).toBeUndefined()
+    expect(r.data).toEqual({ id: 'T-1' })
+  })
+
   it('reads CRLF files', () => {
     const d = parseDoc('---\r\nid: T-1\r\n---\r\nbody\r\n')
     expect(d.data.id).toBe('T-1')

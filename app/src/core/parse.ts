@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import { parseDocument, visit } from 'yaml'
 
-export const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/
+// A byte order mark, which some editors put first, is allowed before the opening line.
+export const FRONT_MATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/
 
 export interface Parsed {
   data: Record<string, unknown>
