@@ -16,3 +16,4 @@ promoted_to:
 ## Fix
 
 ## Rule for next time
+<!-- First sentence must stand alone: it is copied into mistakes/index. -->

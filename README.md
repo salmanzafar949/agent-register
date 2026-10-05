@@ -21,10 +21,12 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
 | Re-reading chat transcripts | Slow, expensive, mostly noise | Read a one-line index, open only what matters |
 | Task trackers in markdown | Track work, not what was learned | A dedicated **mistakes** layer: root cause plus a rule the next agent follows |
 
-- **Zero tooling.** Folders, markdown and a short block of instructions.
+- **Zero tooling.** Folders, markdown and a short block of instructions. Nothing
+  to install, and nothing here ever becomes required.
 - **Vendor-neutral.** Proven handoffs between Claude Code, Codex and DeepSeek.
 - **Mistakes are first-class.** Each failure is recorded with a root cause and a
-  rule, linked to its task, and loaded automatically for matching work.
+  rule, linked to its task. The rule sits in the mistakes index, so an agent reads
+  every rule that applies to its task from one file.
 - **Built for parallel agents.** One ID per task; IDs never come from a shared
   counter; agents edit only their own task's lines.
 - **Works solo or as a team.** Local folder alone; sync it to shared storage for a
@@ -56,24 +58,51 @@ matching mistakes → work → checkpoint → write back.**
    ```
 2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md` (and
    `CLAUDE.md`). Fill in your initials and sync command.
+   Optionally paste [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md) under it: a work loop
+   (research, approach, build, review, done) where every phase ends in a file, so
+   a new or compacted session can continue from the register.
 3. Add `.register/` to `.gitignore`, or commit it (see the spec, section 2).
 4. Ask your agent to start a task.
+
+## Skills
+
+The block is enough on its own. The skills in [`skills/`](skills/) teach an agent
+the parts the block has no room for. Each is a markdown file the agent reads;
+nothing runs.
+
+| Skill | Use it to |
+| --- | --- |
+| [`agent-register`](skills/agent-register/SKILL.md) | Work a task: claim it, load its memory and matching rules, checkpoint, record a mistake, hand off. |
+| [`register-init`](skills/register-init/SKILL.md) | Set up the register in a project. |
+| [`register-check`](skills/register-check/SKILL.md) | Audit a register: index drift, broken links, expired claims, malformed files. |
+
+To install, copy the folders into the place your agent reads skills from:
+
+```bash
+mkdir -p .agents/skills && cp -R path/to/agent-register/skills/* .agents/skills/
+```
+
+Claude Code reads `.claude/skills/`; Codex, Copilot CLI and Gemini CLI read
+`.agents/skills/`. Use `~/.claude/skills/` or `~/.agents/skills/` to have them in
+every project.
 
 ## Contents
 
 - [`SPEC.md`](SPEC.md): the full specification
 - [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md): the block to paste into AGENTS.md
+- [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md): an optional work loop to paste under it
+- [`skills/`](skills/): skills that teach agents the convention
 - [`templates/`](templates/): task, memory, mistake and index templates
 - [`examples/AGENTS.md`](examples/AGENTS.md): a real, trimmed AGENTS.md
 
 ## Roadmap
 
 1. **Open spec** (this repo).
-2. **CLI:** `register init`, `task`, `sync`, `mistake`, `check`. Enforces IDs,
-   prevents duplicates, keeps indexes consistent.
-3. **Live task tracker for agents:** cards, claims with expiry, notifications when
-   a card changes, lessons handed to an agent when it claims matching work.
-   Self-hostable and open source.
+2. **Skills** (this repo): the agent itself sets up, follows and checks the
+   register, with no tool to install.
+3. **Optional companions:** a local viewer for browsing a register, and later a
+   live tracker with claims and notifications. They read and write the same files
+   and are never needed for the convention to work.
 
 ## Related work
 

@@ -1,0 +1,90 @@
+---
+name: agent-register
+description: Use when starting, resuming or finishing any task in a project that has a .register/ folder or an "Agent Register" section in AGENTS.md or CLAUDE.md, before changing any file. Also use when something went wrong during a task, when handing work to another agent or session, or when a task's claim, memory or index lines need updating.
+---
+
+# Agent Register
+
+The register is the only thing the next agent gets from you. What you learned and
+did not write there is gone when this session ends.
+
+A task is any request that changes files or produces something someone will use.
+A question or a discussion needs no entry.
+
+## Start: three reads and two writes, before you open any source file
+
+A user in a hurry does not change this. It takes a minute, and a rule you did not
+read can make the whole task wrong.
+
+Run the Sync command from AGENTS.md first, if it has one.
+
+**Read**
+
+1. `.register/tasks/index`. Open the matching task. If there is none, create it
+   ([formats.md](formats.md)). Work that follows on from an existing task goes
+   under that task's `## Children`, never in a new task.
+2. `memory/<task id>.md`, to the end.
+3. `.register/mistakes/index`. Every line marked `active` that shares a tag with
+   your task is a rule you must follow. Lines marked `superseded` or `promoted`
+   are not; skip them even when their tags match. If a line has no rule in it,
+   open the file and read "Rule for next time".
+
+**Write**
+
+4. The claim, in the task file. Look at `claimed_by` first:
+
+   | `claimed_by` is | Do |
+   | --- | --- |
+   | empty | Set it to `<agent>/<initials>` and `claimed_at` to now (UTC). |
+   | your own agent and initials | Continue. Set `claimed_at` to now. |
+   | someone else, and the task or its memory changed in the last 4 hours | Stop and ask the user. |
+   | someone else, older than that | Take it over: set both fields to yours. |
+
+5. A start line, added at the end of the memory file's `## Done` section:
+
+   ```
+   - 2026-10-05 claude-code/sz started. Took over from codex/sz, whose claim of 2026-10-02 had expired. Rules loaded: M-20260926-ak-1.
+   ```
+
+   It always has the date, who you are and `Rules loaded:` with the ID of every
+   rule from step 3, or `none`. The "Took over" sentence is there only when you
+   took a claim over.
+
+Now open the source files.
+
+## While working
+
+- **Checkpoint** when a decision is made, a fix lands, or before a long step: add
+  to the memory file and set the task's `updated` date.
+- **Before context is lost** (your tool says it is about to compact the
+  conversation, or the session is ending), write a full checkpoint
+  ([handoff.md](handoff.md)). After a compaction, re-read the task's memory file
+  before doing anything else.
+- **If AGENTS.md has a Work loop,** follow it. `phase:` goes in the memory file's
+  front matter. `research.md` and `plan.md` are artifacts: list them in the task
+  file and in `artifacts/index`.
+- **Add to the memory file; do not replace it.** Keep what earlier agents wrote.
+  If an earlier entry turned out wrong, correct it where it stands and say what
+  was wrong with it.
+- Save outputs under `artifacts/<task id>/`.
+- Touch only this task's files and this task's index lines.
+- **When something goes wrong, record it then,** not at the end. If you had to
+  undo or redo an edit because of something the repository did not tell you, that
+  is a mistake entry: [mistakes.md](mistakes.md).
+
+## Finish
+
+1. Task file: set `status`, list `artifacts` and `mistakes`, empty `claimed_by` and
+   `claimed_at` (keep the two field names in the file).
+2. Memory file: write it for a reader with no chat history
+   ([handoff.md](handoff.md)). Set `commit` to `git rev-parse --short HEAD`, read
+   after your last commit.
+3. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
+   and add a line in `artifacts/index` and `mistakes/index` for each thing you
+   added. Change no other line.
+4. Check, and fix anything that fails:
+   - Each of this task's index lines matches its file (title, status, date).
+   - Every path in the task's `memory`, `artifacts` and `mistakes` fields exists.
+   - `claimed_by` and `claimed_at` are empty.
+   - The memory file's `commit` is the current HEAD.
+5. Run the Sync command, if there is one.

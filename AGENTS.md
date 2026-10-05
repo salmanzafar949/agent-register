@@ -10,7 +10,9 @@ holds the spec and, under `app/`, a local viewer for registers.
   claims and the agent loop. Read it before changing anything that reads or
   writes `.register/`.
 - `AGENTS-BLOCK.md`: the block projects paste into their own AGENTS.md.
+- `WORKFLOW-BLOCK.md`: an optional second block with a work loop.
 - `templates/`: task, memory, mistake and index templates.
+- `skills/`: skills that teach agents the convention. Plain markdown, nothing runs.
 - `examples/AGENTS.md`: a trimmed real-world AGENTS.md.
 - `docs/superpowers/specs/`: design specs for work in this repo.
 - `app/`: the register viewer (TypeScript, Hono on Node, server-rendered JSX).
@@ -19,8 +21,14 @@ holds the spec and, under `app/`, a local viewer for registers.
 
 - Keep this file between 50 and 120 lines. History never goes here; it goes in
   `.register/`.
-- If `SPEC.md`, `AGENTS-BLOCK.md`, `templates/` and `README.md` describe the same
-  thing, change them together so they never disagree.
+- If `SPEC.md`, `AGENTS-BLOCK.md`, `templates/`, `skills/` and `README.md` describe
+  the same thing, change them together so they never disagree.
+  `skills/register-init/block.md` is a copy of `AGENTS-BLOCK.md`, and
+  `skills/register-init/workflow.md` is a copy of `WORKFLOW-BLOCK.md`.
+- Nothing in the spec, the block or the skills may require a tool, package or
+  script. The convention works with folders and markdown alone.
+- Test a skill before changing it: run a fresh agent on a scenario without the
+  change, then with it.
 - Commits are authored by the repo owner. Do not add co-author, session or
   "generated with" lines to commit messages or pull requests.
 - Remote branches are `main` and `dev`. Do work on a feature branch; never
@@ -36,30 +44,41 @@ holds the spec and, under `app/`, a local viewer for registers.
 
 ## Agent Register (required for every task)
 
+A task is any request that changes files or produces something someone will use.
+Questions and discussion need no entry.
+If you have the agent-register skill, load it now and follow it. If not, the
+steps below are complete on their own.
+
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
 2. Read .register/tasks/index. Find this task by ID or title.
    - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
      and add one index line. <n> is the next number for that date and initials.
-   - Claim it: set claimed_by to yourself and claimed_at to now (UTC).
+   - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC).
    - If someone else holds a claim updated in the last 4 hours, stop and ask.
      If the claim is older, you may take it over; say so in the memory file.
-3. Read memory/<task id>.md and every mistakes/ entry with status: active whose
-   tags match this task. Follow their "Rule for next time".
+3. Read memory/<task id>.md. Read mistakes/index and follow the rule on every
+   active line whose tags match this task; open the file if the rule is unclear.
 
 While working:
 - Never edit another task's files. Never create a second task for the same work;
   add follow-ups as children of the existing task.
 - Save outputs under artifacts/<task id>/.
-- At each milestone, update memory/<task id>.md and the task's updated date.
+- When a decision is made, a fix lands, or before a long step, update
+  memory/<task id>.md and the task's updated date.
+- Before your context is compacted or the session ends, write everything the
+  next session needs that is not yet in memory. After a compaction, re-read it.
 
 When finished:
-4. Update the task file: status, artifacts, mistakes. Clear claimed_by and claimed_at.
+4. Update the task file: status, artifacts, mistakes. Empty claimed_by and claimed_at.
 5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
    and commit: <current HEAD>.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
-   with status: active, linked to this task.
-7. Update only this task's lines in each index, then sync back.
+   with status: active, linked to this task. Its index line carries the rule in
+   one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
+7. Update only this task's lines in each index.
+8. Check: index lines match the files, every linked path exists, the claim is
+   empty, commit is the current HEAD. Then sync back.
 
 Initials: sz
 Sync: none. The register is local to this machine and git-ignored.

@@ -1,6 +1,6 @@
 # Agent Register — Specification
 
-Version 0.1 · 2026-10-03
+Version 0.2 · 2026-10-05
 
 Agent Register gives every project a register in plain files that any agent can read:
 **tasks** (what to do), **artifacts** (what was produced), **memory** (what happened)
@@ -67,12 +67,20 @@ Each folder has one `index` file: one line per entry, never details.
 
 ```
 - T-20260928-ak-1 | auth token refresh | done | 2026-09-28 | tasks/T-20260928-ak-1-auth-refresh.md
-- T-20261001-sz-1 | flaky e2e login test | in progress (codex) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
+- T-20261001-sz-1 | flaky e2e login test | in progress (codex/sz) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
 ```
 
-Fields: `id | title | status | last updated | path`. The memory, artifacts and
-mistakes indexes use the same shape; the status field holds the agent, the artifact
-type or the mistake status respectively.
+Fields: `id | title | status | last updated | path`. A field never contains `|` or
+a line break. The memory and artifacts indexes use the same shape; the status field
+holds the agent or the artifact type.
+
+The mistakes index carries enough for an agent to act without opening the file. Its
+title field holds the rule in one sentence, and its status field holds the status
+followed by the tags:
+
+```
+- M-20260928-ak-1 | Refresh the token before every e2e login, not once per suite | active [auth, e2e] | 2026-09-28 | mistakes/M-20260928-ak-1-token-expiry.md
+```
 
 An agent MUST edit only the lines of its own task and MUST NOT rewrite or reorder
 other lines. The task index is the first file an agent reads.
@@ -88,7 +96,7 @@ Templates are in [`templates/`](templates/).
 id: T-20261001-sz-1
 title: Flaky e2e login test
 status: in progress        # open | in progress | blocked | done | dropped
-claimed_by: codex          # empty when unclaimed
+claimed_by: codex/sz       # <agent>/<initials>; empty when unclaimed
 claimed_at: 2026-10-01T09:12:00Z
 tags: [e2e, auth]
 updated: 2026-10-01
@@ -112,6 +120,7 @@ task: T-20261001-sz-1
 agent: claude-code
 updated: 2026-10-01
 commit: 3f2a9c1             # HEAD when this memory was last written
+phase: build                # optional; set by the work loop (section 8)
 ---
 ## Done
 ## Decisions
@@ -141,6 +150,10 @@ promoted_to:                # where the rule now lives: AGENTS.md, a test, a lin
 ## Rule for next time
 ```
 
+The first sentence under "Rule for next time" MUST make sense on its own, because it
+is the sentence copied into the index line. Write it as an instruction the next
+agent can follow without knowing the story.
+
 - **active:** agents load it and follow its rule.
 - **superseded:** a newer mistake replaces it. Agents skip it.
 - **promoted:** the rule now lives in AGENTS.md, a test or a lint rule, so agents
@@ -154,29 +167,44 @@ task's `artifacts` field and in `artifacts/index`.
 
 ## 6. Claims
 
-- An agent claims a task by setting `claimed_by` to itself and `claimed_at` to the
+- An agent claims a task by setting `claimed_by` to `<agent>/<initials>` (the tool
+  and the person it works for, for example `codex/sz`) and `claimed_at` to the
   current UTC time.
+- A live claim with your own agent name and initials is an earlier session of
+  yours. Continue it and refresh `claimed_at`.
 - A claim expires after **4 hours** without an update to the task or its memory.
   Teams MAY set a different limit in the AGENTS.md block.
 - If the claim is live and held by someone else, the agent MUST stop and ask.
 - If the claim has expired, the agent MAY take it over, and MUST say so in the
   task's memory file.
-- On finishing, the agent clears `claimed_by` and `claimed_at`.
+- On finishing, the agent empties `claimed_by` and `claimed_at`. The fields stay in
+  the file.
 
 ## 7. The agent loop
+
+The loop applies to any request that changes files or produces something someone
+will use. A question or a discussion is not a task and needs no register entry.
 
 1. **Fetch.** Sync `.register/` from shared storage, if used.
 2. **Find the task.** Read `tasks/index`. Open the task if it exists; otherwise
    create it with a new ID and add its index line. Claim it.
-3. **Load context.** Read the task's memory file and every **active** mistake
-   whose tags match the task. Follow each "Rule for next time".
+3. **Load context.** Read the task's memory file. Read `mistakes/index` and follow
+   the rule on every **active** line whose tags match the task. Open the mistake
+   file when the one-line rule is not enough to act on.
 4. **Work.** Save outputs under `artifacts/<task id>/`.
 5. **Checkpoint.** At each milestone (a fix landed, a decision made, before a long
    step), update the memory file and the task's `updated` date. This refreshes the
-   claim and means a crashed session still leaves a handoff.
+   claim and means a crashed session still leaves a handoff. A line or two is
+   enough at a milestone. **Before context is lost** (the tool is about to compact
+   the conversation, or the session is ending), write a full checkpoint instead:
+   everything the next session needs that is not yet in the memory file. After a
+   compaction, re-read the memory file before continuing.
 6. **Write back.** At the end: update the task (status, artifacts, mistakes, clear
    the claim), finish the memory file with the current `commit`, add a mistake file
    if anything went wrong, update this task's index lines, then sync.
+7. **Check.** Before stopping, confirm four things: this task's index lines match
+   its files, every path in the task's `memory`, `artifacts` and `mistakes` fields
+   exists, the claim is empty, and the memory file's `commit` is the current HEAD.
 
 When the history is too large to read, step 2 becomes a search: read the index to
 see what exists, then retrieve only the relevant files, filtered by tags.
@@ -187,11 +215,23 @@ Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into `AGENTS.md`, and into `CLAUDE.md
 for tools that read it. Fill in the sync command and your initials convention.
 Keep the whole `AGENTS.md` between 50 and 120 lines.
 
+[`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md) is an optional second block. It adds a
+work loop with five phases: `research`, `approach`, `build`, `review`, `done`.
+Each phase ends with its result in a file (`research.md` and `plan.md` under the
+task's artifacts, then commits and memory lines), and the memory file's `phase`
+field says where the work stands, so a new session or a compacted one can
+continue from the register alone. A change that fits in one sentence skips the
+loop. The register works without this block; use it when the project has no
+workflow of its own.
+
 ## 9. Known limits
 
 - **It relies on agents following instructions.** Long sessions or weaker models
   can skip a write-back. Checkpoints reduce the loss; hooks, where a tool supports
   them, make write-back automatic.
+- **An agent cannot always tell that compaction is coming.** Some tools announce
+  it or offer a hook that runs before it; others compact silently. Regular
+  checkpoints are the only protection in the second case.
 - **Indexes are shared files.** Two agents finishing at the same moment can
   overwrite each other's index line. Storage leases or ETags reduce this; Git
   merges help when `.register/` is committed.

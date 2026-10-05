@@ -2,7 +2,7 @@
 id: T-YYYYMMDD-xx-1
 title:
 status: open               # open | in progress | blocked | done | dropped
-claimed_by:
+claimed_by:                # <agent>/<initials>, e.g. codex/sz
 claimed_at:
 tags: []
 updated: YYYY-MM-DD
