@@ -58,7 +58,7 @@ describe('read pages', () => {
   it('renders markdown artifacts, shows text, and serves images', async () => {
     expect((await get(`/p/demo/artifacts/${TASK_ID}/retry-report.md`)).html).toContain('<h1>Retry report</h1>')
     fs.writeFileSync(path.join(root, 'artifacts', TASK_ID, 'page.html'), '<script>alert(1)</script>')
-    const text = (await get(`/p/demo/artifacts/${TASK_ID}/page.html`)).html
+    const text = (await get(`/p/demo/artifacts/${TASK_ID}/page.html?view=source`)).html
     expect(text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     fs.writeFileSync(path.join(root, 'artifacts', TASK_ID, 'shot.png'), 'png-bytes')
     expect((await get(`/p/demo/artifacts/${TASK_ID}/shot.png`)).html).toContain(`src="/p/demo/raw/artifacts/${TASK_ID}/shot.png"`)

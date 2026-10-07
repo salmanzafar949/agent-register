@@ -157,7 +157,13 @@ least 4.5:1 in both.
   `superseded_by`, `promoted_to` and body. The first sentence under "Rule for
   next time" becomes the mistake's line in `mistakes/index`, so a new mistake
   must have one.
-- **Artifacts:** read-only.
+- **Artifacts:** read-only. The list is a grid of cards grouped by task, each with
+  a preview: the image itself, the first lines of a text or markdown file, a
+  small live copy of an HTML page (for the first 12 HTML files on the page; the
+  rest get an icon), or a file icon. The artifact page uses the full width of the
+  content area. Markdown is shown rendered, images inline, text as text, and an
+  HTML file rendered in a sandboxed frame, with a Rendered / Source switch and an
+  "Open in a new tab" link. An HTML file over 2 MB opens as source first.
 
 Saving writes that one file and updates only its own line in the folder's
 `index`; other lines and their order are left alone. Nothing can be deleted from
@@ -198,7 +204,14 @@ nothing inline, and lets the script talk to nothing but the app. The script does
 three things: it closes and moves around the menus, it listens to the events stream and fetches the current page again
 when something changes, and it lets a card be dragged to another column, which
 submits the form the card already has. Every action works as a link or a plain
-form with scripts turned off. The app makes no outbound requests and loads no
+form with scripts turned off. An HTML artifact is
+agent-written and may contain any script, so it is never put in the app's pages.
+It is served from `/p/<project>/render/...` with its own policy: `sandbox
+allow-scripts` (no `allow-same-origin`, so it has an opaque origin even when the
+address is opened directly in a tab, and cannot reach the register or act as the
+app), `connect-src 'none'`, no forms, and images and fonts only from `data:` or
+`blob:`. The app's own pages gain only `frame-src 'self'` so the frame may load.
+The app makes no outbound requests and loads no
 fonts, styles or scripts from anywhere else.
 
 ## Try it with demo data

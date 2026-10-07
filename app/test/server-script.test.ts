@@ -65,6 +65,7 @@ describe('the content security policy', () => {
       expect(directives['script-src'], url).toEqual(["'self'"])
       expect(directives['connect-src'], url).toEqual(["'self'"])
       expect(directives['img-src'], url).toEqual(["'self'"])
+      expect(directives['frame-src'], url).toEqual(["'self'"])
       expect(directives['form-action'], url).toEqual(["'self'"])
       expect(directives['base-uri'], url).toEqual(["'none'"])
       expect(directives['frame-ancestors'], url).toEqual(["'none'"])

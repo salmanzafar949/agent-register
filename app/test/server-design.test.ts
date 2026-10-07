@@ -95,7 +95,7 @@ describe('tables on a phone', () => {
   // The warnings, search results and artifacts lists stack their cells at phone width,
   // like the tasks table, and do not scroll sideways.
   it.each([
-    ['/p/demo/health?kind=broken-link', 'health'], ['/p/demo/search?q=token', 'search'], ['/p/demo/artifacts', 'artifacts'], ['/p/demo', 'overview'],
+    ['/p/demo/health?kind=broken-link', 'health'], ['/p/demo/search?q=token', 'search'], ['/p/demo', 'overview'],
   ])('%s marks its table as stacked', async (url) => {
     // The health table needs a warning to show.
     fs.writeFileSync(path.join(root, 'tasks/index'), '# x\n- T-ghost | ghost | open | 2026-10-01 | tasks/T-ghost.md\n')

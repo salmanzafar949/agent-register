@@ -44,3 +44,4 @@ export const FolderIcon = () => <Icon><path d="M2.5 4.5v7.5a1 1 0 0 0 1 1h9a1 1 
 export const CheckIcon = () => <Icon><path d="m3.5 8.4 3 3 6-6.6" /></Icon>
 export const MenuIcon = () => <Icon><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /></Icon>
 export const SelectorIcon = () => <Icon class="selector"><path d="m5 6.2 3-3 3 3M5 9.8l3 3 3-3" /></Icon>
+export const FileIcon = () => <Icon size={28}><path d="M4 2h5.2L12.5 5.3V14H4z" /><path d="M9 2v3.5h3.5" /></Icon>

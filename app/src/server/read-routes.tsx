@@ -16,7 +16,7 @@ import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
 import { type Deps, type Opened, identity, open, page } from './context'
 import { liveClaimByOther } from './edit-routes'
-import { PlusIcon } from './icons'
+import { FileIcon, PlusIcon } from './icons'
 import { Chip, Layout, type Section, type Tone, plural, statusTone } from './layout'
 import { renderMarkdown } from './markdown'
 
@@ -24,6 +24,45 @@ const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 }
 const MAX_SHOWN_BYTES = 1_000_000
+// An HTML file larger than this opens as source; the reader can still ask to render it.
+const MAX_RENDER_BYTES = 2_000_000
+// A card on the artifacts page shows live HTML for this many files at most; the rest get an icon.
+const MAX_LIVE_PREVIEWS = 12
+const PREVIEW_BYTES = 2048
+const PREVIEW_LINES = 12
+
+// Policy for the rendered copy of an HTML artifact. It replaces the app's own policy on that route
+// only. `sandbox` without `allow-same-origin` gives the document an opaque origin, even when the
+// address is opened directly in a tab, so it can never act as the app; nothing may be fetched or posted.
+const RENDER_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+const isHtml = (rel: string) => /\.html?$/i.test(rel)
+
+function kindOf(rel: string): 'image' | 'html' | 'markdown' | 'text' | 'file' {
+  const ext = path.extname(rel).toLowerCase()
+  if (IMAGE_TYPES[ext]) return 'image'
+  if (isHtml(rel)) return 'html'
+  if (ext === '.md') return 'markdown'
+  return TEXT_FILE.test(rel) ? 'text' : 'file'
+}
+
+// The first few lines of a text file, read from its first bytes only. Undefined for a binary file.
+function textPreview(abs: string): string | undefined {
+  const buf = Buffer.alloc(PREVIEW_BYTES)
+  let n = 0
+  try {
+    const fd = fs.openSync(abs, 'r')
+    try {
+      n = fs.readSync(fd, buf, 0, PREVIEW_BYTES, 0)
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return undefined
+  }
+  if (buf.subarray(0, n).includes(0)) return undefined
+  return buf.subarray(0, n).toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).slice(0, PREVIEW_LINES).join('\n')
+}
 const SEARCH_LIMIT = 200
 
 const enc = encodeURIComponent
@@ -711,8 +750,46 @@ export function readRoutes(app: Hono, deps: Deps): void {
   app.get('/p/:p/artifacts', (c) => {
     const o = open(c, deps)
     const base = baseOf(o)
+    // The listed paths that match no file are shown too, as cards that say so.
+    const files = new Set(o.reg.artifacts.map((a) => a.path))
+    const gone = o.reg.indexes.artifacts.filter((l) => l.path.startsWith('artifacts/') && !files.has(l.path))
+    const taskOf = (p: string) => (p.split('/').length > 2 ? p.split('/')[1] : '')
     // Files directly under artifacts/ have no task; they come last.
-    const groups = [...new Set(o.reg.artifacts.map((a) => a.taskId))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
+    const groups = [...new Set([...o.reg.artifacts.map((a) => a.taskId), ...gone.map((l) => taskOf(l.path))])]
+      .sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
+    let live = 0
+    const card = (p: string, size: number | undefined, taskId: string) => {
+      const line = o.reg.indexes.artifacts.find((l) => l.path === p)
+      const name = p.slice(taskId ? `artifacts/${taskId}/`.length : 'artifacts/'.length)
+      const kind = kindOf(p)
+      const ext = path.extname(p).replace('.', '').toLowerCase()
+      const meta = (
+        <div class="acard-body">
+          {size === undefined ? <span class="acard-name">{name}</span> : <a class="acard-name" href={`${base}/${encPath(p)}`}>{name}</a>}
+          <div class="acard-meta">
+            {size === undefined ? <Chip tone="bad">not found</Chip> : <Chip>{kind === 'markdown' ? 'Markdown' : kind === 'html' ? 'HTML' : kind === 'image' ? 'Image' : kind === 'text' ? 'Text' : 'File'}</Chip>}
+            {size !== undefined && <span class="mono muted nowrap">{formatSize(size)}</span>}
+            {line?.status && <Chip>{line.status}</Chip>}
+          </div>
+          {line?.title && <span class="acard-title muted">{line.title}</span>}
+        </div>
+      )
+      let preview: Child
+      let text: string | undefined
+      if (size === undefined) preview = <div class="aprev missing"><FileIcon /><span class="mono">missing</span></div>
+      else if (kind === 'image') preview = <div class="aprev"><img src={`${base}/raw/${encPath(p)}`} alt="" loading="lazy" /></div>
+      else if (kind === 'html' && size <= MAX_RENDER_BYTES && live < MAX_LIVE_PREVIEWS) {
+        live++
+        preview = (
+          <div class="aprev live">
+            <iframe sandbox="allow-scripts" src={`${base}/render/${encPath(p)}`} loading="lazy" tabindex={-1} aria-hidden="true" title="" referrerpolicy="no-referrer" />
+          </div>
+        )
+      } else if ((kind === 'markdown' || kind === 'text') && size <= MAX_SHOWN_BYTES && (text = textPreview(path.join(o.root, p))) !== undefined) {
+        preview = <div class="aprev text"><pre>{text}</pre></div>
+      } else preview = <div class="aprev missing"><FileIcon /><span class="mono">{ext ? `.${ext}` : 'file'}</span></div>
+      return <div class={size === undefined ? 'acard gone' : 'acard'}>{preview}{meta}</div>
+    }
     return page(c, (
       <Shell o={o} title="Artifacts" section="artifacts">
         <div class="head"><h1>Artifacts</h1><Chip>{plural(o.reg.artifacts.length, 'file')}</Chip></div>
@@ -726,21 +803,9 @@ export function readRoutes(app: Hono, deps: Deps): void {
                   : task ? <><a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> <span class="muted">{task.title}</span></>
                   : <><span class="mono">{taskId}</span> <Chip tone="warn">no such task</Chip></>}
               </h2>
-              <div class="tablewrap">
-                <table class="stacked">
-                  <tbody>
-                    {o.reg.artifacts.filter((a) => a.taskId === taskId).map((a) => {
-                      const line = o.reg.indexes.artifacts.find((l) => l.path === a.path)
-                      return (
-                        <tr>
-                          <td class="main wrap"><a href={`${base}/${encPath(a.path)}`}>{taskId ? a.path.slice(`artifacts/${taskId}/`.length) : a.path.slice('artifacts/'.length)}</a></td>
-                          <td class="opt">{line?.title}{line?.status && <> <Chip>{line.status}</Chip></>}</td>
-                          <td class="mono muted nowrap">{formatSize(a.size)}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+              <div class="agrid">
+                {o.reg.artifacts.filter((a) => a.taskId === taskId).map((a) => card(a.path, a.size, taskId))}
+                {gone.filter((l) => taskOf(l.path) === taskId).map((l) => card(l.path, undefined, taskId))}
               </div>
             </div>
           )
@@ -756,18 +821,59 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const name = path.basename(rel)
     const ext = path.extname(rel).toLowerCase()
     const rawHref = `${base}/raw/${encPath(rel)}`
+    const here = `${base}/${encPath(rel)}`
     const parts = rel.split('/')
     const taskId = parts.length > 2 ? parts[1] : ''
     const size = fs.statSync(abs).size
     const isText = ext === '.md' || TEXT_FILE.test(rel)
+    const html = isHtml(rel)
+    // An HTML file is shown rendered, in a sandboxed frame, unless the reader asks for the source
+    // or the file is very large.
+    const asked = c.req.query('view')
+    const rendered = html && (asked === 'render' || (asked !== 'source' && size <= MAX_RENDER_BYTES))
+    const source = (): Child => {
+      if (size > MAX_SHOWN_BYTES) return <p class="panel muted">This file is too large to show here ({formatSize(size)}). Download it instead.</p>
+      return <pre class="raw file">{fs.readFileSync(abs, 'utf8')}</pre>
+    }
     let view: Child
-    if (IMAGE_TYPES[ext]) view = <img class="shot" src={rawHref} alt={name} />
+    if (rendered) {
+      const renderHref = `${base}/render/${encPath(rel)}`
+      view = (
+        <>
+          <div class="viewbar">
+            <nav class="viewsw" aria-label="View">
+              <a href={here} aria-current={asked === 'source' ? undefined : 'true'}>Rendered</a>
+              <a href={`${here}?view=source`}>Source</a>
+            </nav>
+            <a class="btn ghost" href={renderHref} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
+          </div>
+          <p class="muted small">This page is shown in a sandbox that cannot reach the register or the network.</p>
+          <iframe class="render" sandbox="allow-scripts" src={renderHref} title={`${name}, rendered`} loading="lazy" referrerpolicy="no-referrer" />
+        </>
+      )
+    } else if (html) {
+      view = (
+        <>
+          <div class="viewbar">
+            <nav class="viewsw" aria-label="View">
+              <a href={`${here}?view=render`}>Rendered</a>
+              <a href={`${here}?view=source`} aria-current="true">Source</a>
+            </nav>
+          </div>
+          <p class="muted small">
+            {size > MAX_RENDER_BYTES ? <>This file is large ({formatSize(size)}), so the source is shown first. <a href={`${here}?view=render`}>Render it anyway</a>. </> : null}
+            Rendered, the page is shown in a sandbox that cannot reach the register or the network.
+          </p>
+          {source()}
+        </>
+      )
+    } else if (IMAGE_TYPES[ext]) view = <img class="shot" src={rawHref} alt={name} />
     else if (isText && size > MAX_SHOWN_BYTES) view = <p class="panel muted">This file is too large to show here ({formatSize(size)}). Download it instead.</p>
-    else if (ext === '.md') view = <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(fs.readFileSync(abs, 'utf8')) }} />
-    else if (isText) view = <pre class="raw">{fs.readFileSync(abs, 'utf8')}</pre>
+    else if (ext === '.md') view = <div class="md artifact" dangerouslySetInnerHTML={{ __html: renderMarkdown(fs.readFileSync(abs, 'utf8')) }} />
+    else if (isText) view = <pre class="raw file">{fs.readFileSync(abs, 'utf8')}</pre>
     else view = <p class="panel muted">This file type is not shown here. Download it instead.</p>
     return page(c, (
-      <Shell o={o} title={name} section="artifacts" action={<a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>}>
+      <Shell o={o} title={name} section="artifacts" wide action={<a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>}>
         <p class="crumb">
           <a href={`${base}/artifacts`}>Artifacts</a>
           {taskId && <> / {o.reg.tasks.some((t) => t.id === taskId) ? <a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : <span class="mono">{taskId}</span>}</>}
@@ -780,6 +886,19 @@ export function readRoutes(app: Hono, deps: Deps): void {
         <p class="muted small mono wrap">{rel}</p>
       </Shell>
     ))
+  })
+
+  // An HTML artifact as a page of its own, for the frame on the artifact view. Its policy
+  // (above) gives it an opaque origin and no way out, so nothing in it can act as this app.
+  app.get('/p/:p/render/*', (c) => {
+    const o = open(c, deps)
+    const { rel, abs } = artifactFile(c, o, 3)
+    if (!isHtml(rel)) throw new HTTPException(404, { message: 'File not found' })
+    c.header('Content-Security-Policy', RENDER_CSP)
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Referrer-Policy', 'no-referrer')
+    c.header('Cache-Control', 'no-store')
+    return c.body(new Uint8Array(fs.readFileSync(abs)), 200, { 'Content-Type': 'text/html; charset=utf-8' })
   })
 
   // The bytes of an artifact. Only images are sent with a type a browser will show;

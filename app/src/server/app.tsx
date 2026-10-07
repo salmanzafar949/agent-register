@@ -19,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 // One script, the app's own, from the app's own origin: nothing inline, nothing from
 // anywhere else. It may talk only to this origin (the events stream, and the page it is on).
 const CSP =
-  "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+  "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 const SCRIPT = fs.readFileSync(new URL('./static/board.js', import.meta.url), 'utf8')
 
