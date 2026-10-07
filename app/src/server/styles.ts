@@ -261,8 +261,8 @@ a.acard-name::after{content:"";position:absolute;inset:0}
 .folders li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px;border-bottom:1px solid var(--line-soft)}
 .folders li:last-child{border-bottom:0}
 .folders li:hover{background:var(--sub)}
-.folders .icon{color:var(--accent);flex:none}
-.folder{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.folders .icon{color:var(--accent);flex:none;align-self:flex-start;margin-top:3px}
+.folder{font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1 1 60%}
 .pick{display:flex;gap:8px;align-items:stretch}
 .pick input{flex:1 1 auto;min-width:0}
 .acard.gone{border-style:dashed}
