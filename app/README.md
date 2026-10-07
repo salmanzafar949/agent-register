@@ -105,14 +105,43 @@ moment.
 
 ## Look and feel
 
-One style block in every page, system fonts only, no images and no icon files (the
-few icons are inline SVG). Light and dark follow the system setting, and each is
-designed on its own. A stage has one colour, used for its column, its chips and its
-dots: open is grey, in progress blue, in review violet, blocked orange, done green.
-The board is five columns from about 1240 pixels wide, three from about 860, two
-from about 560 and one below that, with a row of jump links to each stage on a
-phone. Animation is limited to the live dot on a live claim and the outline on a
-card that just changed, and both stop when the system asks for reduced motion.
+One style block in every page, system fonts only (a humanist sans stack, with
+monospace only for IDs, agent names, commit hashes and paths), no images and no icon
+files (the few icons are inline SVG). Light and dark follow the system setting, and each
+is designed on its own: the light page is a soft cool grey with white cards, and the dark
+one is a deep teal-black with a sidebar darker than the content. Every text pair is at
+least 4.5:1 in both.
+
+- **Colours.** Teal is the main colour: the primary button, links, focus rings and the
+  chips. Orange is for what needs attention: high priority, blocked, expired locks and
+  warning counts. Green is a live lock and finished work, red is for errors. A stage has
+  one colour, used as the left rail of its cards and the dot in its column heading and in
+  its status chips: open grey, in progress blue, in review violet, blocked orange, done
+  green. A subtask that is blocked only because its parent is blocked has a dashed
+  border and a striped rail as well as the words "blocked by parent".
+- **Sidebar.** A deep teal column on the left is the main navigation: the project
+  switcher, then Board, Sprints, Tasks, Memory, Mistakes, Artifacts, Health and
+  Overview (with the number of cards on the board, active mistakes and health warnings),
+  the active sprint with its day count, and at the foot who you are, linking to the
+  settings. A slim bar above the page holds the project and section, the search box and
+  the page's main action, such as New task.
+- **Project switcher.** The top of the sidebar shows the current project. It opens a list
+  of every project with its cards in progress and, if it has any, its warnings; the
+  current one is ticked. Choosing a project goes to the same section there (from a board
+  to its board, from the sprints to its sprints); from a page about one thing, such as a
+  task, it goes to the board. The list ends with All projects and Add a project. A project
+  whose folder or register is missing or unreadable is listed as unavailable and cannot be
+  chosen, and does not affect the page. The counts for other projects are read from their
+  files on each page load, without the git check, so they can differ from that project's
+  own Health page by the stale-memory warnings. The list is a `<details>` of plain links;
+  the script only adds Escape, a click outside and the arrow keys.
+- **Board.** Five columns from about 1200 pixels wide, three below that, two from 460
+  pixels and one below. Below 900 pixels the sidebar becomes a top bar with the switcher
+  and a menu button, and on a phone a row of jump links goes to each stage. Cards are
+  tight so five columns fit beside the sidebar.
+- **Motion.** The only animation is the outline on a card that just changed. It, and
+  the small turn of a Move arrow, stop when the system asks for reduced motion. Touch
+  screens get 44 pixel targets.
 
 ## What you can change
 
@@ -166,7 +195,7 @@ reach the port on your machine can use it.
 The pages load exactly one script, `/static/board.js`, served by the app itself.
 The content security policy allows scripts from the app's own origin only and
 nothing inline, and lets the script talk to nothing but the app. The script does
-two things: it listens to the events stream and fetches the current page again
+three things: it closes and moves around the menus, it listens to the events stream and fetches the current page again
 when something changes, and it lets a card be dragged to another column, which
 submits the form the card already has. Every action works as a link or a plain
 form with scripts turned off. The app makes no outbound requests and loads no
