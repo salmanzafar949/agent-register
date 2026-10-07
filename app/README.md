@@ -18,8 +18,13 @@ Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later.
    `<name>/<initials>`, with the name in lowercase and hyphens for spaces, or
    `viewer/<initials>` when no name is saved. Without initials you can read and
    edit, but not create a task, record a mistake or claim.
-2. Under **Add a project**, give a name and the path to a project folder. If the
-   folder has no `.register/`, the app asks before creating one.
+2. Under **Add a project**, give a name and choose the project's folder: press
+   **Browse...** to walk through your folders (only folder names are listed;
+   folders that already have a `.register/` are marked), then **Use this
+   folder**; or paste a path into the field. If the folder has no `.register/`,
+   the app asks before creating one. The picker is plain links and needs no
+   script. It lists folders on the machine the server runs on, reads names only
+   and never changes anything.
 3. Open the project to see its board, sprints, tasks, memory, mistakes,
    artifacts, search and health warnings. Nothing is imported or copied: every
    page reads the files as they are on disk.

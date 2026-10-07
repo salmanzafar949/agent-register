@@ -256,6 +256,15 @@ a.acard-name::after{content:"";position:absolute;inset:0}
 .aprev.live{background:#fff}
 .aprev.live iframe{position:absolute;top:0;left:0;width:400%;height:400%;border:0;transform:scale(.25);transform-origin:0 0;pointer-events:none;background:#fff}
 .aprev.missing{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--muted)}
+.pathbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px;overflow-wrap:anywhere}
+.folders{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}
+.folders li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px;border-bottom:1px solid var(--line-soft)}
+.folders li:last-child{border-bottom:0}
+.folders li:hover{background:var(--sub)}
+.folders .icon{color:var(--accent);flex:none}
+.folder{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.pick{display:flex;gap:8px;align-items:stretch}
+.pick input{flex:1 1 auto;min-width:0}
 .acard.gone{border-style:dashed}
 .split{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
 .split>aside,.split>dl{position:sticky;top:16px}

@@ -9,6 +9,8 @@ import { type Deps, formOf, page, readProject } from './context'
 import { PlusIcon } from './icons'
 import { Chip, Layout, plural } from './layout'
 
+const EXAMPLE_PATH = process.platform === 'win32' ? 'C:\\Users\\you\\project' : '/Users/you/project'
+
 interface Summary { tasks: number; inProgress: number; live: number; expired: number; warnings: number }
 
 // What the project list shows for one project: a summary, or why there is none.
@@ -72,9 +74,15 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
       <h2 id="add-project">Add a project</h2>
       <form method="post" action="/projects" class="row end panel">
         <label>Name<input type="text" name="name" id="project-name" value={values?.name ?? ''} required /></label>
-        <label>Folder path<input type="text" name="path" id="project-path" value={values?.path ?? ''} placeholder="/path/to/project" required /></label>
+        <label class="grow">Folder
+          <span class="pick">
+            <input type="text" name="path" id="project-path" value={values?.path ?? ''} placeholder={EXAMPLE_PATH} required />
+            <button type="submit" class="ghost" formmethod="get" formaction="/browse" formnovalidate>Browse…</button>
+          </span>
+        </label>
         <button type="submit">Add project</button>
       </form>
+      <p class="muted small">Pick the project's folder with Browse, or paste its path. If it has no <span class="mono">.register/</span> yet, you are asked before one is created.</p>
       <p class="muted small">Nothing is copied. The viewer reads the project's <span class="mono">.register/</span> folder each time a page loads.</p>
 
       <h2 id="you">You</h2>
@@ -89,7 +97,8 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
 }
 
 export function projectRoutes(app: Hono, deps: Deps): void {
-  app.get('/', (c) => page(c, <ProjectsPage config={loadConfig()} now={deps.now()} />))
+  // `path` and `name` fill the Add form; the folder picker sends them back this way.
+  app.get('/', (c) => page(c, <ProjectsPage config={loadConfig()} now={deps.now()} values={{ name: c.req.query('name') ?? '', path: c.req.query('path') ?? '' }} />))
 
   app.post('/projects', async (c) => {
     const f = await formOf(c)

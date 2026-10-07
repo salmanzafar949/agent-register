@@ -6,6 +6,7 @@ import { PathEscapeError } from '../core/paths'
 import { RegisterNotFoundError } from '../core/register'
 import { NotFoundError } from '../core/write'
 import { boardRoutes } from './board-routes'
+import { browseRoutes } from './browse-routes'
 import { type Deps, page } from './context'
 import { editRoutes } from './edit-routes'
 import { eventRoutes } from './event-routes'
@@ -89,6 +90,8 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   eventRoutes(app, deps.bus ?? createEventBus(), deps.heartbeatMs)
 
   projectRoutes(app, deps)
+  // Lists the server's own folders: leave this out of any mode that is not one person on their own machine.
+  browseRoutes(app)
   // Before the read routes, so that /tasks/new is not taken for /tasks/:id.
   editRoutes(app, deps)
   boardRoutes(app, deps)
