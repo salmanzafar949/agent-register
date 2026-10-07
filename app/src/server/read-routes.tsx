@@ -845,7 +845,6 @@ export function readRoutes(app: Hono, deps: Deps): void {
               <a href={here} aria-current={asked === 'source' ? undefined : 'true'}>Rendered</a>
               <a href={`${here}?view=source`}>Source</a>
             </nav>
-            <a class="btn ghost" href={renderHref} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
           </div>
           <p class="muted small">This page is shown in a sandbox that cannot reach the register or the network.</p>
           <iframe class="render" sandbox="allow-scripts" src={renderHref} title={`${name}, rendered`} loading="lazy" referrerpolicy="no-referrer" />
@@ -888,12 +887,18 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  // An HTML artifact as a page of its own, for the frame on the artifact view. Its policy
+  // An HTML artifact as a document, for the frame on the artifact view and nowhere else. Its policy
   // (above) gives it an opaque origin and no way out, so nothing in it can act as this app.
   app.get('/p/:p/render/*', (c) => {
     const o = open(c, deps)
     const { rel, abs } = artifactFile(c, o, 3)
     if (!isHtml(rel)) throw new HTTPException(404, { message: 'File not found' })
+    // Only into a frame. A sandboxed page that is the whole tab can still send that tab
+    // to another site, so a browser asking for anything but a frame gets the artifact
+    // view instead. Clients that do not say what they are fetching for (curl, tests) are
+    // not browsers showing the page, so they are served.
+    const dest = c.req.header('Sec-Fetch-Dest')
+    if (dest !== undefined && dest !== 'iframe') return c.redirect(`/p/${encodeURIComponent(c.req.param('p'))}/${encPath(rel)}`, 303)
     c.header('Content-Security-Policy', RENDER_CSP)
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('Referrer-Policy', 'no-referrer')

@@ -25,6 +25,23 @@ beforeEach(() => {
 })
 
 describe('the render route', () => {
+  // A sandboxed page that is the whole tab may still send that tab elsewhere, so the
+  // rendered page is only ever served into a frame.
+  it('sends a browser that opens it as a page of its own back to the artifact view', async () => {
+    for (const dest of ['document', 'empty', 'image', 'script']) {
+      const res = await createApp().request(render, { headers: { 'Sec-Fetch-Dest': dest } })
+      expect(res.status).toBe(303)
+      expect(res.headers.get('location')).toBe(page)
+      expect(await res.text()).not.toContain('window.x=1')
+    }
+  })
+
+  it('serves it to a frame', async () => {
+    const res = await createApp().request(render, { headers: { 'Sec-Fetch-Dest': 'iframe' } })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe(HOSTILE)
+  })
+
   it('serves the bytes of an html artifact with its own sandbox headers', async () => {
     const res = await get(render)
     expect(res.status).toBe(200)
@@ -119,13 +136,11 @@ describe('the artifact view of an html file', () => {
     expect(scriptProblems(html)).toEqual([])
   })
 
-  it('has a Rendered and Source switch, a new-tab link and a download link', async () => {
+  it('has a Rendered and Source switch and a download link, and no link that opens the rendered page on its own', async () => {
     const html = await (await get(page)).text()
     expect(html).toContain(`href="${page}?view=source"`)
-    const tab = html.match(/<a\b[^>]*>Open in a new tab<\/a>/)![0]
-    expect(tab).toContain(`href="${render}"`)
-    expect(tab).toContain('target="_blank"')
-    expect(tab).toContain('rel="noopener noreferrer"')
+    expect(html).not.toContain('Open in a new tab')
+    expect(html).not.toMatch(new RegExp(`<a\\b[^>]*href="${render}"`))
     expect(html).toContain(`href="/p/demo/raw/artifacts/${TASK_ID}/page.html"`)
     expect(html).toContain('cannot reach the register or the network')
     const rendered = html.match(/<a\b[^>]*>Rendered<\/a>/)![0]

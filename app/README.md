@@ -167,8 +167,11 @@ least 4.5:1 in both.
   small live copy of an HTML page (for the first 12 HTML files on the page; the
   rest get an icon), or a file icon. The artifact page uses the full width of the
   content area. Markdown is shown rendered, images inline, text as text, and an
-  HTML file rendered in a sandboxed frame, with a Rendered / Source switch and an
-  "Open in a new tab" link. An HTML file over 2 MB opens as source first.
+  HTML file rendered in a sandboxed frame, with a Rendered / Source switch. The
+  rendered page is only served into that frame: opening its address directly
+  leads back to the artifact page, because a sandboxed page that fills a whole
+  tab could still send the tab to another site. An HTML file over 2 MB opens as
+  source first.
 
 Saving writes that one file and updates only its own line in the folder's
 `index`; other lines and their order are left alone. Nothing can be deleted from
