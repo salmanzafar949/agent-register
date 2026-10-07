@@ -1,5 +1,8 @@
-// The one script the viewer sends. It does two things, and the pages work without either:
+// The one script the viewer sends. It does three things, and the pages work without any:
 //
+// 0. Menus. The project switcher and the narrow-window menu are <details> of plain links.
+//    This closes one on Escape or a click outside it, and moves between its links with
+//    the arrow keys.
 // 1. Live updates. It listens to the project's events stream and, when something
 //    changes, fetches the page it is on again and puts the new content in place.
 // 2. Dragging. A card on a board can be dragged to another column, which submits
@@ -12,6 +15,58 @@
 // from text: new content is parsed as a document and its nodes are moved in.
 (() => {
   'use strict'
+
+  // Menus: details.pop. The links work on their own; this only adds the keys.
+  const menus = () => [...document.querySelectorAll('details.pop')]
+  const linksOf = (menu) => [...menu.querySelectorAll('a[href]')]
+
+  function closeMenu(menu, refocus) {
+    menu.open = false
+    if (refocus) {
+      const summary = menu.querySelector('summary')
+      if (summary) summary.focus()
+    }
+  }
+
+  document.addEventListener('click', (event) => {
+    for (const menu of menus()) {
+      if (menu.open && !menu.contains(event.target)) closeMenu(menu, false)
+    }
+  })
+
+  document.addEventListener('keydown', (event) => {
+    const menu = event.target instanceof Element ? event.target.closest('details.pop') : null
+    if (!menu) return
+    if (event.key === 'Escape' && menu.open) {
+      event.preventDefault()
+      closeMenu(menu, true)
+      return
+    }
+    const onSummary = event.target.tagName === 'SUMMARY'
+    const links = linksOf(menu)
+    if (links.length === 0) return
+    const at = links.indexOf(event.target)
+    let to = -1
+    if (event.key === 'ArrowDown') to = onSummary ? 0 : Math.min(at + 1, links.length - 1)
+    else if (event.key === 'ArrowUp' && !onSummary) to = at <= 0 ? -2 : at - 1
+    else if (event.key === 'Home' && !onSummary) to = 0
+    else if (event.key === 'End' && !onSummary) to = links.length - 1
+    if (to === -1) return
+    event.preventDefault()
+    if (to === -2) {
+      closeMenu(menu, true)
+      return
+    }
+    menu.open = true
+    links[to].focus()
+  })
+
+  // Tabbing out of an open menu closes it.
+  document.addEventListener('focusin', (event) => {
+    for (const menu of menus()) {
+      if (menu.open && !menu.contains(event.target)) closeMenu(menu, false)
+    }
+  })
 
   const main = document.querySelector('main')
   if (!main) return
@@ -113,6 +168,19 @@
     }
   }
 
+  // The counts in the sidebar and the project list follow the page. A part with the focus in it is left alone.
+  function updateSide(doc) {
+    const now = [...document.querySelectorAll('[data-side-live]')]
+    const next = [...doc.querySelectorAll('[data-side-live]')]
+    if (now.length !== next.length) return
+    now.forEach((part, i) => {
+      if (part.contains(document.activeElement)) return
+      const nodes = []
+      for (const node of next[i].childNodes) nodes.push(document.importNode(node, true))
+      part.replaceChildren(...nodes)
+    })
+  }
+
   let timer = 0
   let fetching = false
   let again = false
@@ -135,7 +203,8 @@
     try {
       const res = await fetch(location.href, { headers: { Accept: 'text/html' }, cache: 'no-store' })
       if (!res.ok) return
-      const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('main[data-live]')
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html')
+      const fresh = doc.querySelector('main[data-live]')
       if (!fresh) return
       if (busy()) {
         again = true
@@ -145,6 +214,7 @@
       const nodes = []
       for (const node of fresh.childNodes) nodes.push(document.importNode(node, true))
       main.replaceChildren(...nodes)
+      updateSide(doc)
       prepare()
       restore(place)
     } catch {

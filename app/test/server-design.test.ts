@@ -56,7 +56,7 @@ describe('the board markup', () => {
     const { html } = await get('/p/demo/board')
     const card = html.split('<article class="board-card').slice(1).find((p) => p.includes(`data-id="${TASK_ID}"`))!.split('</article>')[0]
     expect(card.match(/<span class="seg[ "]/g)).toHaveLength(1)
-    expect(card).toContain('badge-progress">0/1 done')
+    expect(card).toContain('badge-progress">0/1<')
   })
 
   it('gives each column an anchor and a jump link, and says how many columns the board has', async () => {

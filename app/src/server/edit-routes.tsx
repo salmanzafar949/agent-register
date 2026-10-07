@@ -53,7 +53,7 @@ interface FormState {
 
 function Frame({ o, title, section, children }: PropsWithChildren<{ o: Opened; title: string; section: Section }>) {
   return (
-    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length}>
+    <Layout title={`${title} · ${o.project.name}`} o={o} section={section}>
       {children}
     </Layout>
   )

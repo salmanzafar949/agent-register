@@ -195,7 +195,7 @@ describe('health page', () => {
   it('counts warnings in the navigation and beside the entry in lists', async () => {
     fs.writeFileSync(path.join(root, 'tasks/index'), HEADER)
     const { html } = await get('/p/demo/tasks')
-    expect(html).toContain('Health <span class="chip warn">1</span>')
+    expect(html).toContain('<span class="nav-label">Health</span><span class="nav-count warn">1</span>')
     expect(html).toContain('1 warning')
   })
 })

@@ -66,7 +66,7 @@ describe('the board page', () => {
     expect(c).toContain('badge-priority">high<')
     expect(c).toContain(`href="/p/demo/sprints/${SPRINT_ID}"`)
     expect(c).toContain('Board foundations')
-    expect(c).toContain('0/1 done')
+    expect(c).toContain('0/1<span class="sr-only"> done</span>')
     expect(c).not.toContain('badge-blocked')
   })
 
@@ -160,10 +160,9 @@ describe('the board page', () => {
 
   it('is the project\'s main page in the navigation, with the overview still reachable', async () => {
     const { html } = await get('/p/demo/board')
-    expect(html).toContain('<a href="/p/demo/board" class="project">Demo</a>')
-    expect(html).toContain('<a href="/p/demo/board" aria-current="page">Board</a>')
-    expect(html).toContain('<a href="/p/demo">Overview</a>')
-    expect((await get('/p/demo')).html).toContain('<a href="/p/demo" aria-current="page">Overview</a>')
+    expect(html).toMatch(/<a href="\/p\/demo\/board" aria-current="page"><svg[^>]*>.*?<\/svg><span class="nav-label">Board<\/span>/)
+    expect(html).toMatch(/<a href="\/p\/demo"><svg[^>]*>.*?<\/svg><span class="nav-label">Overview<\/span><\/a>/)
+    expect((await get('/p/demo')).html).toMatch(/<a href="\/p\/demo" aria-current="page"><svg[^>]*>.*?<\/svg><span class="nav-label">Overview/)
     expect((await get('/')).html).toContain('<a href="/p/demo/board">Demo</a>')
   })
 

@@ -115,9 +115,9 @@ function whereHref(o: Opened, w: Warning): string | undefined {
   return undefined
 }
 
-export function Shell({ o, title, section, query, wide, live, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string; wide?: boolean; live?: boolean }>) {
+export function Shell({ o, title, section, query, wide, live, action, children }: PropsWithChildren<{ o: Opened; title: string; section: Section; query?: string; wide?: boolean; live?: boolean; action?: Child }>) {
   return (
-    <Layout title={`${title} · ${o.project.name}`} project={o.project} section={section} warnings={o.warnings.length} query={query} wide={wide} live={live}>
+    <Layout title={`${title} · ${o.project.name}`} o={o} section={section} query={query} wide={wide} live={live} action={action}>
       {children}
     </Layout>
   )
@@ -437,11 +437,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
       (!claimedBy || str(t.data.claimed_by) === claimedBy))
     const filtered = Boolean(status || tag || claimedBy)
     return page(c, (
-      <Shell o={o} title="Tasks" section="tasks" live>
+      <Shell o={o} title="Tasks" section="tasks" live action={<a class="btn" href={`${baseOf(o)}/tasks/new`}><PlusIcon />New task</a>}>
         <div class="head">
           <h1>Tasks</h1>
-          <Chip>{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
-          <a class="btn push" href={`${baseOf(o)}/tasks/new`}><PlusIcon />New task</a>
+          <Chip name="count">{filtered ? `${tasks.length} of ${o.reg.tasks.length}` : plural(tasks.length, 'task')}</Chip>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={TASK_STATUSES} />
@@ -600,12 +599,11 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const m = find(o.reg.memory, c.req.param('id'), 'Memory for')
     const task = o.reg.tasks.find((t) => t.id === m.id)
     return page(c, (
-      <Shell o={o} title={`Memory ${m.id}`} section="memory">
+      <Shell o={o} title={`Memory ${m.id}`} section="memory" action={task && !m.error ? <a class="btn" href={`${base}/memory/${enc(m.id)}/edit`}>Edit</a> : undefined}>
         <p class="crumb"><a href={`${base}/memory`}>Memory</a> / <span class="mono">{m.id}</span></p>
         <div class="head">
           <h1>{task ? task.title : m.id}</h1>
           {m.phase && <Chip tone="live">{m.phase}</Chip>}
-          {task && !m.error && <a class="btn push" href={`${base}/memory/${enc(m.id)}/edit`}>Edit</a>}
         </div>
         <p class="muted small">
           Memory for task {task ? <a class="mono" href={`${base}/tasks/${enc(m.id)}`}>{m.id}</a> : <><span class="mono">{m.id}</span>, which is not in the register</>}.
@@ -628,11 +626,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
       (!status || str(m.data.status) === status) && (!tag || list(m.data.tags).includes(tag)))
     const filtered = Boolean(status || tag)
     return page(c, (
-      <Shell o={o} title="Mistakes" section="mistakes">
+      <Shell o={o} title="Mistakes" section="mistakes" action={<a class="btn" href={`${base}/mistakes/new`}><PlusIcon />Record a mistake</a>}>
         <div class="head">
           <h1>Mistakes</h1>
-          <Chip>{filtered ? `${rows.length} of ${o.reg.mistakes.length}` : plural(rows.length, 'mistake')}</Chip>
-          <a class="btn push" href={`${base}/mistakes/new`}><PlusIcon />Record a mistake</a>
+          <Chip name="count">{filtered ? `${rows.length} of ${o.reg.mistakes.length}` : plural(rows.length, 'mistake')}</Chip>
         </div>
         <form method="get" class="row end">
           <Select name="status" label="Status" value={status} options={MISTAKE_STATUSES} />
@@ -679,12 +676,11 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const task = o.reg.tasks.find((t) => t.id === taskId)
     const sup = str(m.data.superseded_by)
     return page(c, (
-      <Shell o={o} title={m.id} section="mistakes">
+      <Shell o={o} title={m.id} section="mistakes" action={!m.error ? <a class="btn" href={`${base}/mistakes/${enc(m.id)}/edit`}>Edit</a> : undefined}>
         <p class="crumb"><a href={`${base}/mistakes`}>Mistakes</a> / <span class="mono">{m.id}</span></p>
         <div class="head">
           <h1>{m.title}</h1>
           <Status value={m.data.status} />
-          {!m.error && <a class="btn push" href={`${base}/mistakes/${enc(m.id)}/edit`}>Edit</a>}
         </div>
         <Notes warnings={warningsOf(o, m)} />
         <div class="split">
@@ -771,15 +767,14 @@ export function readRoutes(app: Hono, deps: Deps): void {
     else if (isText) view = <pre class="raw">{fs.readFileSync(abs, 'utf8')}</pre>
     else view = <p class="panel muted">This file type is not shown here. Download it instead.</p>
     return page(c, (
-      <Shell o={o} title={name} section="artifacts">
+      <Shell o={o} title={name} section="artifacts" action={<a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>}>
         <p class="crumb">
           <a href={`${base}/artifacts`}>Artifacts</a>
           {taskId && <> / {o.reg.tasks.some((t) => t.id === taskId) ? <a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : <span class="mono">{taskId}</span>}</>}
         </p>
         <div class="head">
           <h1>{name}</h1>
-          <Chip>{formatSize(size)}</Chip>
-          <a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>
+          <Chip name="count">{formatSize(size)}</Chip>
         </div>
         {view}
         <p class="muted small mono wrap">{rel}</p>

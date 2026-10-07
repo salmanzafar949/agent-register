@@ -27,9 +27,20 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+let renderingPath = '/'
+
+/** The address of the page being drawn, for the layout: the project switcher links to the same section elsewhere. */
+export const currentPath = (): string => renderingPath
+
 /** Send a JSX page with the doctype in front. Pages are built from plain, synchronous components. */
 export function page(c: Context, node: Child, status = 200): Response {
-  return c.html(`<!doctype html>${String(node)}`, status as ContentfulStatusCode)
+  // Rendering is synchronous, so nothing else can run between setting this and reading it.
+  renderingPath = new URL(c.req.url).pathname
+  try {
+    return c.html(`<!doctype html>${String(node)}`, status as ContentfulStatusCode)
+  } finally {
+    renderingPath = '/'
+  }
 }
 
 /** A project's register and its health warnings, read from disk for this request. */

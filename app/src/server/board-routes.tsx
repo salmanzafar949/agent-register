@@ -73,7 +73,7 @@ function Card({ o, card, back }: { o: Opened; card: BoardCard; back: string }) {
       </header>
       <h3 class="board-card-title"><a href={href} title={t.title.length > 90 ? t.title : undefined}>{t.title}</a></h3>
       <div class="board-card-badges">
-        {card.byParent && <Chip tone="warn" name="blocked-by-parent">blocked by parent</Chip>}
+        {card.byParent && <Chip tone="warn" name="blocked-by-parent"><SubtaskIcon />blocked by parent</Chip>}
         {card.byParent && <Chip name="own-status">own status: {card.status}</Chip>}
         {card.sprint && (sprint
           ? <a class="chip badge-sprint" href={`${base}/sprints/${enc(sprint.id)}`}>{sprint.title}</a>
@@ -85,7 +85,7 @@ function Card({ o, card, back }: { o: Opened; card: BoardCard; back: string }) {
           <span class="segs" aria-hidden="true">
             {Array.from({ length: p.total }, (_, i) => <span class={i < p.done ? 'seg done' : i < p.done + p.blocked ? 'seg blocked' : 'seg'} />)}
           </span>
-          <Chip tone={p.done === p.total ? 'ok' : undefined} name="progress">{p.done}/{p.total} done</Chip>
+          <Chip tone={p.done === p.total ? 'ok' : undefined} name="progress">{p.done}/{p.total}<span class="sr-only"> done</span></Chip>
           {p.blocked > 0 && <Chip tone="warn" name="blocked-subtasks">{p.blocked} blocked</Chip>}
         </div>
       )}
@@ -193,11 +193,10 @@ function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string,
   ]
   const same = (xs: string[]): [string, string][] => xs.map((x) => [x, x])
   return page(c, (
-    <Shell o={o} title="Board" section="board" wide live={c.req.method === 'GET'}>
+    <Shell o={o} title="Board" section="board" wide live={c.req.method === 'GET'} action={<a class="btn" href={`${base}/tasks/new`}><PlusIcon />New task</a>}>
       <div class="head">
         <h1>Board</h1>
         <Chip name="count">{plural(shown, 'card')}</Chip>
-        <a class="btn push" href={`${base}/tasks/new`}><PlusIcon />New task</a>
       </div>
       <MoveNotices o={o} notice={notice} back={back} />
       <form method="get" action={`${base}/board`} class="board-filters">

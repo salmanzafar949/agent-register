@@ -8,6 +8,7 @@ import { BoardColumns } from './board-routes'
 import { type Deps, type Opened, formOf, localDate, open, page, textOf } from './context'
 import { find, messageOf } from './edit-routes'
 import { PlusIcon } from './icons'
+import { dayOf } from './nav'
 import { Chip, plural } from './layout'
 import { Body, Notes, Shell, Status, sprintWarnings } from './read-routes'
 
@@ -27,16 +28,6 @@ function StageCounts({ counts }: { counts: Record<string, number> }) {
 
 const dates = (s: Entry) => `${str(s.data.start) || 'no start date'} to ${str(s.data.end) || 'no end date'}`
 
-// "day 7 of 14" for a sprint that is running, from its dates; nothing when it is not or the dates are not dates.
-function dayOf(s: Entry, now: Date): string {
-  if (statusOf(s) !== 'active') return ''
-  const start = Date.parse(`${str(s.data.start)}T00:00:00`)
-  const end = Date.parse(`${str(s.data.end)}T00:00:00`)
-  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return ''
-  const total = Math.round((end - start) / 86_400_000) + 1
-  const day = Math.floor((now.getTime() - start) / 86_400_000) + 1
-  return day < 1 ? '' : day > total ? `ended ${day - total} ${day - total === 1 ? 'day' : 'days'} ago` : `day ${day} of ${total}`
-}
 const cardsIn = (o: Opened, sprintId: string) => o.reg.tasks.filter((t) => !t.error && effectiveSprint(o.reg, t) === sprintId)
 
 function SprintCard({ o, s }: { o: Opened; s: Entry }) {
@@ -134,11 +125,10 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     ]
     const backlog = cardsIn(o, '')
     return page(c, (
-      <Shell o={o} title="Sprints" section="sprints" live>
+      <Shell o={o} title="Sprints" section="sprints" live action={<a class="btn" href={`${base}/sprints/new`}><PlusIcon />New sprint</a>}>
         <div class="head">
           <h1>Sprints</h1>
           <Chip name="count">{plural(o.reg.sprints.length, 'sprint')}</Chip>
-          <a class="btn push" href={`${base}/sprints/new`}><PlusIcon />New sprint</a>
         </div>
         {o.reg.sprints.length === 0 && <p class="empty-state">No sprints yet. A task with no sprint is in the backlog.</p>}
         {groups.filter(([, , sprints]) => sprints.length > 0).map(([status, heading, sprints]) => (
@@ -214,13 +204,12 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     const tasks = cardsIn(o, s.id)
     const board = buildBoard(o.reg, { sprint: s.id })
     return page(c, (
-      <Shell o={o} title={s.title} section="sprints" wide live>
+      <Shell o={o} title={s.title} section="sprints" wide live action={!s.error ? <a class="btn" href={`${href}/edit`}>Edit</a> : undefined}>
         <p class="crumb"><a href={`${base}/sprints`}>Sprints</a> / <span class="mono">{s.id}</span></p>
         <div class="head">
           <h1>{s.title}</h1>
           {s.error ? <Chip tone="bad">malformed</Chip> : <Status value={s.data.status} />}
           <Chip name="count">{plural(tasks.length, 'card')}</Chip>
-          {!s.error && <a class="btn push" href={`${href}/edit`}>Edit</a>}
         </div>
         {!s.error && <p class="muted small sprint-dates">{dates(s)}{dayOf(s, o.now) && <> &nbsp;<strong>{dayOf(s, o.now)}</strong></>} &nbsp;<a href={`${base}/board?sprint=${enc(s.id)}`}>Open on the board with filters</a></p>}
         <Notes warnings={sprintWarnings(o, s)} />

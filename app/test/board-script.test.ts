@@ -38,8 +38,12 @@ class FakeElement {
   hasAttribute(n: string): boolean { return n in this.attrs }
   addEventListener(): void {}
   submit(): void { this.submitted++ }
-  focus(): void {}
+  focus(): void { focused = this }
+  open = false
+  contains(e: unknown): boolean { return e === this || Object.values(this.kids).some((l) => l.includes(e as FakeElement)) }
 }
+
+let focused: FakeElement | null = null
 
 function setup(opts: { fetchOk?: boolean; live?: boolean } = {}) {
   const handlers: Record<string, (e: unknown) => void> = {}
@@ -58,8 +62,12 @@ function setup(opts: { fetchOk?: boolean; live?: boolean } = {}) {
     close() { this.closed = true }
   }
   const fetched: string[] = []
+  const docHandlers: Record<string, (e: unknown) => void> = {}
+  const menus: FakeElement[] = []
   const document = {
     querySelector: (s: string) => (s === 'main' ? main : null),
+    querySelectorAll: (s: string) => (s === 'details.pop' ? menus : []),
+    addEventListener: (type: string, fn: (e: unknown) => void) => { docHandlers[type] = fn },
     activeElement: null as FakeElement | null,
     body: { dataset: { events: '/p/demo/events' } as Record<string, string> },
     importNode: (n: unknown) => n,
@@ -73,12 +81,12 @@ function setup(opts: { fetchOk?: boolean; live?: boolean } = {}) {
       fetched.push(url)
       return { ok: opts.fetchOk ?? true, text: async () => '<main data-live></main>' }
     },
-    DOMParser: class { parseFromString() { return { querySelector: () => freshMain } } },
+    DOMParser: class { parseFromString() { return { querySelector: () => freshMain, querySelectorAll: () => [] } } },
   }
   context.window = context
   vm.createContext(context)
   vm.runInContext(SOURCE, context)
-  return { main, handlers, document, sources, fetched, replaced }
+  return { main, handlers, docHandlers, menus, document, sources, fetched, replaced }
 }
 
 const text = (init: Partial<FakeElement> = {}) => new FakeElement({ tagName: 'INPUT', type: 'text', ...init })
@@ -231,5 +239,67 @@ describe('board.js dragging', () => {
     b.s.handlers.dragend({})
     await vi.advanceTimersByTimeAsync(1600)
     expect(b.s.fetched).toHaveLength(1)
+  })
+})
+
+describe('board.js menus', () => {
+  function menu() {
+    const s = setup()
+    const summary = new FakeElement({ tagName: 'SUMMARY' })
+    const links = [new FakeElement({ tagName: 'A' }), new FakeElement({ tagName: 'A' }), new FakeElement({ tagName: 'A' })]
+    const pop = new FakeElement({ tagName: 'DETAILS', is: ['details.pop'] })
+    pop.kids.summary = [summary]
+    pop.kids['a[href]'] = links
+    for (const e of [summary, ...links]) e.parent = pop
+    s.menus.push(pop)
+    const key = (target: FakeElement, k: string) => {
+      const e = { key: k, target, prevented: false, preventDefault() { this.prevented = true } }
+      s.docHandlers.keydown(e)
+      return e
+    }
+    return { s, pop, summary, links, key }
+  }
+
+  it('closes on Escape and gives the focus back to its button', () => {
+    const m = menu()
+    m.pop.open = true
+    m.links[1].focus()
+    expect(m.key(m.links[1], 'Escape').prevented).toBe(true)
+    expect(m.pop.open).toBe(false)
+    expect(focused).toBe(m.summary)
+  })
+
+  it('closes on a click outside it, and not on a click inside it', () => {
+    const m = menu()
+    m.pop.open = true
+    m.s.docHandlers.click({ target: m.links[0] })
+    expect(m.pop.open).toBe(true)
+    m.s.docHandlers.click({ target: new FakeElement() })
+    expect(m.pop.open).toBe(false)
+  })
+
+  it('moves between its links with the arrow keys, opening from the button', () => {
+    const m = menu()
+    m.key(m.summary, 'ArrowDown')
+    expect(m.pop.open).toBe(true)
+    expect(focused).toBe(m.links[0])
+    m.key(m.links[0], 'ArrowDown')
+    expect(focused).toBe(m.links[1])
+    m.key(m.links[1], 'End')
+    expect(focused).toBe(m.links[2])
+    m.key(m.links[2], 'ArrowUp')
+    expect(focused).toBe(m.links[1])
+    m.key(m.links[1], 'Home')
+    expect(focused).toBe(m.links[0])
+    m.key(m.links[0], 'ArrowUp')
+    expect(m.pop.open).toBe(false)
+    expect(focused).toBe(m.summary)
+  })
+
+  it('closes when the focus moves out of it', () => {
+    const m = menu()
+    m.pop.open = true
+    m.s.docHandlers.focusin({ target: new FakeElement() })
+    expect(m.pop.open).toBe(false)
   })
 })

@@ -6,6 +6,7 @@ import {
   type Config, type Project, addProject, checkProject, hasRegister, initRegister, loadConfig, removeProject, setIdentity,
 } from '../projects'
 import { type Deps, formOf, page, readProject } from './context'
+import { PlusIcon } from './icons'
 import { Chip, Layout, plural } from './layout'
 
 interface Summary { tasks: number; inProgress: number; live: number; expired: number; warnings: number }
@@ -61,14 +62,14 @@ interface PageProps { config: Config; now: Date; error?: string; values?: { name
 
 function ProjectsPage({ config, now, error, values }: PageProps) {
   return (
-    <Layout title="Projects">
+    <Layout title="Projects" now={now} onList crumb="Projects" action={<a class="btn" href="#add-project"><PlusIcon />Add a project</a>}>
       <h1>Projects</h1>
       {error && <p class="note bad" role="alert">{error}</p>}
       {config.projects.length === 0
         ? <p class="empty-state"><strong>No projects yet</strong> Add one below: give it a name and the path of the folder that holds its <span class="mono">.register/</span>.</p>
         : <div class="cards">{config.projects.map((p) => <ProjectCard p={p} now={now} />)}</div>}
 
-      <h2>Add a project</h2>
+      <h2 id="add-project">Add a project</h2>
       <form method="post" action="/projects" class="row end panel">
         <label>Name<input type="text" name="name" id="project-name" value={values?.name ?? ''} required /></label>
         <label>Folder path<input type="text" name="path" id="project-path" value={values?.path ?? ''} placeholder="/path/to/project" required /></label>
@@ -76,7 +77,7 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
       </form>
       <p class="muted small">Nothing is copied. The viewer reads the project's <span class="mono">.register/</span> folder each time a page loads.</p>
 
-      <h2>You</h2>
+      <h2 id="you">You</h2>
       <form method="post" action="/settings" class="row end panel">
         <label>Initials<input type="text" name="initials" id="initials" value={config.initials} maxlength={8} required /></label>
         <label>Name<input type="text" name="name" id="your-name" value={config.name} /></label>
@@ -100,7 +101,7 @@ export function projectRoutes(app: Hono, deps: Deps): void {
       if (!hasRegister(abs)) {
         if (f('init') !== '1') {
           return page(c, (
-            <Layout title="Create register">
+            <Layout title="Create register" crumb="Add a project">
               <p class="crumb"><a href="/">Projects</a> / Add a project</p>
               <h1>No .register/ folder in <span class="mono">{abs}</span></h1>
               <p>Create it now, with empty tasks, artifacts, memory and mistakes folders and their index files?</p>

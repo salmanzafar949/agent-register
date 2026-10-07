@@ -1,17 +1,22 @@
-import type { PropsWithChildren } from 'hono/jsx'
-import type { Project } from '../projects'
-import { Logo, SearchIcon } from './icons'
+import type { Child, PropsWithChildren } from 'hono/jsx'
+import { type Opened, currentPath } from './context'
+import { SearchIcon } from './icons'
+import { type Section, Sidebar, safeConfig } from './nav'
 import { CSS } from './styles'
 
-export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'search'
+export type { Section }
+
+const SECTION_NAMES: Record<Section, string> = {
+  board: 'Board', sprints: 'Sprints', overview: 'Overview', tasks: 'Tasks', memory: 'Memory', mistakes: 'Mistakes',
+  artifacts: 'Artifacts', health: 'Health', search: 'Search',
+}
 
 interface LayoutProps {
   title: string
-  project?: Project
+  /** The open project, with its register. Without one the sidebar offers the project list only. */
+  o?: Opened
   /** The section of the project the page belongs to, marked in the navigation. */
   section?: Section
-  /** Number of health warnings, shown beside the Health link. */
-  warnings?: number
   /** The text in the search box. */
   query?: string
   /** Use the full width of the window: for the board. */
@@ -21,17 +26,23 @@ interface LayoutProps {
    * address, so the script may replace its content when the project changes.
    */
   live?: boolean
+  /** The page's main action, a button or link, shown in the top bar. */
+  action?: Child
+  /** What the top bar says on a page with no project, in place of the project and section. */
+  crumb?: string
+  /** The time, for the counts in the sidebar. */
+  now?: Date
+  /** The address is the project list, which the switcher marks. */
+  onList?: boolean
 }
 
 /** The one script the pages load. It is served by the app; the content security policy allows no other. */
 export const SCRIPT_PATH = '/static/board.js'
 
-
-export function Layout({ title, project, section, warnings, query, wide, live, children }: PropsWithChildren<LayoutProps>) {
-  const base = project ? `/p/${encodeURIComponent(project.id)}` : ''
-  const link = (to: Section, href: string, label: string) => (
-    <a href={href} aria-current={section === to ? 'page' : undefined}>{label}</a>
-  )
+export function Layout({ title, o, section, query, wide, live, action, crumb, now, onList, children }: PropsWithChildren<LayoutProps>) {
+  const base = o ? `/p/${encodeURIComponent(o.project.id)}` : ''
+  const config = o?.config ?? safeConfig()
+  const when = o?.now ?? now ?? new Date()
   return (
     <html lang="en">
       <head>
@@ -41,33 +52,26 @@ export function Layout({ title, project, section, warnings, query, wide, live, c
         <style dangerouslySetInnerHTML={{ __html: CSS }} />
         <script src={SCRIPT_PATH} defer></script>
       </head>
-      <body data-events={project ? `${base}/events` : undefined}>
+      <body data-events={o ? `${base}/events` : undefined}>
         <a class="skip" href="#main">Skip to content</a>
-        <header class={project ? 'top has-project' : 'top'}>
-          <a class="brand" href="/"><Logo /><span class="brand-name">Agent Register</span></a>
-          {project && <a href={`${base}/board`} class="project">{project.name}</a>}
-          {project && (
-            <nav aria-label="Project">
-              {link('board', `${base}/board`, 'Board')}
-              {link('sprints', `${base}/sprints`, 'Sprints')}
-              {link('tasks', `${base}/tasks`, 'Tasks')}
-              {link('memory', `${base}/memory`, 'Memory')}
-              {link('mistakes', `${base}/mistakes`, 'Mistakes')}
-              {link('artifacts', `${base}/artifacts`, 'Artifacts')}
-              <a href={`${base}/health`} aria-current={section === 'health' ? 'page' : undefined}>
-                Health{warnings ? <> <Chip tone="warn">{warnings}</Chip></> : null}
-              </a>
-              {link('overview', base, 'Overview')}
-            </nav>
-          )}
-          {project && (
-            <form method="get" action={`${base}/search`} role="search">
-              <span class="search-icon"><SearchIcon /></span>
-              <input type="search" name="q" value={query ?? ''} placeholder="Search" aria-label="Search this project" />
-            </form>
-          )}
-        </header>
-        <main id="main" class={wide ? 'wide' : undefined} data-live={live && project ? '' : undefined}>{children}</main>
+        <div class="shell">
+          <Sidebar o={o} section={section} config={config} now={when} path={currentPath()} onList={Boolean(onList)} />
+          <div class="content">
+            {(o || crumb || action) && (
+              <div class="topbar">
+                <p class="tb-path">{o ? <>{o.project.name} / <b>{section ? SECTION_NAMES[section] : title}</b></> : <b>{crumb}</b>}</p>
+                {o && (
+                  <form method="get" action={`${base}/search`} role="search">
+                    <span class="search-icon"><SearchIcon /></span>
+                    <input type="search" name="q" value={query ?? ''} placeholder="Search this project" aria-label="Search this project" />
+                  </form>
+                )}
+                {action && <div class="tb-action">{action}</div>}
+              </div>
+            )}
+            <main id="main" class={wide ? 'wide' : undefined} data-live={live && o ? '' : undefined}>{children}</main>
+          </div>
+        </div>
       </body>
     </html>
   )

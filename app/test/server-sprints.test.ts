@@ -66,7 +66,7 @@ describe('the sprints page', () => {
     expect(backlog).toContain('1 card')
     expect(backlog).toMatch(/badge-stage" data-stage="open">open 1</)
     expect(html).toContain('href="/p/demo/sprints/new"')
-    expect(html).toContain('<a href="/p/demo/sprints" aria-current="page">Sprints</a>')
+    expect(html).toMatch(/<a href="\/p\/demo\/sprints" aria-current="page"><svg[^>]*>.*?<\/svg><span class="nav-label">Sprints<\/span>/)
   })
 
   it('works in a register with no sprints folder', async () => {
