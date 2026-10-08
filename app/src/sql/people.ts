@@ -93,7 +93,10 @@ export async function createPerson(db: Db, name: string, opts: { code?: string; 
       })
     } catch (e) {
       // Two people added at once can both pick the same code; the unique index lets one through and the other tries again.
-      if (opts.code === undefined && attempt < 5 && /unique|duplicate/i.test((e as Error).message)) continue
+      if (opts.code === undefined && attempt < 30 && /unique|duplicate/i.test((e as Error).message)) {
+        await new Promise((r) => setTimeout(r, Math.random() * 10))
+        continue
+      }
       if (/unique|duplicate/i.test((e as Error).message)) throw new PeopleError('exists', `The code ${opts.code} is already taken.`)
       throw e
     }
