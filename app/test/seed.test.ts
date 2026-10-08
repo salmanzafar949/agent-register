@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { INTENDED_WARNINGS, seedDemo } from '../scripts/seed-demo'
 import { buildBoard } from '../src/core/board'
 import { claimState, checkHealth } from '../src/core/health'
@@ -8,17 +8,21 @@ import { readHistory } from '../src/core/history'
 import { loadRegister, memoryOf } from '../src/core/register'
 import { tempDir, disk } from './helpers'
 
-const folders: string[] = []
-const seed = async () => {
+// Building the demo takes a few seconds, and every test here only reads it, so it is
+// built once and shared. The time limit is generous because the build writes hundreds of
+// files and the suite runs beside thirty others.
+type Seeded = { folder: string; root: string; now: Date; reg: Awaited<ReturnType<typeof loadRegister>> }
+let seeded: Promise<Seeded> | undefined
+const seed = (): Promise<Seeded> => (seeded ??= (async () => {
   const folder = path.join(tempDir(), 'demo')
-  folders.push(folder)
   const now = new Date()
   const root = await seedDemo(folder, now)
   return { folder, root, now, reg: await loadRegister(disk(root)) }
-}
-afterEach(() => {
-  for (const f of folders.splice(0)) fs.rmSync(path.dirname(f), { recursive: true, force: true })
+})())
+afterAll(async () => {
+  if (seeded) fs.rmSync(path.dirname((await seeded).folder), { recursive: true, force: true })
 })
+vi.setConfig({ testTimeout: 60_000 })
 
 describe('the demo register', () => {
   it('has no health warnings except the expired claims it is meant to have', async () => {
