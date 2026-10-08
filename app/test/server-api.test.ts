@@ -14,7 +14,7 @@ const call = (t: Team, token: string, url: string, init: RequestInit & { agent?:
   })
 }
 const put = (t: Team, token: string, path: string, body: string | Uint8Array, rev: number | string | undefined, agent?: string) =>
-  call(t, token, `/p/demo/files/${path}`, { method: 'PUT', body, agent, headers: rev === undefined ? {} : { 'if-match-rev': String(rev) } })
+  call(t, token, `/p/demo/files/${path}`, { method: 'PUT', body: body as BodyInit, agent, headers: rev === undefined ? {} : { 'if-match-rev': String(rev) } })
 
 describe('API: who is calling', () => {
   it('needs a token, and says what is wrong with one', async () => {
