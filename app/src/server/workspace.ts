@@ -18,6 +18,8 @@ export interface Viewer {
   code: string
   /** `<name>/<code>` with the name in lowercase and hyphens, or '' when nothing can be claimed or given an ID. */
   identity: string
+  /** Who this is in the database, in server mode. */
+  personId?: string
 }
 
 export const NOBODY: Viewer = { name: '', code: '', identity: '' }

@@ -34,12 +34,14 @@ interface LayoutProps {
   now?: Date
   /** The address is the project list, which the switcher marks. */
   onList?: boolean
+  /** No navigation: a page for someone who is not signed in. */
+  bare?: boolean
 }
 
 /** The one script the pages load. It is served by the app; the content security policy allows no other. */
 export const SCRIPT_PATH = '/static/board.js'
 
-export function Layout({ title, o, section, query, wide, live, action, crumb, now, onList, children }: PropsWithChildren<LayoutProps>) {
+export function Layout({ title, o, section, query, wide, live, action, crumb, now, onList, bare, children }: PropsWithChildren<LayoutProps>) {
   const base = o ? `/p/${encodeURIComponent(o.project.id)}` : ''
   const when = o?.now ?? now ?? new Date()
   return (
@@ -52,6 +54,7 @@ export function Layout({ title, o, section, query, wide, live, action, crumb, no
         <script src={SCRIPT_PATH} defer></script>
       </head>
       <body data-events={o ? `${base}/events` : undefined}>
+        {bare ? <main id="main" class="bare">{children}</main> : <>
         <a class="skip" href="#main">Skip to content</a>
         <div class="shell">
           <Sidebar o={o} section={section} now={when} path={currentPath()} onList={Boolean(onList)} />
@@ -71,6 +74,7 @@ export function Layout({ title, o, section, query, wide, live, action, crumb, no
             <main id="main" class={wide ? 'wide' : undefined} data-live={live && o ? '' : undefined}>{children}</main>
           </div>
         </div>
+        </>}
       </body>
     </html>
   )

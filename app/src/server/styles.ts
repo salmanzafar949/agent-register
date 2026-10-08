@@ -185,6 +185,12 @@ a.chip[aria-current]{box-shadow:inset 0 0 0 1.5px currentColor}
 .option .check{align-items:flex-start}
 .option .check input{margin-top:1px;flex:none}
 .note a{color:inherit;text-decoration:underline}
+.bare{max-width:420px;margin:12vh auto 0;padding:0 16px;display:flex;flex-direction:column;gap:14px}
+.bare h1{margin:0;font-size:22px}
+.bare form{display:flex;flex-direction:column;gap:12px}
+.side-who.is-static:hover{background:transparent}
+.side-who form{margin-top:6px}
+.side-who button{min-height:32px;padding:3px 12px;font-size:13px;align-self:flex-start}
 .empty-state{border:1.5px dashed var(--line-input);border-radius:10px;padding:32px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--muted);background:var(--surface)}
 .empty-state strong{color:var(--fg);font-size:16px}
 .empty-state p{max-width:52ch}
