@@ -285,20 +285,58 @@ look at a register; what counts as a change is in `src/core/snapshot.ts`.
 Core never touches the disk. It reads and writes a register through one interface,
 `RegisterFiles` in `src/core/files.ts`: paths relative to the register root with
 forward slashes, and methods to list a folder, read text or bytes, stat, check
-existence, write a whole file (optionally only if its content still has the hash
-you read), and append text. Every method is async, so an implementation over a
-network database fits. Every core function that reads or writes a register takes a
-`RegisterFiles` first; `Register.files` carries it for checks that need a file.
+existence, write a whole file, append text and remove. Every method is async, so an
+implementation over a network database fits. Every core function that reads or writes
+a register takes a `RegisterFiles` first; `Register.files` carries it for checks that
+need a file.
+
+Beyond reading and writing, the interface has four things a database needs:
+
+- **Revisions.** Where `files.revisions` is true, a register has one counter that goes up
+  by one for every file a write, append or remove changes, and each file remembers the
+  revision at which it last changed (`stat(path).rev`). `currentRev()` and
+  `changedSince(n)` (path, revision, deleted) let a mirror ask what changed. A write can
+  be conditional on the revision (`ifRev`, with 0 meaning "must not exist yet") as well
+  as on the content hash (`ifHash`); both throw `ConflictError`.
+- **Who.** `write`, `append` and `remove` take an optional `by` identity that an
+  implementation may record.
+- **Units of work.** `files.exclusive(fn)` runs `fn` so that no other writer on the
+  register runs between its first and last step. Core's read-then-write operations use it.
+  Nesting is supported: a call made inside `fn` joins the running unit.
+- **Remove.** Core never deletes, but a mirror must be able to say a file an agent
+  deleted is gone.
+
+The implementations:
 
 - `DiskFiles` (`src/core/disk-files.ts`) is a `.register/` folder. It is where path
   confinement lives (`resolveInside` in `src/core/paths.ts`: no `..`, no link out of
   the folder), and where a file is written by a temp file and a rename. `diskFiles(root)`
-  gives one shared instance per folder, which the server and the watcher both use.
+  gives one shared instance per folder, which the server and the watcher both use. It has
+  no revisions (`revisions` is false; the revision calls throw `UnsupportedError`) and does
+  not record `by`: a folder has nowhere to keep them. `exclusive` is an in-process queue; it
+  does not guard against another process and cannot roll back.
 - `MemoryFiles` (`test/memory-files.ts`) keeps files in a Map. It exists for tests: the
-  core suites run on both, so core is shown not to depend on the disk. Tests of the disk
-  itself (links, escapes, rename, permissions) run on `DiskFiles` only.
-- `withLock(files, fn)` keeps this process's writes, and the watcher's looks, from
-  overlapping on one register. It does not guard against another process.
+  core suites run on all the implementations, so core is shown not to depend on the disk.
+  It numbers changes and records `by`. Tests of the disk itself (links, escapes, rename,
+  permissions) run on `DiskFiles` only.
+- `SqlFiles` (`src/sql/sql-files.ts`) is one project's register as rows in a database.
+  It lives outside core, with the thin database layer (`src/sql/db.ts`: `run`, `get`,
+  `all`, `transaction`), a SQLite driver on Node's built-in `node:sqlite` and a PostgreSQL
+  driver on `pg` (loaded only when a PostgreSQL connection is asked for), and numbered
+  migrations (`src/sql/migrations/`, recorded in `schema_migrations`). Every write is one
+  transaction that takes the project's write lock, checks its conditions and bumps the
+  revision, so two writers with the same expectation cannot both succeed; `exclusive` holds
+  that transaction open for a whole unit of work and rolls everything back if it throws.
+  Nothing opens a database unless you ask for one: plain-file use is unchanged.
+
+`npm run sql:import -- <register folder> <sqlite file> <project id>` and
+`npm run sql:export -- <sqlite file> <project id> <folder>` copy a register into a SQLite
+database and back, for trying `SqlFiles` by hand. They are developer tools until the
+server mode exists.
+
+The shared core suites run on disk, memory and SQLite in every run. Set
+`TEST_POSTGRES_URL` (a connection string to a throwaway database) to run them, and the
+SQL tests, on PostgreSQL too; each file of tests makes a schema of its own and drops it.
 
 `src/core/` imports nothing from `node:fs`, `node:path`, `node:os`, web code or a database
 driver, except `disk-files.ts`, `paths.ts` and `git.ts` (which asks the project's Git

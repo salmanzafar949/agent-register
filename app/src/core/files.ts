@@ -111,7 +111,7 @@ export interface RegisterFiles {
    * Everything `fn` reads and writes through this object (or any object for the same register) belongs to the unit.
    * Where the store can (SQL), the unit is a transaction: if `fn` throws, none of its writes and no revision
    * bump remain. A disk or memory register has no rollback; there the unit only keeps others apart.
-   * Calls queue in the order made. Nesting is supported: an `exclusive` call made inside `fn` (in the same
+   * Units run one at a time (on disk and in memory in the order they were made). Nesting is supported: an `exclusive` call made inside `fn` (in the same
    * async flow) joins the running unit and does not wait. A call that escapes `fn`'s flow (work started and
    * not awaited) is outside the unit. Units guard against other processes only where the store does (SQL).
    */

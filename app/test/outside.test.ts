@@ -1,12 +1,9 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appendEvent, describeEvent, readHistory, readNewEvents } from '../src/core/history'
 import { RegisterNotFoundError, loadRegister } from '../src/core/register'
 import { search } from '../src/core/search'
 import { recordOutsideChanges } from '../src/core/snapshot'
 import { claimTask, moveTask, updateTask } from '../src/core/write'
-import { MemoryFiles } from './memory-files'
 import { BACKENDS, type Backend, CHILD_ID, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixtureV3, makeFx } from './helpers'
 
 // The register on one backend, and ways to edit its files as an agent does, without core.

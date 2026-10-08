@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DiskFiles } from '../src/core/disk-files'
 import { str } from '../src/core/parse'
 import { PathEscapeError, registerRoot, resolveInside } from '../src/core/paths'
 import {
@@ -12,7 +11,6 @@ import {
   CHILD_FILE, CHILD_ID, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3,
   BACKENDS, makeFx, makeProject, tempDir,
 } from './helpers'
-import { MemoryFiles } from './memory-files'
 
 describe('resolveInside', () => {
   it('returns an absolute path inside the root', () => {
