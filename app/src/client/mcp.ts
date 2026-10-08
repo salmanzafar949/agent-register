@@ -69,7 +69,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'unsubscribe',
-    description: 'Stop watching a card.',
+    description: 'Stop watching a card you no longer need news about, so that its changes stop appearing in `changes`. Releasing a card you hold also stops watching it, so you rarely need this.',
     inputSchema: idArg,
     async run(s, a) { const r = await watch(s, need(a, 'id'), false); return [r.was ? `You are no longer watching ${a.id}.` : `You were not watching ${a.id}.`] },
   },

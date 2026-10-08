@@ -123,3 +123,19 @@ export const waitFor = async (what: string, ok: () => boolean | Promise<boolean>
   }
   return Date.now() - start
 }
+
+export interface Watching { out: string[]; stop(): Promise<number> }
+
+/** `register sync --watch` in a folder, in this process, until `stop()`. */
+export async function startWatch(f: Folder, args: string[] = [], o: { agent?: string } = {}): Promise<Watching> {
+  const out: string[] = []
+  const stop = new AbortController()
+  const host: Host = {
+    env: { AGENT_REGISTER_HOME: f.home, ...(o.agent ? { AGENT_REGISTER_AGENT: o.agent } : {}) },
+    cwd: f.root,
+    io: { out: (l) => out.push(l), err: (l) => out.push(l) },
+  }
+  const done = runClient(['sync', '--watch', ...args], host, stop.signal)
+  await waitFor('the watch to start', () => out.some((l) => l.startsWith('Watching')), 10_000)
+  return { out, stop: async () => { stop.abort(); return done } }
+}

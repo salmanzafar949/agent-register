@@ -1,6 +1,9 @@
 // What a model that knows nothing about the server does to the files, and what the client makes of it.
 import { describe, expect, it } from 'vitest'
+import { DiskFiles } from '../src/core/disk-files'
+import { checkHealth } from '../src/core/health'
 import { parseDoc } from '../src/core/parse'
+import { loadRegister } from '../src/core/register'
 import { T1, T2, makeFolder, serveTeam } from './client-helpers'
 
 const t1 = `tasks/${T1}-fix-login-redirect.md`
@@ -36,6 +39,8 @@ describe('a file-only agent', () => {
     expect(a.read(t1)).toContain('claimed_by: claude-code/sz')
     expect(a.read('tasks/index')).toContain('in progress (claude-code/sz)')
     expect(a.has('SYNC-NOTES.md')).toBe(false)
+    // a folder that has synced passes the register checks with no warnings
+    expect(await checkHealth(await loadRegister(new DiskFiles(a.reg)), { now: new Date() })).toEqual([])
 
     // finishing: clear the claim, say done
     a.edit(t1, /claimed_by:.*/, 'claimed_by:')
@@ -48,6 +53,7 @@ describe('a file-only agent', () => {
     expect(after.data.status).toBe('done')
     expect((await events(team)).some((e) => e.type === 'released' && e.task === T1)).toBe(true)
     expect(a.read(t1)).not.toContain('claude-code/sz')
+    expect(await checkHealth(await loadRegister(new DiskFiles(a.reg)), { now: new Date() })).toEqual([])
   })
 
   it('has a hand-edited index file put back without a word', async () => {
