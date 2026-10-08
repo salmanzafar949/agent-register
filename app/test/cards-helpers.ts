@@ -91,3 +91,28 @@ export async function world(cards: CardSpec[], opts: { backend?: Backend; extra?
 
 export const P = '/p/demo'
 export { addPersonTo }
+
+/** An open server-sent events stream, read as text. */
+export async function openStream(res: Response) {
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  /** Read until the text so far contains `want`, or fail after three seconds. */
+  const until = async (want: string): Promise<string> => {
+    const deadline = Date.now() + 3000
+    while (!text.includes(want)) {
+      const left = deadline - Date.now()
+      if (left <= 0) throw new Error(`never saw ${JSON.stringify(want)} in ${JSON.stringify(text)}`)
+      const chunk = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(resolve, left))])
+      if (!chunk) continue
+      if (chunk.done) throw new Error(`stream ended before ${JSON.stringify(want)}: ${JSON.stringify(text)}`)
+      text += decoder.decode(chunk.value, { stream: true })
+    }
+    return text
+  }
+  /** The messages received so far: { id, data }. */
+  const messages = () => text.split('\n\n').filter((m) => m.includes('data: ')).map((m) => ({
+    id: /^id: (.*)$/m.exec(m)?.[1] ?? '', data: JSON.parse(/^data: (.*)$/m.exec(m)![1]!) as Record<string, unknown>,
+  }))
+  return { res, until, text: () => text, messages, close: () => reader.cancel() }
+}

@@ -9,7 +9,8 @@ import {
   BlockedByParentError, MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
   createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
 } from '../core/write'
-import { type Deps, type Opened, formOf, localDate, open, page, tagList, textOf } from './context'
+import { CardRefusal } from '../core/cards'
+import { type Deps, type Opened, formOf, localDate, open, overriding, page, tagList, textOf, workspaceOf } from './context'
 import { Layout, type Section } from './layout'
 
 /** The phases of the optional work loop (SPEC.md section 8). A memory file may have none. */
@@ -330,7 +331,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!v.title.trim()) return again({ error: 'A task needs a title.' }, 400)
     if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return again({ error: `Sprint ${v.sprint} not found. Choose one from the list.` }, 400)
     try {
-      await updateTask(o.files, t.id, {
+      await updateTask(confirmed ? overriding(o.files, other) : o.files, t.id, {
         title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o),
         sprint: v.sprint, priority: v.priority,
       })
@@ -362,9 +363,12 @@ export function editRoutes(app: Hono, deps: Deps): void {
     const other = liveClaimByOther(o, t)
     if (other) throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live` })
     try {
-      await claimTask(o.files, t.id, who, o.now, today())
+      // On the server the lock is taken by the server's own operation, the same one the API calls.
+      const ops = workspaceOf(c).cardOps
+      if (ops) await ops.take(o.viewer, o.project.id, t.id)
+      else await claimTask(o.files, t.id, who, o.now, today())
     } catch (e) {
-      if (e instanceof BlockedByParentError) throw new HTTPException(409, { message: e.message })
+      if (e instanceof BlockedByParentError || e instanceof CardRefusal) throw new HTTPException(409, { message: e.message })
       throw e
     }
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
@@ -378,9 +382,36 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (other && f('confirm') !== '1') {
       throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live. Tick the box on the task page to release it.` })
     }
-    await releaseTask(o.files, t.id, today(), actorOf(o))
+    const ops = workspaceOf(c).cardOps
+    if (ops) {
+      try {
+        await ops.release(o.viewer, o.project.id, t.id, other)
+      } catch (e) {
+        if (e instanceof CardRefusal) throw new HTTPException(e.status as 409, { message: e.message })
+        throw e
+      }
+    } else {
+      await releaseTask(o.files, t.id, today(), actorOf(o))
+    }
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
+
+  // Watching a card without holding it (server mode): the viewer gets its changes, and the card page lists them.
+  for (const action of ['watch', 'unwatch'] as const) {
+    app.post(`/p/:p/tasks/:id/${action}`, async (c) => {
+      const o = await open(c, deps)
+      const t = find(o.reg.tasks, c.req.param('id'), 'Task')
+      const ops = workspaceOf(c).cardOps
+      if (!ops) throw new HTTPException(404, { message: 'Watching needs the server' })
+      try {
+        await ops[action](o.viewer, o.project.id, t.id)
+      } catch (e) {
+        if (e instanceof CardRefusal) throw new HTTPException(e.status as 404, { message: e.message })
+        throw e
+      }
+      return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
+    })
+  }
 
   app.get('/p/:p/mistakes/new', async (c) => {
     const v = { task: c.req.query('task') ?? '', summary: '', tags: '', body: MISTAKE_BODY }

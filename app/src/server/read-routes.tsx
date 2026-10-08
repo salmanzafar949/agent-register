@@ -13,7 +13,8 @@ import {
 } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
-import { type Deps, type Opened, open, page } from './context'
+import { type Deps, type Opened, open, page, workspaceOf } from './context'
+import type { Watchers } from './workspace'
 import { inspectProject } from '../import'
 import { liveClaimByOther } from './edit-routes'
 import { ImportNotice } from './import-parts'
@@ -228,6 +229,23 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
         <a class="btn ghost" href={`${baseOf(o)}/mistakes/new?task=${enc(t.id)}`}>Record a mistake</a>
       </div>
       {!me && <p class="muted small">Set your name under You on the <a href="/">Projects page</a> to claim tasks and create entries.</p>}
+    </div>
+  )
+}
+
+/** Who is watching a card (server mode), and a button for the viewer to start or stop. */
+function Watching({ o, t, watchers }: { o: Opened; t: Entry; watchers: Watchers }) {
+  const href = `${baseOf(o)}/tasks/${enc(t.id)}`
+  return (
+    <div class="stack watchers">
+      {watchers.subscribers.length === 0
+        ? <span class="muted">nobody</span>
+        : <ul class="watchers-list">{watchers.subscribers.map((s) => <li><span class="who">{s.agent === 'board' ? s.name : `${s.agent}/${s.code}`}</span>{s.agent === 'board' && <span class="muted small"> at the board</span>}</li>)}</ul>}
+      {o.viewer.personId && (
+        <form method="post" action={`${href}/${watchers.watching ? 'unwatch' : 'watch'}`}>
+          <button type="submit" class="ghost">{watchers.watching ? 'Stop watching' : 'Watch'}</button>
+        </form>
+      )}
     </div>
   )
 }
@@ -511,6 +529,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const sprint = o.reg.sprints.find((s) => s.id === sprintId)
     const priority = priorityOf(t)
     const history = await historyOf(o.files, t)
+    const ops = workspaceOf(c).cardOps
+    const watchers = ops ? await ops.watchers(o.viewer, o.project.id, t.id) : undefined
     return page(c, (
       <Shell o={o} title={t.title} section="tasks" live>
         <p class="crumb"><a href={`${base}/tasks`}>Tasks</a> / <span class="mono">{t.id}</span></p>
@@ -549,6 +569,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
           </div>
           <dl class="panel">
             <dt>Claim</dt><dd><Claim o={o} t={t} /></dd>
+            {watchers && <><dt>Watching</dt><dd><Watching o={o} t={t} watchers={watchers} /></dd></>}
             {str(t.data.claimed_at) && <><dt>Claimed at</dt><dd class="mono">{str(t.data.claimed_at)}</dd></>}
             <dt>Tags</dt><dd><Tags tags={tags} /></dd>
             <dt>Sprint</dt>

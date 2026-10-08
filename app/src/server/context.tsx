@@ -111,6 +111,15 @@ export async function open(c: Context, deps: Deps): Promise<Opened> {
   return opened
 }
 
+/**
+ * The files to use for a change the person has confirmed over someone else's live lock: where the server records
+ * overrides, the events the change makes say whose lock it was. Plain files (local mode) are returned as they are.
+ */
+export function overriding(files: RegisterFiles, holder: string | undefined): RegisterFiles {
+  const f = files as RegisterFiles & { overriding?: (holder: string) => RegisterFiles }
+  return holder && f.overriding ? f.overriding(holder) : files
+}
+
 /** The text of a posted form's fields. A field that was not sent reads as ''; `has` tells the two apart. */
 export interface FormFields { (key: string): string; has(key: string): boolean }
 
