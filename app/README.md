@@ -279,3 +279,28 @@ can reuse it. `src/server/` is a Hono app that renders pages on the server;
 look at a register; what counts as a change is in `src/core/snapshot.ts`.
 `src/core/bus.ts` is the `EventBus` interface and its in-process implementation.
 `src/projects.ts` keeps the project list.
+
+### How storage is layered
+
+Core never touches the disk. It reads and writes a register through one interface,
+`RegisterFiles` in `src/core/files.ts`: paths relative to the register root with
+forward slashes, and methods to list a folder, read text or bytes, stat, check
+existence, write a whole file (optionally only if its content still has the hash
+you read), and append text. Every method is async, so an implementation over a
+network database fits. Every core function that reads or writes a register takes a
+`RegisterFiles` first; `Register.files` carries it for checks that need a file.
+
+- `DiskFiles` (`src/core/disk-files.ts`) is a `.register/` folder. It is where path
+  confinement lives (`resolveInside` in `src/core/paths.ts`: no `..`, no link out of
+  the folder), and where a file is written by a temp file and a rename. `diskFiles(root)`
+  gives one shared instance per folder, which the server and the watcher both use.
+- `MemoryFiles` (`test/memory-files.ts`) keeps files in a Map. It exists for tests: the
+  core suites run on both, so core is shown not to depend on the disk. Tests of the disk
+  itself (links, escapes, rename, permissions) run on `DiskFiles` only.
+- `withLock(files, fn)` keeps this process's writes, and the watcher's looks, from
+  overlapping on one register. It does not guard against another process.
+
+`src/core/` imports nothing from `node:fs`, `node:path`, `node:os`, web code or a database
+driver, except `disk-files.ts`, `paths.ts` and `git.ts` (which asks the project's Git
+repository); `test/core-isolation.test.ts` fails if that changes. What happens outside the
+register (the project list, the folder picker, `.gitignore`, `.memory`) stays on plain `fs`.
