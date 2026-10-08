@@ -94,7 +94,7 @@ export function AddConfirm({ name, path, folder, found, ticked, error }: Confirm
           <div class="option">
             <label class="check">
               <input type="checkbox" name="gitignore" value="1" checked={ticked.gitignore} />
-              Add <span class="mono">.register/</span> to <span class="mono">.gitignore</span>
+              <span>Add <span class="mono">.register/</span> to <span class="mono">.gitignore</span></span>
             </label>
             <p class="muted small">The register is local by default and usually should not be committed; leave it unticked if the team commits its register.</p>
           </div>
@@ -103,7 +103,7 @@ export function AddConfirm({ name, path, folder, found, ticked, error }: Confirm
           <div class="option">
             <label class="check">
               <input type="checkbox" name="move" value="1" checked={ticked.move} />
-              Move <span class="mono">.memory/</span> into <span class="mono">.register/</span>
+              <span>Move <span class="mono">.memory/</span> into <span class="mono">.register/</span></span>
             </label>
             <MemoryDetails found={found.memory} />
           </div>

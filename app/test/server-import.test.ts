@@ -83,8 +83,8 @@ describe('adding a project: what is asked', () => {
 
   it('labels the boxes and says what each does', async () => {
     const html = await (await post('/projects', { name: 'Both', path: folder({ git: true, memory: true }) })).text()
-    expect(html).toMatch(/<label[^>]*>\s*<input[^>]*name="gitignore"[^>]*>\s*Add <span class="mono">\.register\/<\/span> to <span class="mono">\.gitignore<\/span>/)
-    expect(html).toMatch(/<label[^>]*>\s*<input[^>]*name="move"[^>]*>\s*Move <span class="mono">\.memory\/<\/span> into <span class="mono">\.register\/<\/span>/)
+    expect(html).toMatch(/<label[^>]*>\s*<input[^>]*name="gitignore"[^>]*>\s*<span>Add <span class="mono">\.register\/<\/span> to <span class="mono">\.gitignore<\/span>/)
+    expect(html).toMatch(/<label[^>]*>\s*<input[^>]*name="move"[^>]*>\s*<span>Move <span class="mono">\.memory\/<\/span> into <span class="mono">\.register\/<\/span>/)
     expect(html).toContain('leave it unticked if the team commits its register')
     expect(html).toContain('2 files')
     expect(html).toContain('11 B')
