@@ -79,7 +79,7 @@ describe('sync --watch', () => {
       const back = await waitFor('the folder to catch up', () => b.read(t1).includes('claimed_by: claude-code/sz'), 12_000)
       expect(back).toBeLessThan(12_000)
       await waitFor('the offline edit to be sent', async () => team.ws.sqlFiles('demo').exists('artifacts/while-down.txt'), 6000)
-      expect(w.out.join('\n')).toContain('Back online')
+      await waitFor('the watch to say it is back', () => w.out.some((l) => l.startsWith('Back online')), 4000)
     } finally {
       await w.stop()
     }

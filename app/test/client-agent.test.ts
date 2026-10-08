@@ -192,4 +192,20 @@ describe('a file-only agent', () => {
     expect(r.code, r.err + r.out).toBe(0)
     expect(await team.ws.sqlFiles('demo').exists(`tasks/${id}-child.md`)).toBe(true)
   })
+
+  it('creates a new card and its new subtask in one sync, the parent first', async () => {
+    const { team, http } = await serveTeam()
+    const a = await makeFolder(http, team.sz, { agent: 'claude-code' })
+    await a.run(['sync'])
+    const parent = 'T-20261008-sz-8'
+    const child = `${parent}.1`
+    const card = (id: string, extra: string) => `---\nid: ${id}\ntitle: Card ${id}\n${extra}status: open\nclaimed_by:\nclaimed_at:\ntags: [api]\nupdated: 2026-10-08\nmemory:\nartifacts: []\nmistakes: []\n---\n## Goal\nx\n`
+    a.write(`tasks/${child}-child.md`, card(child, `parent: ${parent}\n`))
+    a.write(`tasks/${parent}-parent.md`, card(parent, ''))
+    const r = await a.run(['sync'])
+    expect(r.code, r.err + r.out).toBe(0)
+    const server = team.ws.sqlFiles('demo')
+    expect(await server.exists(`tasks/${parent}-parent.md`)).toBe(true)
+    expect(await server.exists(`tasks/${child}-child.md`)).toBe(true)
+  })
 })

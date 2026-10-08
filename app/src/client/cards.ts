@@ -7,6 +7,7 @@ import { str } from '../core/parse'
 import { ApiFailure } from './api'
 import { explain } from './explain'
 import { type Session } from './session'
+import { reportLines } from './report'
 import { type SyncReport, sync } from './sync'
 
 export interface CardInfo {
@@ -31,6 +32,14 @@ const cardPath = (s: Session, id: string, op: string): string => `${p(s)}/cards/
 /** A refusal from the server, in words. Anything else is passed on. */
 export function refusalText(e: unknown, card = ''): string | undefined {
   return e instanceof ApiFailure && e.status < 500 ? explain(e, { path: '', card }) : undefined
+}
+
+/** What a sync has to say when it was not simply "in sync": refusals, an offline server. Nothing when all is well. */
+export const problemLines = (r: SyncReport): string[] => (r.status === 'in-sync' ? [] : reportLines(r))
+
+/** Bring the files up to date after a command that does not change them itself. */
+export async function syncAfter(s: Session): Promise<string[]> {
+  return problemLines(await sync(s))
 }
 
 export async function nextCard(s: Session, o: { tags?: string[]; sprint?: string } = {}): Promise<CardOutcome> {
@@ -73,6 +82,7 @@ export async function refreshCards(s: Session, id?: string): Promise<{ refreshed
 
 export async function watch(s: Session, id: string, on: boolean): Promise<{ was?: boolean }> {
   const r = await s.api.json<{ was_subscribed?: boolean }>('POST', cardPath(s, id, on ? 'subscribe' : 'unsubscribe'))
+  await sync(s)
   return r.was_subscribed === undefined ? {} : { was: r.was_subscribed }
 }
 

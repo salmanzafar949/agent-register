@@ -4,7 +4,7 @@
 import readline from 'node:readline'
 import { AuthError, OfflineError } from './api'
 import {
-  ackInbox, inboxLine, nextCard, readInbox, refreshCards, refusalText, releaseCard, renderCard, takeCard, watch,
+  ackInbox, inboxLine, nextCard, problemLines, readInbox, refreshCards, refusalText, releaseCard, renderCard, takeCard, watch,
 } from './cards'
 import { reportLines } from './report'
 import { type Host, type Session, type SessionOptions, UsageError, openSession } from './session'
@@ -34,14 +34,18 @@ const TOOLS: Tool[] = [
     description: `Take the best free card for you and lock it. Call this when you are asked to pick up work, or when you have finished a card and need another. When it returns, the card is yours: it gives the task file, the memory file and the mistake rules that apply to the card, which you must follow. ${FILES} Optional \`tags\` limits the choice to cards with one of those tags; \`sprint\` names a sprint ID or "backlog".`,
     inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' } }, sprint: { type: 'string' } }, additionalProperties: false },
     async run(s, a) {
-      return renderCard('Took', await nextCard(s, { ...(Array.isArray(a.tags) ? { tags: a.tags.map(String) } : {}), ...(typeof a.sprint === 'string' ? { sprint: a.sprint } : {}) }))
+      const r = await nextCard(s, { ...(Array.isArray(a.tags) ? { tags: a.tags.map(String) } : {}), ...(typeof a.sprint === 'string' ? { sprint: a.sprint } : {}) })
+      return [...renderCard('Took', r), ...problemLines(r.sync)]
     },
   },
   {
     name: 'take',
     description: `Lock one particular card for you, when you were told which card to work on. Fails if someone else holds it; the answer says who and until when, and you should then pick another card instead of editing its files. Returns the card's files and the mistake rules that apply. ${FILES}`,
     inputSchema: idArg,
-    async run(s, a) { return renderCard('Took', await takeCard(s, need(a, 'id'))) },
+    async run(s, a) {
+      const r = await takeCard(s, need(a, 'id'))
+      return [...renderCard('Took', r), ...problemLines(r.sync)]
+    },
   },
   {
     name: 'release',
@@ -81,6 +85,8 @@ const TOOLS: Tool[] = [
       const inbox = await readInbox(s)
       if (a.ack === true) await ackInbox(s, inbox.ack_through)
       const lines = inbox.events.map(inboxLine)
+      const problems = problemLines(await sync(s))
+      if (problems.length) return [...(lines.length ? lines : ['No changes on the cards you watch.']), ...problems]
       return lines.length ? [...lines, ...(inbox.more ? ['(more changes are waiting; call again)'] : [])] : ['No changes on the cards you watch.']
     },
   },

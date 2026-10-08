@@ -113,7 +113,12 @@ export function findFolder(start: string): Folder | undefined {
 export function readLink(reg: string): Link | undefined {
   const v = readJson<Partial<Link>>(linkPath(reg))
   if (!v || typeof v.server !== 'string' || typeof v.project !== 'string') return undefined
-  return { server: v.server, project: v.project }
+  try {
+    // A hand-written address (a trailing slash, capital letters) must find the same token and state as the one `link` wrote.
+    return { server: normalizeServer(v.server), project: v.project }
+  } catch {
+    return undefined
+  }
 }
 
 export function writeLink(reg: string, link: Link): void {

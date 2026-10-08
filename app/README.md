@@ -639,7 +639,8 @@ cards, locks and news through it.
    real use: over plain http the token crosses the network readable.
 4. **Link the folder.** In the project folder: `register link <project id>` (add `--server <url>` if you are logged in
    to more than one server, and `--agent <name>` to set this folder's default agent name). It records the server and
-   project in `.register/.link.json`, which holds no token.
+   project in `.register/.link.json`, which holds no token. Like git, it finds the nearest `.register/` at or above the
+   current folder, and makes one in the current folder when there is none.
 5. **Set your initials.** Put `Initials: <your code>` in the project's AGENTS.md. A card or mistake you create has your
    code in its ID, and the server refuses a new card with anyone else's. `register link` prints the code to use.
 6. **Sync.** `register sync` once, or leave `register sync --watch` running in a terminal beside your agents.
@@ -795,8 +796,11 @@ tools `next_card`, `take`, `release`, `refresh`, `subscribe`, `unsubscribe`, `ch
   an agent works with files only (which is supported) and a person or a hook runs the commands.
 - Large trees are synced in pages of 100 files; there is no progress display for a first sync of thousands of files.
 - Windows is untested (the file watcher, the lock file and file modes are written for macOS and Linux).
-- The client has been tested against SQLite; a run against PostgreSQL is noted in the project's work log, not in CI.
+- The client's tests run against SQLite by default and against PostgreSQL with `TEST_POSTGRES_URL=... TEST_CLIENT_BACKEND=postgres npm test` (the server mode suites run on PostgreSQL when `TEST_POSTGRES_URL` is set). A run on PostgreSQL 16 passed; it is not part of any automatic check.
 - `status` shows "differs locally" and "queued" as one list: the same files.
+- Attempts saved under `.register/.conflicts/` are never deleted by the client; clear them by hand.
+- The sync state is kept per folder path. If you move a project folder, the first sync afterwards treats every local file that differs from the server's as a conflict (the server's copy wins, yours is saved under `.conflicts/`) and nothing is lost.
+- A card that is created by hand is numbered from the index in the folder; two of one person's folders that pick the same number collide (see above).
 
 ## Try it with demo data
 

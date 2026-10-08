@@ -5,7 +5,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { Api, ApiFailure, AuthError, OfflineError } from './api'
 import {
-  ackInbox, heldCards, inboxLine, nextCard, readInbox, refreshCards, refusalText, releaseCard, renderCard, takeCard, watch, whoAmI,
+  ackInbox, heldCards, inboxLine, nextCard, problemLines, readInbox, refreshCards, refusalText, releaseCard, renderCard, syncAfter, takeCard, watch, whoAmI,
 } from './cards'
 import { runHook } from './hook'
 import { runMcp } from './mcp'
@@ -278,12 +278,12 @@ async function cardCommand(host: Host, which: string, args: string[]): Promise<n
   switch (which) {
     case 'next': {
       const r = await nextCard(s, { ...(o.values.tags ? { tags: (o.values.tags as string).split(',').map((t: string) => t.trim()).filter(Boolean) } : {}), ...(o.values.sprint ? { sprint: o.values.sprint } : {}) })
-      emit(renderCard('Took', r), { card: r.card, rules: r.rules, sync: reportJson(r.sync) })
+      emit([...renderCard('Took', r), ...problemLines(r.sync)], { card: r.card, rules: r.rules, sync: reportJson(r.sync) })
       return r.sync.status === 'offline' ? EXIT.offline : EXIT.ok
     }
     case 'take': {
       const r = await takeCard(s, needId())
-      emit(renderCard('Took', r), { card: r.card, rules: r.rules, sync: reportJson(r.sync) })
+      emit([...renderCard('Took', r), ...problemLines(r.sync)], { card: r.card, rules: r.rules, sync: reportJson(r.sync) })
       return EXIT.ok
     }
     case 'release': {
@@ -305,7 +305,9 @@ async function cardCommand(host: Host, which: string, args: string[]): Promise<n
     default: { // inbox
       const inbox = await readInbox(s)
       if (o.values.ack) await ackInbox(s, inbox.ack_through)
-      emit(inbox.events.length ? [...inbox.events.map(inboxLine), ...(inbox.more ? ['(more are waiting; run again)'] : [])] : ['No changes on the cards you watch.'], { ...inbox, acknowledged: o.values.ack === true })
+      const problems = await syncAfter(s)
+      if (o.values.json) host.io.out(JSON.stringify({ ...inbox, acknowledged: o.values.ack === true }))
+      else for (const l of [...(inbox.events.length ? [...inbox.events.map(inboxLine), ...(inbox.more ? ['(more are waiting; run again)'] : [])] : ['No changes on the cards you watch.']), ...problems]) host.io.out(l)
       return EXIT.ok
     }
   }
