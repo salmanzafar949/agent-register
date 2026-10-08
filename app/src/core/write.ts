@@ -33,7 +33,7 @@ const YAML_OUT = { nullStr: '', lineWidth: 0, flowCollectionPadding: false }
 
 const unix = (s: string): string => s.replace(/\r\n?/g, '\n')
 
-export function writeAtomic(abs: string, content: string): void {
+export function writeAtomic(abs: string, content: string | Uint8Array): void {
   fs.mkdirSync(path.dirname(abs), { recursive: true })
   const tmp = `${abs}.${process.pid}.${Date.now()}.tmp`
   fs.writeFileSync(tmp, content)
