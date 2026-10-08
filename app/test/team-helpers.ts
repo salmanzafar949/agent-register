@@ -61,10 +61,10 @@ export async function makeTeam(opts: ServerWorkspaceOptions & { files?: Record<s
       if (res.status !== 303) throw new Error(`sign-in gave ${res.status}`)
       return res.headers.get('set-cookie')!.split(';')[0]!
     },
-    as(cookie, url, init = {}) {
+    async as(cookie, url, init = {}) {
       const { form, ...rest } = init
       const method = rest.method ?? (form ? 'POST' : 'GET')
-      return app.request(url, {
+      return await app.request(url, {
         ...rest, method, ...(form ? { body: new URLSearchParams(form) } : {}),
         headers: { cookie, ...(method === 'GET' ? {} : { origin: 'http://localhost' }), ...(rest.headers as Record<string, string> | undefined) },
       })
