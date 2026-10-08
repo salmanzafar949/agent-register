@@ -39,6 +39,7 @@ export const MemoryIcon = () => <Icon><path d="M4 2.5h6l2.5 2.5v8.5H4z" /><path 
 export const MistakeIcon = () => <Icon><path d="M8 2.6 14 13H2z" /><path d="M8 6.8v3M8 11.6v.1" /></Icon>
 export const ArtifactIcon = () => <Icon><path d="M2.5 5.2V12a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6.2a1 1 0 0 0-1-1H8L6.8 3.5H3.5a1 1 0 0 0-1 1z" /></Icon>
 export const HealthIcon = () => <Icon><path d="M1.8 8.4h3l1.6-3.8 3 7.2 1.6-3.4h3.2" /></Icon>
+export const WebhookIcon = () => <Icon><path d="M2.5 8h4M9.5 8h4M6.5 8l2-3.2M9.5 8l-2 3.2" /><circle cx="5" cy="8" r="1.6" /><circle cx="11" cy="8" r="1.6" /></Icon>
 export const OverviewIcon = () => <Icon><rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1" /><rect x="8.9" y="2.5" width="4.6" height="4.6" rx="1" /><rect x="2.5" y="8.9" width="4.6" height="4.6" rx="1" /><rect x="8.9" y="8.9" width="4.6" height="4.6" rx="1" /></Icon>
 export const FolderIcon = () => <Icon><path d="M2.5 4.5v7.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.8 3.5H3.5a1 1 0 0 0-1 1z" /></Icon>
 export const CheckIcon = () => <Icon><path d="m3.5 8.4 3 3 6-6.6" /></Icon>

@@ -1,5 +1,6 @@
 // What the server is told by its environment, checked once at start with errors a person can act on.
 import { LOCAL_HOSTS } from '../server/workspace'
+import { DEFAULT_POLL_MS, MIN_POLL_MS } from './cluster-bus'
 
 export class ConfigError extends Error {}
 
@@ -14,6 +15,10 @@ export interface ServerConfig {
   publicUrl?: URL
   /** Take the client address from the last `X-Forwarded-For` entry (the proxy's own), for rate limiting. */
   trustProxy: boolean
+  /** Milliseconds between looks at the event log by a server without LISTEN/NOTIFY (SQLite), while a stream is open. */
+  pollMs: number
+  /** Let webhooks call private, loopback and link-local addresses. */
+  webhookAllowPrivate: boolean
 }
 
 export const ENV_HELP = `Environment:
@@ -23,7 +28,12 @@ export const ENV_HELP = `Environment:
   AGENT_REGISTER_ALLOWED_HOSTS  comma-separated host names the server answers to besides loopback;
                                 required when HOST is not loopback
   AGENT_REGISTER_PUBLIC_URL     the address people use, e.g. https://board.example.com (sets Secure cookies)
-  AGENT_REGISTER_TRUST_PROXY    1 to take the client address from X-Forwarded-For (only behind your own proxy)`
+  AGENT_REGISTER_TRUST_PROXY    1 to take the client address from X-Forwarded-For (only behind your own proxy)
+  AGENT_REGISTER_POLL_MS        how often, in milliseconds, a server on SQLite looks for changes made by another
+                                server process while a stream is open; default 1000, least 200
+  AGENT_REGISTER_WEBHOOK_ALLOW_PRIVATE
+                                1 to let webhooks call private, loopback and link-local addresses (receivers on
+                                your own network); by default the server refuses them`
 
 type Env = Record<string, string | undefined>
 
@@ -31,6 +41,22 @@ type Env = Record<string, string | undefined>
 export const isLoopbackHost = (host: string): boolean => {
   const h = host.trim().toLowerCase()
   return h === 'localhost' || h === '::1' || h === '[::1]' || /^127(\.\d{1,3}){3}$/.test(h)
+}
+
+/** The poll interval, in milliseconds. */
+export function loadPollMs(env: Env): number {
+  const raw = (env.AGENT_REGISTER_POLL_MS ?? '').trim()
+  if (raw === '') return DEFAULT_POLL_MS
+  const n = Number(raw)
+  if (!/^\d+$/.test(raw) || n < MIN_POLL_MS || n > 60_000) throw new ConfigError(`AGENT_REGISTER_POLL_MS must be a whole number of milliseconds from ${MIN_POLL_MS} to 60000, not "${raw}".`)
+  return n
+}
+
+/** Whether webhooks may call private addresses. */
+export function loadAllowPrivate(env: Env): boolean {
+  const raw = (env.AGENT_REGISTER_WEBHOOK_ALLOW_PRIVATE ?? '').trim()
+  if (raw !== '' && raw !== '0' && raw !== '1') throw new ConfigError('AGENT_REGISTER_WEBHOOK_ALLOW_PRIVATE is 1 or 0.')
+  return raw === '1'
 }
 
 export function loadDbSpec(env: Env): string {
@@ -94,5 +120,5 @@ export function loadServerConfig(env: Env): ServerConfig {
   const trust = (env.AGENT_REGISTER_TRUST_PROXY ?? '').trim()
   if (trust !== '' && trust !== '0' && trust !== '1') throw new ConfigError('AGENT_REGISTER_TRUST_PROXY is 1 or 0.')
 
-  return { db, port, host, allowedHosts, ...(publicUrl ? { publicUrl } : {}), trustProxy: trust === '1' }
+  return { db, port, host, allowedHosts, ...(publicUrl ? { publicUrl } : {}), trustProxy: trust === '1', pollMs: loadPollMs(env), webhookAllowPrivate: loadAllowPrivate(env) }
 }

@@ -3,15 +3,19 @@
 import type { Context, Hono } from 'hono'
 import type { RegisterFiles } from '../core/files'
 import { type EventBus, createEventBus } from '../core/bus'
-import type { CardOps, Capabilities, EventLog, Security, Viewer, Watchers, Workspace, WorkspaceProject } from '../server/workspace'
+import type { CardOps, Capabilities, EventLog, Security, Viewer, Watchers, WebhookAdmin, Workspace, WorkspaceProject } from '../server/workspace'
 import type { Db } from '../sql/db'
 import { type Person, identityOf, isMember, projectsOf, resolveSession } from '../sql/people'
 import { SqlFiles } from '../sql/sql-files'
 import { RateLimiter } from './rate-limit'
+import type { ClusterBus } from './cluster-bus'
+import { type Sender, createSender } from './webhook-send'
+import { webhookAdminOf } from './webhook-admin'
+import { enqueueDeliveries } from './webhooks'
 import { apiRoutes } from './api'
 import { readSession, renewSessionCookie, signInRoutes } from './web-auth'
 import { unwatchCard, releaseCard, takeCard, watchCard } from './card-ops'
-import { eventLogOf, isWatching, subscribersOf } from './event-log'
+import { type LoggedEvent, eventLogOf, isWatching, subscribersOf } from './event-log'
 import { ProjectFiles, type UnitHost } from './project-files'
 import type { Writer } from './write-guard'
 
@@ -21,8 +25,10 @@ export interface ServerWorkspaceOptions {
   now?: () => number
   /** Take the client address from the last X-Forwarded-For entry (behind the operator's own proxy). */
   trustProxy?: boolean
-  /** Where committed events are published. Default: a bus for this process. */
-  bus?: EventBus
+  /** Where committed events are published. Default: a bus for this process. With a ClusterBus, other server processes hear of them too. */
+  bus?: EventBus | ClusterBus
+  /** Sends webhook requests. Default: one that refuses private addresses. */
+  sender?: Sender
   /** How often an event stream sends a comment line (and looks at the log again). Default 20 seconds. */
   heartbeatMs?: number
 }
@@ -35,13 +41,15 @@ export const viewerOfPerson = (p: Person): Viewer => ({ name: p.name, code: p.co
 export class ServerWorkspace implements Workspace, UnitHost {
   readonly mode = 'server'
   readonly caps: Capabilities = {
-    folderPicker: false, addProject: false, removeProject: false, importMemory: false, setIdentity: false, gitCheck: false, watcher: false, signIn: true,
+    folderPicker: false, addProject: false, removeProject: false, importMemory: false, setIdentity: false, gitCheck: false, watcher: false, signIn: true, webhooks: true,
   }
   readonly security: Security
   /** Told after each unit of work commits (see project-files.ts). The event streams wake up on it. */
   readonly bus: EventBus
   readonly events: EventLog
   readonly cardOps: CardOps
+  readonly webhooks: WebhookAdmin
+  readonly sender: Sender
   private readonly cache = new Map<string, SqlFiles>()
   /** Failed sign-ins, and failed API tokens, per client address. */
   readonly signInLimiter: RateLimiter
@@ -54,7 +62,17 @@ export class ServerWorkspace implements Workspace, UnitHost {
     this.bus = opts.bus ?? createEventBus()
     this.events = eventLogOf(db, this.bus)
     this.cardOps = this.boardCardOps()
+    this.sender = opts.sender ?? createSender()
+    this.webhooks = webhookAdminOf(db, this.sender, () => this.now)
     this.security = { allowedHosts: new Set([...(opts.allowedHosts ?? [])].map((h) => h.toLowerCase())), ...(opts.publicUrl ? { publicUrl: opts.publicUrl } : {}) }
+  }
+
+  /** Inside each unit of work's transaction: queue the webhook deliveries, and have other server processes told. */
+  async committing(tx: Db, project: string, events: LoggedEvent[]): Promise<void> {
+    if (events.length === 0) return
+    await enqueueDeliveries(tx, project, events, this.now)
+    const bus = this.bus as Partial<ClusterBus>
+    await bus.announce?.(tx, project, Number(events[events.length - 1]!.id))
   }
 
   get heartbeatMs(): number | undefined {

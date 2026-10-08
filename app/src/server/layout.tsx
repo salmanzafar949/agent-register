@@ -8,7 +8,7 @@ export type { Section }
 
 const SECTION_NAMES: Record<Section, string> = {
   board: 'Board', sprints: 'Sprints', overview: 'Overview', tasks: 'Tasks', memory: 'Memory', mistakes: 'Mistakes',
-  artifacts: 'Artifacts', health: 'Health', search: 'Search',
+  artifacts: 'Artifacts', health: 'Health', webhooks: 'Webhooks', search: 'Search',
 }
 
 interface LayoutProps {

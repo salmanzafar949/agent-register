@@ -340,3 +340,38 @@ export async function freshDb(backend: 'sqlite' | 'postgres'): Promise<Db> {
 
 /** The databases the SQL suites run on: SQLite always, PostgreSQL when TEST_POSTGRES_URL is set. */
 export const SQL_BACKENDS = BACKENDS.filter((b): b is 'sqlite' | 'postgres' => b === 'sqlite' || b === 'postgres')
+
+/**
+ * Two connections to one database, as two server processes would have: a SQLite file opened twice, or a PostgreSQL
+ * schema with two pools. Migrated once. Closed (and the schema dropped) when the test is over.
+ */
+export async function twoConnections(backend: 'sqlite' | 'postgres'): Promise<{ a: Db; b: Db; file?: string }> {
+  const later = (close: () => Promise<void>) => {
+    try {
+      onTestFinished(close)
+    } catch {
+      toClose.push(close)
+    }
+  }
+  if (backend === 'sqlite') {
+    const file = path.join(tempDir(), 'shared.db')
+    const a = await openDb(file)
+    const b = await openDb(file)
+    later(async () => { await a.close(); await b.close() })
+    return { a, b, file }
+  }
+  const schema = `t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
+  const admin = await openDb(POSTGRES_URL!, { migrate: false, pool: 1 })
+  await admin.run(`CREATE SCHEMA ${schema}`)
+  await admin.close()
+  const a = await openDb(POSTGRES_URL!, { schema, pool: 3 })
+  const b = await openDb(POSTGRES_URL!, { schema, pool: 3, migrate: false })
+  later(async () => {
+    await a.close()
+    await b.close()
+    const drop = await openDb(POSTGRES_URL!, { migrate: false, pool: 1 })
+    await drop.run(`DROP SCHEMA ${schema} CASCADE`)
+    await drop.close()
+  })
+  return { a, b }
+}

@@ -11,7 +11,8 @@
 //   5. take a snapshot again and diff it with the first: the differences are the events;
 //   6. append each event to its card's history/<id>.ndjson, give it the project's next event ID, and store it in
 //      the events table, with the revision the project reached;
-//   7. commit. Only then are the events published on the bus.
+//   7. commit. Only then are the events published on the bus. Work that must stand or fall with the events (a queued
+//      webhook delivery, the notification other server processes hear) is done in step 6 through `committing`.
 //
 // If anything throws, the transaction rolls back and none of it happened: no file, no history line, no event.
 // Because the unit lives here, in the object every server write is made on, no write path can skip it.
@@ -39,6 +40,11 @@ export interface UnitHost {
   readonly now: number
   readonly bus: EventBus
   sqlFiles(project: string): SqlFiles
+  /**
+   * Called inside the unit's transaction with the events it made, after they are stored. What it writes commits with them
+   * and is rolled back with them (queued webhook deliveries, the PostgreSQL notification).
+   */
+  committing?(tx: Db, project: string, events: LoggedEvent[]): Promise<void>
 }
 
 /**
@@ -166,6 +172,8 @@ export class ProjectFiles implements RegisterFiles {
     const actor = this.writer.by
     const events = changes.map((c) => ({ at, actor, type: c.type, task: c.task, data: this.override ? { ...c.data, override: this.override } : c.data }))
     for (const e of events) await appendEvent(this.inner, e.task, { type: e.type, actor, at: new Date(at), data: e.data })
-    return appendEvents(this.inner.queries(), this.project, events, await this.inner.currentRev())
+    const logged = await appendEvents(this.inner.queries(), this.project, events, await this.inner.currentRev())
+    await this.host.committing?.(this.inner.queries(), this.project, logged)
+    return logged
   }
 }

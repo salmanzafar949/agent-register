@@ -54,6 +54,8 @@ export interface Capabilities {
   watcher: boolean
   /** The person signs in, and can sign out. */
   signIn: boolean
+  /** The project's webhooks are listed on a page of their own, with buttons to turn them off and on and to send a test. */
+  webhooks: boolean
 }
 
 export interface Security {
@@ -93,6 +95,42 @@ export interface CardOps {
   watchers(viewer: Viewer, project: string, id: string): Promise<Watchers>
 }
 
+/** One webhook as its page shows it: what it is, what became of the last delivery, and what failed lately. */
+export interface WebhookView {
+  id: string
+  url: string
+  enabled: boolean
+  /** Why it is off, when the server or a person turned it off. */
+  disabledReason: string | null
+  types: string[] | null
+  card: string | null
+  createdAt: number
+  createdBy: string
+  /** Deliveries waiting to be sent or retried. */
+  pending: number
+  last: DeliveryView | undefined
+  failures: DeliveryView[]
+}
+
+export interface DeliveryView {
+  at: number
+  /** 0 for a test ping. */
+  eventId: number
+  state: 'pending' | 'delivered' | 'failed'
+  attempts: number
+  status: number | null
+  error: string | null
+}
+
+/** What the webhooks page may do. Adding and removing a webhook is for the operator, on the command line. */
+export interface WebhookAdmin {
+  list(viewer: Viewer, project: string): Promise<WebhookView[]>
+  /** False when the project has no such webhook. */
+  setEnabled(viewer: Viewer, project: string, id: string, enabled: boolean): Promise<boolean>
+  /** Sends a signed ping now. Undefined when the project has no such webhook. */
+  test(viewer: Viewer, project: string, id: string): Promise<{ ok: boolean; status?: number; error?: string } | undefined>
+}
+
 export interface Workspace {
   readonly mode: 'local' | 'server'
   readonly caps: Capabilities
@@ -109,6 +147,8 @@ export interface Workspace {
   readonly events?: EventLog
   /** Locks the server enforces. Absent in local mode, where a claim is just text in the file. */
   readonly cardOps?: CardOps
+  /** The webhooks of a project. Absent in local mode. */
+  readonly webhooks?: WebhookAdmin
   /** Routes that need no session (sign-in, the JSON API). Mounted before the session check. Absent in local mode. */
   mountOpenRoutes?(app: Hono): void
 }
@@ -146,7 +186,7 @@ export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 export class LocalWorkspace implements Workspace {
   readonly mode = 'local'
   readonly caps: Capabilities = {
-    folderPicker: true, addProject: true, removeProject: true, importMemory: true, setIdentity: true, gitCheck: true, watcher: true, signIn: false,
+    folderPicker: true, addProject: true, removeProject: true, importMemory: true, setIdentity: true, gitCheck: true, watcher: true, signIn: false, webhooks: false,
   }
   readonly security: Security = { allowedHosts: new Set() }
 

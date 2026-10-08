@@ -10,10 +10,10 @@ import { type Entry, loadRegister, statusOf } from '../core/register'
 import { type Opened, currentCaps, currentRows, currentViewer } from './context'
 import type { Viewer, Workspace, WorkspaceProject } from './workspace'
 import {
-  ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon,
+  ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon, WebhookIcon,
 } from './icons'
 
-export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'search'
+export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'webhooks' | 'search'
 
 const enc = encodeURIComponent
 
@@ -67,7 +67,7 @@ export async function projectRows(ws: Workspace, viewer: Viewer, now: Date, open
   }))
 }
 
-const SECTION_PATHS = ['', '/board', '/sprints', '/tasks', '/memory', '/mistakes', '/artifacts', '/health']
+const SECTION_PATHS = ['', '/board', '/sprints', '/tasks', '/memory', '/mistakes', '/artifacts', '/health', '/webhooks']
 
 /**
  * Where choosing another project goes: the same section there when this page is one of the
@@ -154,6 +154,7 @@ function SideBody({ o, section, now, onList }: { o?: Opened; section?: Section; 
             <NavLink to="mistakes" href={`${base}/mistakes`} section={section} icon={<MistakeIcon />} label="Mistakes" count={mistakes} />
             <NavLink to="artifacts" href={`${base}/artifacts`} section={section} icon={<ArtifactIcon />} label="Artifacts" />
             <NavLink to="health" href={`${base}/health`} section={section} icon={<HealthIcon />} label="Health" count={o.warnings.length} tone="warn" />
+            {caps?.webhooks && <NavLink to="webhooks" href={`${base}/webhooks`} section={section} icon={<WebhookIcon />} label="Webhooks" />}
             <NavLink to="overview" href={base} section={section} icon={<OverviewIcon />} label="Overview" />
           </>
         ) : (

@@ -16,6 +16,7 @@ import { projectRoutes } from './project-routes'
 import { LOCAL_HOSTS, LocalWorkspace, type Security, type Workspace } from './workspace'
 import { readRoutes } from './read-routes'
 import { sprintRoutes } from './sprint-routes'
+import { webhookRoutes } from './webhook-routes'
 
 // One script, the app's own, from the app's own origin: nothing inline, nothing from
 // anywhere else. It may talk only to this origin (the events stream, and the page it is on).
@@ -129,6 +130,7 @@ export function createApp(given: Deps = { now: () => new Date() }): Hono {
   boardRoutes(app, deps)
   sprintRoutes(app, deps)
   if (ws.caps.importMemory) importRoutes(app, deps)
+  if (ws.caps.webhooks) webhookRoutes(app, deps)
   readRoutes(app, deps)
 
   const errorPage = (c: Context, status: number, message: string) =>
