@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "sql:import": "tsx scripts/sql-import.ts",
     "sql:export": "tsx scripts/sql-export.ts",
-    "register-server": "tsx src/server-main.ts"
+    "register-server": "tsx src/server-main.ts",
+    "register": "tsx src/client-main.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",
@@ -31,6 +32,7 @@
     "vitest": "^5.0.3"
   },
   "bin": {
-    "register-server": "bin/register-server.mjs"
+    "register-server": "bin/register-server.mjs",
+    "register": "bin/register.mjs"
   }
 }
