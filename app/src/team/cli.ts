@@ -11,6 +11,8 @@ import {
   PeopleError, addMember, addToken, createPerson, disablePerson, listMembers, listPeople, listTokens, purgeSessions, removeMember, revokeToken,
 } from '../sql/people'
 import { createProject, getProject } from '../sql/projects'
+import { BackupError, backupTo, restoreFrom } from '../sql/backup'
+import { isPostgresUrl } from '../sql/open'
 import { exportToFolder, importFolder } from '../sql/transfer'
 import { createClusterBus } from './cluster-bus'
 import { ConfigError, ENV_HELP, type ServerConfig, loadAllowPrivate, loadDbSpec, loadServerConfig } from './config'
@@ -43,6 +45,10 @@ Usage: register-server <command>
   project member remove <project> <code>
   project import <id> <register folder>     copy a .register/ folder into a project (made if missing)
   project export <id> <folder>              write a project out as a .register/ folder (the folder must be empty)
+  backup <file>                             write everything (projects, files, people, tokens, events, webhooks) to one file
+                                            ("-" writes to standard output: backup - > file)
+  restore <file> [--force]                  read a backup into an empty database; --force replaces what is there
+                                            ("-" reads standard input: restore - < file)
   webhook add <project> <url> [--types a,b] [--card <id>]
                                             post a project's events to an address; prints the signing secret (once)
   webhook list <project>
@@ -156,6 +162,44 @@ async function run(args: string[], env: Record<string, string | undefined>, io: 
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { server.close().finally(resolve) })
     })
     return 0
+  }
+
+  if (cmd === 'backup') {
+    if (!sub || rest.length > 0) throw new UsageError('usage: register-server backup <file>   (or "-" to write to standard output)')
+    const toStdout = sub === '-'
+    if (toStdout && process.stdout.isTTY) throw new UsageError('A backup is binary. Send it to a file: register-server backup - > backup.arbak')
+    const spec = loadDbSpec(env)
+    if (!isPostgresUrl(spec) && spec !== ':memory:' && !fs.existsSync(spec)) throw new BackupError(`There is no database file at ${spec}.`)
+    const db = await openDb(spec, { migrate: false })
+    try {
+      const { counts } = await backupTo(db, toStdout ? process.stdout : sub)
+      // On standard output the backup itself is the output, so the account of it goes to standard error.
+      const say = toStdout ? io.err : io.out
+      say(toStdout ? 'Backed up to standard output' : `Backed up to ${path.resolve(sub)}`)
+      for (const l of pad(Object.entries(counts).map(([t, n]) => [t, String(n)]))) say(`  ${l}`)
+      say('The file holds token hashes and webhook signing secrets. Keep it as private as the database.')
+      return 0
+    } finally {
+      await db.close()
+    }
+  }
+
+  if (cmd === 'restore') {
+    const flags = rest.filter((a) => a.startsWith('-'))
+    if (!sub || (sub.startsWith('-') && sub !== '-') || rest.length !== flags.length || flags.some((f) => f !== '--force')) {
+      throw new UsageError('usage: register-server restore <file> [--force]   (or "-" to read standard input)')
+    }
+    if (sub === '-' && process.stdin.isTTY) throw new UsageError('Give the backup on standard input: register-server restore - < backup.arbak')
+    const db = await openDb(loadDbSpec(env))
+    try {
+      const { counts } = await restoreFrom(db, sub === '-' ? process.stdin : sub, { force: flags.length > 0 })
+      io.out(sub === '-' ? 'Restored from standard input' : `Restored from ${path.resolve(sub)}`)
+      for (const l of pad(Object.entries(counts).map(([t, n]) => [t, String(n)]))) io.out(`  ${l}`)
+      io.out('Everyone has to sign in again on the web (sessions are not backed up). Tokens still work.')
+      return 0
+    } finally {
+      await db.close()
+    }
   }
 
   if (cmd === 'user') {
@@ -382,7 +426,7 @@ export async function runCli(args: string[], env: Record<string, string | undefi
       io.err(e.message)
       return 2
     }
-    if (e instanceof ConfigError || e instanceof PeopleError || e instanceof WebhookError) {
+    if (e instanceof ConfigError || e instanceof PeopleError || e instanceof WebhookError || e instanceof BackupError) {
       io.err(e.message)
       return 1
     }
