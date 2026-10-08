@@ -23,7 +23,8 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
 
 - **Zero tooling.** Folders, markdown and a short block of instructions. Nothing
   to install, and nothing here ever becomes required.
-- **Vendor-neutral.** Proven handoffs between Claude Code, Codex and DeepSeek.
+- **Vendor-neutral.** Used on real work across Claude Code, Codex, Cursor,
+  Antigravity and DeepSeek, with each agent picking up where another left off.
 - **Mistakes are first-class.** Each failure is recorded with a root cause and a
   rule, linked to its task. The rule sits in the mistakes index, so an agent reads
   every rule that applies to its task from one file.
@@ -31,6 +32,13 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
   counter; agents edit only their own task's lines.
 - **Works solo or as a team.** Local folder alone; sync it to shared storage for a
   team.
+
+## Where this came from
+
+This is a pattern that was proven on real work before it became a project: one
+developer, then a team on an enterprise product, each person on a different
+coding agent, all reading and writing the same memory folder. The story is in
+[`docs/origin.md`](docs/origin.md).
 
 ## How it works
 
