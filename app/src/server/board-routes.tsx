@@ -5,6 +5,7 @@ import { type Entry, parentOf, priorityOf } from '../core/register'
 import { TASK_STATUSES, moveTask } from '../core/write'
 import { type Deps, type Opened, formOf, identity, localDate, open, page } from './context'
 import { find, liveClaimByOther, messageOf } from './edit-routes'
+import { ImportNotice } from './import-parts'
 import { Chip, plural } from './layout'
 import { ChevronIcon, LockIcon, PlusIcon, SubtaskIcon } from './icons'
 import { Claim, Shell, Status } from './read-routes'
@@ -198,6 +199,7 @@ function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string,
         <h1>Board</h1>
         <Chip name="count">{plural(shown, 'card')}</Chip>
       </div>
+      <ImportNotice query={params} />
       <MoveNotices o={o} notice={notice} back={back} />
       <form method="get" action={`${base}/board`} class="board-filters">
         <FilterSelect name="sprint" label="Sprint" value={filter.sprint} options={sprints} />

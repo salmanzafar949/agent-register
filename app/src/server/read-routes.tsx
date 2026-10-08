@@ -15,9 +15,11 @@ import {
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
 import { type Deps, type Opened, identity, open, page } from './context'
+import { inspectProject } from '../import'
 import { liveClaimByOther } from './edit-routes'
+import { ImportNotice } from './import-parts'
 import { FileIcon, PlusIcon } from './icons'
-import { Chip, Layout, type Section, type Tone, plural, statusTone } from './layout'
+import { Chip, Layout, type Section, type Tone, formatSize, plural, statusTone } from './layout'
 import { renderMarkdown } from './markdown'
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -378,12 +380,6 @@ export function Stat({ n, label, href, tone, stage }: { n: number; label: string
   return href ? <a class={cls} href={href} data-stage={stage}>{inner}</a> : <div class={cls} data-stage={stage}>{inner}</div>
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1000) return `${bytes} B`
-  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`
-  return `${(bytes / 1_000_000).toFixed(1)} MB`
-}
-
 /**
  * The artifact file named by the rest of the request path, after `skip` leading
  * segments. The path is decoded once, confined to the register, and must be a file
@@ -431,6 +427,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
           <h1>{o.project.name}</h1>
           <p class="muted small mono wrap">{o.root}</p>
         </div>
+        <ImportNotice query={new URL(c.req.url).searchParams} />
+        {inspectProject(o.project.path).memory && (
+          <p class="muted small">A <span class="mono">.memory/</span> folder is still in the project root. <a href={`${base}/import-memory`}>Move .memory/ into the register</a></p>
+        )}
         <h2>Tasks by status</h2>
         {o.reg.tasks.length > 0 && (
           <div class="stack">

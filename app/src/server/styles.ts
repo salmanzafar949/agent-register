@@ -179,6 +179,11 @@ a.chip[aria-current]{box-shadow:inset 0 0 0 1.5px currentColor}
 .note strong{color:var(--s-fg)}
 .note{--s:var(--warn);--s-bg:var(--warn-bg);--s-fg:var(--warn-fg)}
 .note.bad{--s:var(--bad);--s-bg:var(--bad-bg);--s-fg:var(--bad-fg)}
+.note.ok{--s:var(--ok);--s-bg:var(--ok-bg);--s-fg:var(--ok-fg)}
+.option{display:flex;flex-direction:column;gap:8px;min-width:0}
+.option>p{margin:0}
+.option .check{align-items:flex-start}
+.option .check input{margin-top:1px;flex:none}
 .note a{color:inherit;text-decoration:underline}
 .empty-state{border:1.5px dashed var(--line-input);border-radius:10px;padding:32px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--muted);background:var(--surface)}
 .empty-state strong{color:var(--fg);font-size:16px}

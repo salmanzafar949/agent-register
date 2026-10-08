@@ -10,6 +10,7 @@ import { browseRoutes } from './browse-routes'
 import { type Deps, page } from './context'
 import { editRoutes } from './edit-routes'
 import { eventRoutes } from './event-routes'
+import { importRoutes } from './import-routes'
 import { Layout, SCRIPT_PATH } from './layout'
 import { projectRoutes } from './project-routes'
 import { readRoutes } from './read-routes'
@@ -96,6 +97,7 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   editRoutes(app, deps)
   boardRoutes(app, deps)
   sprintRoutes(app, deps)
+  importRoutes(app, deps)
   readRoutes(app, deps)
 
   const errorPage = (c: Context, status: number, message: string) =>

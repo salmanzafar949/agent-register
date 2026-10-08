@@ -210,3 +210,34 @@ export function importMemory(projectPath: string, today: string): ImportResult {
   result.removed = result.skipped.length === 0 && tryRmdir(source)
   return result
 }
+
+/** What the person ticked on the confirmation page. */
+export interface Choices { gitignore: boolean; move: boolean }
+
+export interface Applied {
+  registerCreated: boolean
+  gitignore: 'created' | 'added' | 'present' | null
+  moved: number
+  skipped: number
+}
+
+/**
+ * Do what was confirmed, in this order, stopping at the first step that fails: create the register,
+ * add the .gitignore line, move .memory. A ticked box that no longer applies (the folder changed
+ * since the page was shown) is ignored rather than acted on blindly.
+ */
+export function applyChoices(projectPath: string, choices: Choices, today: string): Applied {
+  const found = inspectProject(projectPath)
+  const out: Applied = { registerCreated: false, gitignore: null, moved: 0, skipped: 0 }
+  if (found.needsRegister) {
+    initRegister(projectPath)
+    out.registerCreated = true
+  }
+  if (choices.gitignore && found.gitignore) out.gitignore = ignoreRegister(projectPath)
+  if (choices.move && found.memory) {
+    const r = importMemory(projectPath, today)
+    out.moved = r.moved
+    out.skipped = r.skipped.length
+  }
+  return out
+}

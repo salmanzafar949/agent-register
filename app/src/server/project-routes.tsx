@@ -2,10 +2,12 @@ import type { Hono } from 'hono'
 import { claimState } from '../core/health'
 import { str } from '../core/parse'
 import { memoryOf } from '../core/register'
+import { type Applied, applyChoices, inspectProject } from '../import'
 import {
-  type Config, type Project, addProject, checkProject, hasRegister, initRegister, loadConfig, removeProject, setIdentity,
+  type Config, type Project, addProject, checkProject, hasRegister, loadConfig, removeProject, setIdentity,
 } from '../projects'
-import { type Deps, formOf, page, readProject } from './context'
+import { type Deps, formOf, localDate, page, readProject } from './context'
+import { AddConfirm, noticeQuery } from './import-parts'
 import { PlusIcon } from './icons'
 import { Chip, Layout, plural } from './layout'
 
@@ -82,7 +84,7 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
         </label>
         <button type="submit">Add project</button>
       </form>
-      <p class="muted small">Pick the project's folder with Browse, or paste its path. If it has no <span class="mono">.register/</span> yet, you are asked before one is created.</p>
+      <p class="muted small">Pick the project's folder with Browse, or paste its path. If it has no <span class="mono">.register/</span> yet, or has a <span class="mono">.memory/</span> folder or a Git <span class="mono">.gitignore</span> to update, you are asked first, and nothing is changed until you confirm.</p>
       <p class="muted small">Nothing is copied. The viewer reads the project's <span class="mono">.register/</span> folder each time a page loads.</p>
 
       <h2 id="you">You</h2>
@@ -104,29 +106,31 @@ export function projectRoutes(app: Hono, deps: Deps): void {
     const values = { name: f('name'), path: f('path') }
     const config = loadConfig()
     try {
-      // Everything is checked before a register is created, so a refused project leaves no folder behind.
-      const { path: abs } = checkProject(config, values.name, values.path)
-      if (!hasRegister(abs)) {
-        if (f('init') !== '1') {
-          return page(c, (
-            <Layout title="Create register" crumb="Add a project">
-              <p class="crumb"><a href="/">Projects</a> / Add a project</p>
-              <h1>No .register/ folder in <span class="mono">{abs}</span></h1>
-              <p>Create it now, with empty tasks, artifacts, memory and mistakes folders and their index files?</p>
-              <form method="post" action="/projects" class="row">
-                <input type="hidden" name="name" value={values.name} />
-                <input type="hidden" name="path" value={values.path} />
-                <input type="hidden" name="init" value="1" />
-                <button type="submit">Create .register/ and add project</button>
-                <a class="btn ghost" href="/">Cancel</a>
-              </form>
-            </Layout>
-          ))
-        }
-        initRegister(abs)
+      // Everything is checked before anything is created or changed, so a refused project leaves nothing behind.
+      const { name, path: abs } = checkProject(config, values.name, values.path)
+      const found = inspectProject(abs)
+      const needsAsk = found.needsRegister || found.gitignore || found.memory !== null
+      // `confirmed` says the confirmation page was submitted, which an unticked box cannot say by itself.
+      // `init` is what an earlier version of the page sent; it confirms creating the register and nothing else.
+      const confirmed = f('confirmed') === '1' || f('init') === '1'
+      // First visit: the .gitignore box starts ticked and the move box does not. After a submit, what was sent.
+      const ticked = confirmed ? { gitignore: f.has('gitignore'), move: f.has('move') } : { gitignore: true, move: false }
+      const ask = (error?: string) => page(c, (
+        <Layout title="Add a project" crumb="Add a project">
+          <AddConfirm name={name} path={values.path} folder={abs} found={found} ticked={ticked} error={error} />
+        </Layout>
+      ), error ? 400 : 200)
+      if (needsAsk && !confirmed) return ask()
+      let done: Applied
+      try {
+        done = applyChoices(abs, ticked, localDate(deps.now()))
+      } catch (e) {
+        return ask((e as Error).message)
       }
       const project = addProject(values.name, values.path)
-      return c.redirect(`/p/${encodeURIComponent(project.id)}/board`)
+      return c.redirect(`/p/${encodeURIComponent(project.id)}/board${noticeQuery({
+        reg: done.registerCreated, moved: done.moved, skipped: done.skipped, gitignore: done.gitignore,
+      })}`)
     } catch (e) {
       return page(c, <ProjectsPage config={config} now={deps.now()} error={(e as Error).message} values={values} />, 400)
     }
