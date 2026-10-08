@@ -298,6 +298,6 @@ describe('server mode: working on the board', () => {
     const t = await makeTeam()
     expect(t.ws.caps.watcher).toBe(false)
     expect(t.ws.caps.gitCheck).toBe(false)
-    expect(t.ws.commitsBehind).toBeUndefined()
+    expect((t.ws as { commitsBehind?: unknown }).commitsBehind).toBeUndefined()
   })
 })
