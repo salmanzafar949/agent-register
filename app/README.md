@@ -290,7 +290,9 @@ created and brought up to date by any command; `migrate` does only that and says
 | `project list` | Projects, their revision and members. |
 | `project member add\|remove <project> <code>` | Who may see a project. |
 | `project import <id> <folder>` | Copy a `.register/` folder (or a project root that has one) into a project, made if missing. The project must have no files yet. |
-| `project export <id> <folder>` | Write a project out as a `.register/` folder. The folder must be empty. |
+| `project export <id> <folder>` | Write a project out as a `.register/` folder. The folder must be empty. This is how a team leaves the server with all its files. |
+| `backup <file>` | Write everything (projects, files with revisions, people, token hashes, membership, events, subscriptions, webhooks and deliveries) to one gzip file. `-` writes to standard output. Never overwrites a file. |
+| `restore <file> [--force]` | Read a backup into the database. Refuses a database that has anything in it unless `--force`, which first deletes everything. `-` reads standard input. See "Backup and restore". |
 | `webhook add <project> <url> [--types a,b] [--card <id>]` | Post a project's events to an address. Prints the signing secret, once. Only the person who runs the server can do this. |
 | `webhook list <project>` | The project's webhooks, whether each is on, and the last result. Never the secret. |
 | `webhook disable <id>`, `webhook enable <id>`, `webhook remove <id>` | Stop sending, start again, or delete the webhook and its delivery history. |
@@ -298,6 +300,56 @@ created and brought up to date by any command; `migrate` does only that and says
 | `webhook deliveries <id>` | The latest deliveries to a webhook: event, state, tries and result. |
 
 Exit codes: 0 done, 1 failed (the reason is on stderr), 2 used wrongly.
+
+### Running it for a team
+
+[`../docs/self-hosting.md`](../docs/self-hosting.md) takes a team lead from nothing to a shared board: requirements,
+`docker compose up`, the first person and project, importing a register, HTTPS behind a proxy, each teammate's steps,
+webhooks, backup, restore and upgrade, a security checklist and the limits. The files for it are in this folder:
+
+- `Dockerfile`: a small image (Node 22 on Alpine, two stages, runs as the unprivileged user `node`) that starts
+  `register-server serve`. It holds no secrets; the database address and the rest come from the environment. The
+  SQLite file, if you use one, is `/data/register.db` in a volume. It has a health check on `GET /healthz`.
+- `compose.yaml` and `.env.example`: the server with PostgreSQL 16 on a private network (no route out, no host
+  port), a named volume for its data, a restart policy, and the database password, allowed hosts and public address
+  taken from `.env`. The server is published on the host's loopback address only; HTTPS is a reverse proxy's job.
+  A comment shows the one-container SQLite variant.
+- `.dockerignore`: keeps registers, tests, `node_modules`, databases, backups and `.env` out of the image.
+
+`tsx` is a runtime dependency (it was a development one) because `register-server` loads its TypeScript through it.
+
+### `GET /healthz`
+
+Answers `200 {"status":"ok"}` when the database answers a trivial query, and `503 {"status":"unavailable"}` when it
+does not. It needs no sign-in and says nothing about projects, people or the database. It is for a container health
+check or a load balancer. The host-name check still applies (a request for a name that is not allowed is refused),
+and `localhost` and `127.0.0.1` always are.
+
+### Backup and restore
+
+    register-server backup - > backup.arbak            # or: register-server backup backup.arbak
+    register-server restore - < backup.arbak           # into an empty database
+    register-server restore backup.arbak --force       # replace what is there
+
+The file is gzip-compressed text, one JSON object per line: a header (format, version, schema number, date, and
+which kind of database it came from), every row of every table, and a footer with the number of rows per table.
+File contents are base64. It is the same for SQLite and PostgreSQL, so restoring a backup made on one into the
+other is how a team changes databases. It holds the tables `projects`, `people`, `files`, `tokens` (the SHA-256 of
+each token, never the token), `project_members`, `events`, `subscriptions`, `webhooks` (with their signing secrets,
+which the server has to keep in the clear) and `webhook_deliveries`. It does not hold browser sessions (people sign
+in again; tokens still work), the record of which migrations ran (the target migrates itself first) or anything the
+server keeps only in memory.
+
+- A backup is read in one consistent snapshot. On PostgreSQL that is a repeatable-read transaction and blocks
+  nobody; on SQLite it takes the write lock for as long as it runs. The file is written under another name and moved
+  into place when whole, readable by its owner only, and an existing file is never overwritten.
+- A restore is one transaction. The header and the footer are checked, every column name must be one this version
+  knows, every value must have the right type, and the row counts must match the footer. A damaged, cut-short or
+  newer-version file changes nothing. A database with anything in it is refused unless `--force`, which deletes
+  everything first, in the same transaction. Stop the server before a restore: a running one does not know its data
+  changed.
+- A new migration that adds a column or a table must also be added to `TABLES` in `src/sql/backup.ts`; a test
+  compares that list with the real schema on every database it runs on and fails until it is.
 
 ### Environment
 
@@ -609,8 +661,6 @@ call anything it can reach; that is why adding is a command-line task for the op
 
 ### Not built yet
 
-- Skills and blocks for team mode (the `Sync:` line of the AGENTS.md block, the `agent-register` skill and
-  `register-init`), the Dockerfile, and the backup guide.
 - Adding or removing a webhook from the board or the API (on purpose, for now); a webhook secret that can be
   rotated in place (remove it and add it again); sending events made while a webhook was off, once it is on again.
 - Several server processes on SQLite only work on one machine, as SQLite does. A message bus other than PostgreSQL
@@ -792,8 +842,10 @@ tools `next_card`, `take`, `release`, `refresh`, `subscribe`, `unsubscribe`, `ch
 - `register` does not create projects, people or tokens (that is `register-server`), and it does not change a card's
   sprint, priority or title: edit the files, or use the board.
 - No `--watch` for several projects in one folder, and no way to link one folder to two projects.
-- The block, the `agent-register` skill and `register-init` do not yet tell agents about `register`; until they do,
-  an agent works with files only (which is supported) and a person or a hook runs the commands.
+- The block names `register sync` as an example Sync command and tells an agent to read `.register/SYNC-NOTES.md`;
+  the `agent-register` skill has a guide for linked projects (`skills/agent-register/team.md`) and `register-init` an
+  optional team path. They have not yet been tested with fresh agents. An agent with no skill and no `register` command
+  works with files only, which is supported.
 - Large trees are synced in pages of 100 files; there is no progress display for a first sync of thousands of files.
 - Windows is untested (the file watcher, the lock file and file modes are written for macOS and Linux).
 - The client's tests run against SQLite by default and against PostgreSQL with `TEST_POSTGRES_URL=... TEST_CLIENT_BACKEND=postgres npm test` (the server mode suites run on PostgreSQL when `TEST_POSTGRES_URL` is set). A run on PostgreSQL 16 passed; it is not part of any automatic check.
