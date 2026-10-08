@@ -9,7 +9,9 @@
     "start": "tsx src/main.ts",
     "demo": "tsx scripts/seed-demo.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sql:import": "tsx scripts/sql-import.ts",
+    "sql:export": "tsx scripts/sql-export.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",
