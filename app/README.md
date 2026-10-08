@@ -13,11 +13,12 @@ Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later.
 
 ## Use it
 
-1. Under **You**, enter your initials and, if you like, a name. The initials go
-   into new task and mistake IDs. Claims you make are written as
-   `<name>/<initials>`, with the name in lowercase and hyphens for spaces, or
-   `viewer/<initials>` when no name is saved. Without initials you can read and
-   edit, but not create a task, record a mistake or claim.
+1. Under **You**, enter your name. The app works out short initials from it (the
+   first letter of each word, or the first two letters of a one-word name) for
+   new task and mistake IDs, and keeps them if you later change the name. Claims
+   you make are written as `<name>/<initials>`, with the name in lowercase and
+   hyphens for spaces. Without a name you can read and edit, but not create a
+   task, record a mistake or claim.
 2. Under **Add a project**, give a name and choose the project's folder: press
    **Browse...** to walk through your folders (only folder names are listed;
    folders that already have a `.register/` are marked), then **Use this
@@ -81,8 +82,7 @@ change, newest first, in plain words.
 
 History is kept in `.register/history/<task id>.ndjson`. It has two sources:
 
-- Changes made in the app are recorded as they are made, under your name and
-  initials.
+- Changes made in the app are recorded as they are made, under your name.
 - Agents change the files directly. While the app runs it watches each project's
   `.register/` folder, and when a file changes it compares the register with what
   it last saw and records the difference: a claim, a release, a changed field, a

@@ -18,7 +18,7 @@ export const PHASES = ['research', 'approach', 'build', 'review', 'done']
 const enc = encodeURIComponent
 const baseOf = (o: Opened) => `/p/${enc(o.project.id)}`
 
-const NEED_INITIALS = 'Set your initials first, under You on the Projects page.'
+const NEED_INITIALS = 'Set your name first, under You on the Projects page.'
 const STALE = 'This file changed on disk after you opened it, so nothing was saved.'
 
 /** The person a live claim on the task belongs to, when that is not the person at the viewer. */
@@ -97,7 +97,7 @@ function StatusSelect({ value, options }: { value: string; options: string[] }) 
 }
 
 function NeedInitials() {
-  return <p class="note">Set your initials first, under You on the <a href="/">Projects page</a>. They go into the ID.</p>
+  return <p class="note">Set your name first, under You on the <a href="/">Projects page</a>. It is used in the ID.</p>
 }
 
 interface TaskValues { title: string; status: string; tags: string; body: string; sprint: string; priority: string }

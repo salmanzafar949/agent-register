@@ -122,9 +122,17 @@ describe('the project switcher', () => {
   })
 
   it('shows who you are in the sidebar, linking to the settings, and a prompt without initials', async () => {
-    expect((await get('/p/demo/board')).html).toContain('<a class="side-who" href="/#you"><span class="side-label">You</span><span class="mono">salman/sz</span></a>')
+    const html = (await get('/p/demo/board')).html
+    const who = html.match(/<a class="side-who"[^>]*>.*?<\/a>/)![0]
+    // The name alone, as it was typed. The initials are for IDs and claims, not for display here.
+    expect(who).toBe('<a class="side-who" href="/#you"><span class="side-label">You</span><span class="side-name">salman</span></a>')
+    expect(who).not.toContain('/sz')
+    saveConfig({ initials: 'sz', name: 'Salman Zafar', projects: [{ id: 'demo', name: 'Demo', path: makeProject().project }] })
+    expect((await get('/p/demo/board')).html).toContain('<span class="side-name">Salman Zafar</span>')
+    saveConfig({ initials: 'sz', name: '', projects: [{ id: 'demo', name: 'Demo', path: makeProject().project }] })
+    expect((await get('/p/demo/board')).html).toContain('<span class="side-label">You</span><span>Set your name</span>')
     saveConfig({ initials: '', name: '', projects: [{ id: 'demo', name: 'Demo', path: makeProject().project }] })
-    expect((await get('/p/demo/board')).html).toContain('Set your initials')
+    expect((await get('/p/demo/board')).html).toContain('Set your name')
   })
 
   it('has the navigation with the current page marked, counts, and the active sprint with its day', async () => {

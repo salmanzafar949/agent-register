@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { INITIALS, nextChildId, nextId, nextSprintId, slugify } from '../src/core/ids'
+import { INITIALS, initialsFrom, nextChildId, nextId, nextSprintId, slugify } from '../src/core/ids'
 
 describe('slugify', () => {
   it('makes a short kebab-case slug', () => {
@@ -55,5 +55,32 @@ describe('INITIALS', () => {
     expect(INITIALS.test('sz1')).toBe(true)
     expect(INITIALS.test('S Z')).toBe(false)
     expect(INITIALS.test('')).toBe(false)
+  })
+})
+
+describe('initialsFrom', () => {
+  it('takes the first letter of each word of a name', () => {
+    expect(initialsFrom('Salman Zafar')).toBe('sz')
+    expect(initialsFrom('Mary Jane Watson')).toBe('mjw')
+    expect(initialsFrom('Jean-Luc Picard')).toBe('jlp')
+  })
+  it('takes the first two letters of a one-word name', () => {
+    expect(initialsFrom('Salman')).toBe('sa')
+    expect(initialsFrom('  ali ')).toBe('al')
+    expect(initialsFrom('x')).toBe('x')
+  })
+  it('ignores what cannot go into an ID and never exceeds eight characters', () => {
+    expect(initialsFrom("O'Brien")).toBe('ob')
+    expect(initialsFrom('a b c d e f g h i j')).toBe('abcdefgh')
+    expect(initialsFrom('R2 D2')).toBe('rd')
+  })
+  it('gives nothing for a name with no letters or digits it can use', () => {
+    expect(initialsFrom('')).toBe('')
+    expect(initialsFrom('سلمان')).toBe('')
+    expect(initialsFrom('---')).toBe('')
+  })
+  it('always gives something an ID accepts, or nothing', () => {
+    for (const n of ['Salman Zafar', 'x', 'Émile Zola', '李 小龍', 'a.b', '9 lives'])
+      expect(initialsFrom(n) === '' || INITIALS.test(initialsFrom(n))).toBe(true)
   })
 })

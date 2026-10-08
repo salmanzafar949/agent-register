@@ -230,7 +230,7 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
         <a class="btn ghost" href={`${baseOf(o)}/memory/${enc(t.id)}/edit`}>{hasMemory ? 'Edit memory' : 'Write memory'}</a>
         <a class="btn ghost" href={`${baseOf(o)}/mistakes/new?task=${enc(t.id)}`}>Record a mistake</a>
       </div>
-      {!me && <p class="muted small">Set your initials under You on the <a href="/">Projects page</a> to claim tasks and create entries.</p>}
+      {!me && <p class="muted small">Set your name under You on the <a href="/">Projects page</a> to claim tasks and create entries.</p>}
     </div>
   )
 }

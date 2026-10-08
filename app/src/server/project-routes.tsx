@@ -87,11 +87,10 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
 
       <h2 id="you">You</h2>
       <form method="post" action="/settings" class="row end panel">
-        <label>Initials<input type="text" name="initials" id="initials" value={config.initials} maxlength={8} required /></label>
-        <label>Name<input type="text" name="name" id="your-name" value={config.name} /></label>
+        <label>Your name<input type="text" name="name" id="your-name" value={config.name} required autocomplete="name" /></label>
         <button type="submit">Save</button>
       </form>
-      <p class="muted small">Saved with the project list. Initials are 1 to 8 letters or digits, as in task and mistake IDs.</p>
+      <p class="muted small">Shown on the cards you hold and used in the IDs of what you create. Saved with the project list.</p>
     </Layout>
   )
 }

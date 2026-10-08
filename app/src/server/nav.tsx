@@ -8,7 +8,7 @@ import { str } from '../core/parse'
 import { registerRoot } from '../core/paths'
 import { type Entry, loadRegister, statusOf } from '../core/register'
 import { type Config, type Project, hasRegister, loadConfig } from '../projects'
-import { type Opened, identity } from './context'
+import { type Opened } from './context'
 import {
   ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon,
 } from './icons'
@@ -134,7 +134,6 @@ function NavLink({ to, href, section, icon, label, count, tone }: { to: Section;
 
 /** The navigation links, the active sprint and who you are. It is drawn twice: in the sidebar and in the narrow menu. */
 function SideBody({ o, section, config, now, onList }: { o?: Opened; section?: Section; config: Config; now: Date; onList: boolean }) {
-  const me = identity(config)
   const base = o ? `/p/${enc(o.project.id)}` : ''
   const active = o?.reg.sprints.find((s) => !s.error && statusOf(s) === 'active')
   const cards = o ? buildBoard(o.reg, {}).columns.reduce((n, col) => n + col.cards.length, 0) : 0
@@ -167,7 +166,8 @@ function SideBody({ o, section, config, now, onList }: { o?: Opened; section?: S
         </section>
       )}
       <a class="side-who" href="/#you">
-        {me ? <><span class="side-label">You</span><span class="mono">{me}</span></> : <><span class="side-label">You</span><span>Set your initials</span></>}
+        <span class="side-label">You</span>
+        {config.name.trim() ? <span class="side-name">{config.name.trim()}</span> : <span>Set your name</span>}
       </a>
     </>
   )

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { INITIALS, slugify } from './core/ids'
+import { INITIALS, initialsFrom, slugify } from './core/ids'
 import { registerRoot, resolveInside } from './core/paths'
 import { FOLDERS } from './core/register'
 import { INDEX_HEADER, writeAtomic } from './core/write'
@@ -101,8 +101,20 @@ export function removeProject(id: string): void {
   saveConfig({ ...config, projects: config.projects.filter((p) => p.id !== id) })
 }
 
+/**
+ * Saves who the user is. Only the name is asked for. The initials that IDs and claims
+ * need are worked out from it the first time and then kept, so a later change of name
+ * does not change the IDs a person creates. `initials`, when given, is used as it is.
+ */
 export function setIdentity(initials: string, name: string): void {
-  const clean = initials.trim().toLowerCase()
-  if (!INITIALS.test(clean)) throw new Error('Initials must be 1 to 8 letters or digits')
-  saveConfig({ ...loadConfig(), initials: clean, name: name.trim() })
+  const config = loadConfig()
+  const given = initials.trim().toLowerCase()
+  if (given) {
+    if (!INITIALS.test(given)) throw new Error('Initials must be 1 to 8 letters or digits')
+    saveConfig({ ...config, initials: given, name: name.trim() })
+    return
+  }
+  if (!name.trim()) throw new Error('Enter your name')
+  const kept = INITIALS.test(config.initials) ? config.initials : ''
+  saveConfig({ ...config, initials: kept || initialsFrom(name) || 'me', name: name.trim() })
 }

@@ -83,11 +83,11 @@ describe('creating a task', () => {
 
   it('asks for initials first, and keeps what was typed', async () => {
     setIdentity('', 'salman')
-    expect((await get('/p/demo/tasks/new')).html).toContain('Set your initials')
+    expect((await get('/p/demo/tasks/new')).html).toContain('Set your name')
     const res = await post('/p/demo/tasks', { title: 'Typed title', tags: 'api', goal: 'Typed goal' })
     expect(res.status).toBe(400)
     const html = await res.text()
-    expect(html).toContain('Set your initials')
+    expect(html).toContain('Set your name')
     expect(html).toContain('value="Typed title"')
     expect(html).toContain('Typed goal')
     expect(loadRegister(root).tasks).toHaveLength(1)
@@ -340,10 +340,10 @@ describe('children, claiming and releasing', () => {
   it('does not claim without initials, and says to set them', async () => {
     await post(`/p/demo/tasks/${TASK_ID}/release`, { confirm: '1' })
     setIdentity('', 'salman')
-    expect((await get(`/p/demo/tasks/${TASK_ID}`)).html).toContain('Set your initials')
+    expect((await get(`/p/demo/tasks/${TASK_ID}`)).html).toContain('Set your name')
     const res = await post(`/p/demo/tasks/${TASK_ID}/claim`, {})
     expect(res.status).toBe(400)
-    expect(await res.text()).toContain('Set your initials')
+    expect(await res.text()).toContain('Set your name')
     expect(str(task().data.claimed_by)).toBe('')
   })
 
@@ -424,7 +424,7 @@ describe('mistakes', () => {
     setIdentity('', '')
     const noInitials = await post('/p/demo/mistakes', { task: TASK_ID, summary: 'Stale cache', tags: '', body })
     expect(noInitials.status).toBe(400)
-    expect(await noInitials.text()).toContain('Set your initials')
+    expect(await noInitials.text()).toContain('Set your name')
     expect(loadRegister(root).mistakes).toHaveLength(1)
     expect((await post('/p/demo/mistakes', { task: 'T-nope', summary: 's', tags: '', body })).status).toBe(400)
   })

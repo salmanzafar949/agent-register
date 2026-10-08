@@ -2,6 +2,23 @@ import { escapeRe } from './parse'
 
 export const INITIALS = /^[a-z0-9]{1,8}$/
 
+/**
+ * Initials worked out from a person's name, for IDs and claims: the first letter of each
+ * word, or the first two letters of a single word. Empty when the name has no letter or
+ * digit an ID can carry (a name written in another script, for example).
+ */
+export function initialsFrom(name: string): string {
+  const words = name
+    .normalize('NFD')
+    .toLowerCase()
+    .split(/[\s\-_]+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+  if (words.length === 0) return ''
+  if (words.length === 1) return words[0]!.slice(0, 2)
+  return words.map((w) => w[0]).join('').slice(0, 8)
+}
+
 export function slugify(title: string): string {
   const slug = title
     .toLowerCase()

@@ -74,6 +74,30 @@ describe('project pages', () => {
     expect(loadConfig().initials).toBe('sz')
   })
 
+  it('asks only for a name and works the initials out from it', async () => {
+    const html = await (await createApp().request('/')).text()
+    expect(html).not.toContain('name="initials"')
+    expect(html).not.toMatch(/Initials/i)
+    expect(html).toMatch(/<input[^>]*name="name"[^>]*required/)
+    expect((await post('/settings', { name: 'Salman Zafar' })).status).toBe(302)
+    expect(loadConfig()).toMatchObject({ initials: 'sz', name: 'Salman Zafar' })
+  })
+
+  it('keeps the initials already in use when the name is changed, so new IDs match old ones', async () => {
+    await post('/settings', { name: 'Salman' })
+    expect(loadConfig().initials).toBe('sa')
+    await post('/settings', { name: 'Salman Zafar' })
+    expect(loadConfig()).toMatchObject({ initials: 'sa', name: 'Salman Zafar' })
+  })
+
+  it('needs a name, and copes with one that has no letters an ID can use', async () => {
+    const res = await post('/settings', { name: '   ' })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('Enter your name')
+    expect((await post('/settings', { name: 'سلمان' })).status).toBe(302)
+    expect(loadConfig()).toMatchObject({ initials: 'me', name: 'سلمان' })
+  })
+
   it('explains a corrupted project list instead of crashing', async () => {
     fs.writeFileSync(configFile(), '{ nope')
     const res = await createApp().request('/')
