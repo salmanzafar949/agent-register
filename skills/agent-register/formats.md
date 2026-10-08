@@ -9,7 +9,7 @@
 | Mistake | `M-<YYYYMMDD>-<initials>-<n>` | `M-20260928-ak-1` |
 | Sprint | `S-<YYYYMMDD>-<n>` | `S-20261006-1` |
 
-`<initials>` come from AGENTS.md. `<n>` is one more than the highest number in the
+`<initials>` come from AGENTS.md (with a server, the code the server gave the person). `<n>` is one more than the highest number in the
 index for the same date and initials, starting at 1. A child's `<n>` counts the
 children of its parent; a child has no children of its own. A sprint's date is
 the day it starts and its `<n>` counts the sprints starting that day. File names
@@ -155,3 +155,14 @@ What the sprint is for.
 A log of every change to a task, one JSON object per line with `id`, `at`,
 `actor`, `type`, `task` and `data`. Tools write it. You never need to write it and
 must not edit it; you may read it to see how a task got to where it is.
+
+## Names that are not register content
+
+Inside `.register/`, a sync client with a server keeps files and folders whose
+names start with a dot (`.link.json`, `.conflicts/`) and a root file
+`SYNC-NOTES.md`. They have no format here: they get no index line, and nothing
+checks them. `SYNC-NOTES.md` is the one to read: it says what the server refused.
+See [team.md](team.md).
+
+With a server, the index files and `history/` are written by the server; the
+formats above still describe them exactly.

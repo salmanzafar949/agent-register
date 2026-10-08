@@ -4,6 +4,8 @@ A task is any request that changes files or produces something someone will use.
 Questions and discussion need no entry.
 If you have the agent-register skill, load it now and follow it. If not, the
 steps below are complete on their own.
+If .register/SYNC-NOTES.md exists (look again after you sync), read it and act
+on it before anything else, then delete it.
 
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
@@ -26,15 +28,16 @@ While working:
   next session needs that is not yet in memory. After a compaction, re-read it.
 
 When finished:
-4. Update the task file: status, artifacts, mistakes. Empty claimed_by and claimed_at.
+4. Update the task file: status, artifacts, mistakes.
 5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
    and commit: <current HEAD>.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
    with status: active, linked to this task. Its index line carries the rule in
    one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
 7. Update only this task's lines in each index.
-8. Check: index lines match the files, every linked path exists, the claim is
-   empty, commit is the current HEAD. Then sync back.
+8. Empty claimed_by and claimed_at, last. Check: index lines match the files,
+   every linked path exists, the claim is empty, commit is the current HEAD.
+   Then sync back.
 
-Initials: <your initials, e.g. sz>
-Sync: <command for your storage, e.g. rclone sync .register remote:project/.register>
+Initials: <your initials, e.g. sz; with a team server, the code it gave you>
+Sync: <command for your storage, e.g. rclone sync .register remote:project/.register, or register sync with a team server>

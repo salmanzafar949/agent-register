@@ -41,11 +41,30 @@ Do not report any of these:
 - A subtask that is not `blocked` while its parent is. The parent's block is
   never written into its subtasks.
 - No `sprints/` folder, or no `history/` folder. Both are optional.
+- Names that belong to a sync client: files and folders whose name starts with a
+  dot, at any depth (`.link.json`, `.conflicts/`), and the root file
+  `SYNC-NOTES.md`. They are not register content, so they are not unindexed,
+  malformed or broken links. Do not open `.conflicts/` as a task or a mistake.
 - No `index` in `history/`, and no index line for a history file.
 - A task with no `priority`, `sprint` or `parent`, or with any of them empty.
 - Thin or placeholder wording in a file.
 - `claimed_by` without initials, or a mistakes index line with a title instead of
   a rule. These are the older format; mention it once at the end, not per line.
+
+## In a project linked to a server
+
+If `.register/.link.json` exists, the server writes the index files and `history/`.
+A finding about an index line or a history file there is fixed by syncing
+(`register sync`, or the project's Sync command), not by editing the file: a hand
+edit is replaced at the next sync. Check again after syncing, and report only what
+is still wrong.
+
+If `.register/SYNC-NOTES.md` is there, read it and mention it in the report: it
+says the server refused something, and the user or the agent that wrote it still
+has to act. Do not delete it; deleting it says it has been read.
+
+An expired claim in a linked project is judged from the server's times, so run a
+sync before you report one.
 
 ## Report
 
@@ -67,6 +86,7 @@ Name the checks that found nothing, so the reader knows they were run.
   becomes `superseded`.
 - Never rewrite or reorder index lines you are not fixing.
 - Never edit, reorder or remove lines in `history/`.
+- In a linked project, fix index and history findings by syncing, not by hand.
 - A duplicate ID, a malformed file, an expired claim, two active sprints or a
   parent done early needs the user's decision.
   Say what the options are and wait.

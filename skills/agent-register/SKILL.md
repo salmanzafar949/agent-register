@@ -16,7 +16,12 @@ A question or a discussion needs no entry.
 A user in a hurry does not change this. It takes a minute, and a rule you did not
 read can make the whole task wrong.
 
-Run the Sync command from AGENTS.md first, if it has one.
+Run the Sync command from AGENTS.md first, if it has one. Then, if
+`.register/SYNC-NOTES.md` exists, read it and do what it says before anything
+else; delete it when you have.
+
+If `.register/.link.json` exists, this project is linked to a team server: read
+[team.md](team.md) as well. Nothing below changes; team.md adds to it.
 
 **Read**
 
@@ -74,17 +79,20 @@ Now open the source files.
 
 ## Finish
 
-1. Task file: set `status`, list `artifacts` and `mistakes`, empty `claimed_by` and
-   `claimed_at` (keep the two field names in the file).
+1. Task file: set `status`, list `artifacts` and `mistakes`. Do not empty the
+   claim yet.
 2. Memory file: write it for a reader with no chat history
    ([handoff.md](handoff.md)). Set `commit` to `git rev-parse --short HEAD`, read
    after your last commit.
 3. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
    and add a line in `artifacts/index` and `mistakes/index` for each thing you
    added. Change no other line.
-4. Check, and fix anything that fails:
+4. Empty `claimed_by` and `claimed_at` in the task file, last (keep the two field
+   names in the file). In a project with a server, a card cannot be written to
+   once you have let go of it.
+5. Check, and fix anything that fails:
    - Each of this task's index lines matches its file (title, status, date).
    - Every path in the task's `memory`, `artifacts` and `mistakes` fields exists.
    - `claimed_by` and `claimed_at` are empty.
    - The memory file's `commit` is the current HEAD.
-5. Run the Sync command, if there is one.
+6. Run the Sync command, if there is one.

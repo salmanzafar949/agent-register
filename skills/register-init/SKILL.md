@@ -13,7 +13,9 @@ missing below, and offer to run the register-check skill.
 1. **Initials** of the person the agents work for (lowercase, for example `sz`).
 2. **Storage:** keep `.register/` local and git-ignored (the default), sync it to
    shared storage with a command the team already uses, or commit it to Git. Do
-   not commit it if it may hold secrets or personal data.
+   not commit it if it may hold secrets or personal data. Only if the user says
+   their team runs an Agent Register server, there is a fourth choice: the team
+   path below.
 
 ## Steps
 
@@ -54,6 +56,33 @@ missing below, and offer to run the register-check skill.
    which parts read like history and belong in `.register/`; do not cut them
    yourself.
 
+## Optional: the team path
+
+Only when the user says their team runs a server. Without that, skip this section;
+the default stays solo, with nothing installed. Everything here uses the `register`
+command that comes with the app in this repository, installed by the user (see
+`app/README.md`, "Working with a team"). Do not install it yourself.
+
+1. The user gets a token from whoever runs the server. Never ask for it in chat and
+   never write it into a file: the user runs `register login <server address>`
+   themselves, and the command reads the token from their terminal.
+2. If `.register/` already holds files, ask the user whether the server already has
+   this project. If the operator has not imported them, they should (`project
+   import`); do not link a populated folder to a project whose files differ.
+3. Run `register link <project id>` in the project folder. It prints the user's
+   code on the server.
+4. Put that code in the block: `Initials: <the printed code>`. It is not the
+   initials the user would choose.
+5. Put `Sync: register sync` in the block.
+6. Run `register sync` once. If it reports anything, read `.register/SYNC-NOTES.md`.
+7. Offer, and do only if the user agrees, the hook that tells the agent what
+   others changed: `app/hooks/claude-code-settings.json` for Claude Code,
+   `app/hooks/other-tools.md` for other tools.
+
+The block is the same text in every mode. The skill
+[agent-register](../agent-register/SKILL.md) has a `team.md` that tells an agent
+what changes in a linked project.
+
 ## Check before you report
 
 Open each of these and confirm it, one at a time:
@@ -62,13 +91,16 @@ Open each of these and confirm it, one at a time:
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).
+- On the team path: `.register/.link.json` exists, `Initials:` is the code
+  `register link` printed, and `Sync:` is `register sync`.
 - `AGENTS.md` is 50 to 120 lines long.
 
 ## Do not
 
 - Create example tasks, memory, mistakes or sprints. The register starts empty.
 - Reword the block. Agents on other tools rely on the same text.
-- Add any tool, package or script. The register is folders and markdown.
+- Add any tool, package or script. The register is folders and markdown. On the
+  team path the user installs `register`; you only run it.
 
 ## Tell the user
 
