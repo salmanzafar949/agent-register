@@ -307,3 +307,25 @@ export function scriptProblems(html: string): string[] {
 
 /** The disk implementation over a register folder, for tests that check what a server or script left on disk. */
 export const disk = (root: string): DiskFiles => new DiskFiles(root)
+
+/** A new, migrated database that nothing else uses: an in-memory SQLite one, or a schema of its own on PostgreSQL. Closed after the file's tests. */
+export async function freshDb(backend: 'sqlite' | 'postgres'): Promise<Db> {
+  if (backend === 'sqlite') {
+    const db = await openDb(':memory:')
+    toClose.push(() => db.close())
+    return db
+  }
+  const schema = `t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
+  const admin = await openDb(POSTGRES_URL!, { migrate: false })
+  await admin.run(`CREATE SCHEMA ${schema}`)
+  const db = await openDb(POSTGRES_URL!, { schema })
+  toClose.push(async () => {
+    await db.close()
+    await admin.run(`DROP SCHEMA ${schema} CASCADE`)
+    await admin.close()
+  })
+  return db
+}
+
+/** The databases the SQL suites run on: SQLite always, PostgreSQL when TEST_POSTGRES_URL is set. */
+export const SQL_BACKENDS = BACKENDS.filter((b): b is 'sqlite' | 'postgres' => b === 'sqlite' || b === 'postgres')

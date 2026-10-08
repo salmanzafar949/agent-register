@@ -82,10 +82,11 @@ describe.each(drivers)('SQL on %s', (_name, makeEnv) => {
     it('apply only the ones not yet recorded, each in its own transaction, and leave nothing from a failed one', async () => {
       const env = await setup()
       const db = await env.open()
-      const second: Migration = { id: 2, name: 'second', up: () => ['CREATE TABLE extra_one (x INTEGER)'] }
-      const third: Migration = { id: 3, name: 'third', up: () => ['CREATE TABLE extra_two (x INTEGER)', 'THIS IS NOT SQL'] }
+      const n = MIGRATIONS.length
+      const second: Migration = { id: n + 1, name: 'second', up: () => ['CREATE TABLE extra_one (x INTEGER)'] }
+      const third: Migration = { id: n + 2, name: 'third', up: () => ['CREATE TABLE extra_two (x INTEGER)', 'THIS IS NOT SQL'] }
       await expect(migrate(db, [...MIGRATIONS, second, third])).rejects.toThrow()
-      expect((await db.all('SELECT id FROM schema_migrations ORDER BY id')).map((r) => r.id)).toEqual([1, 2])
+      expect((await db.all('SELECT id FROM schema_migrations ORDER BY id')).map((r) => r.id)).toEqual(MIGRATIONS.map((m) => m.id).concat(n + 1))
       await db.run('INSERT INTO extra_one (x) VALUES (1)')
       await expect(db.run('INSERT INTO extra_two (x) VALUES (1)')).rejects.toThrow()
     })
