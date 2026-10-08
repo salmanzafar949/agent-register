@@ -218,16 +218,19 @@ describe.skipIf(!POSTGRES_URL)('the PostgreSQL listener (skipped: set TEST_POSTG
       throw new Error('rolled back')
     })).rejects.toThrow('rolled back')
     await new Promise((r) => setTimeout(r, 500))
-    expect(heard).toEqual([])
+    // (other test files notify on the same channel at the same time; this one's rolled-back ID is 99)
+    expect(heard.filter((e) => e.id === '99')).toEqual([])
   })
 
   it('carries the project and the last event ID in a notification, and nothing of the event', async () => {
-    const { A } = await pair('postgres')
+    const { A, busA } = await pair('postgres')
+    const origin = (busA as NotifyBus).origin
     const pg = (await import('pg')).default
     const listener = new pg.Client({ connectionString: POSTGRES_URL })
     await listener.connect()
     await listener.query('LISTEN agent_register_events')
-    const got = new Promise<string>((resolve) => listener.on('notification', (m) => resolve(m.payload ?? '')))
+    // other test files notify on this channel too: this process's own notification is the one with its origin
+    const got = new Promise<string>((resolve) => listener.on('notification', (m) => { if (m.payload?.includes(origin)) resolve(m.payload) }))
     await A.as(await A.signIn(A.sz.token), '/p/demo/tasks', { form: { title: 'SECRET TITLE', goal: 'SECRET GOAL' } })
     const payload = await got
     await listener.end()
