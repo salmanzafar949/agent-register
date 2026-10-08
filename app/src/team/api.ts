@@ -142,8 +142,8 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
     const since = parseRev(c.req.query('since'), 'since') ?? 0
     const asked = c.req.query('limit')
     const limit = Math.min(parseRev(asked, 'limit') || DEFAULT_PAGE, MAX_PAGE)
-    const rows = await db.all<{ path: string; rev: number; deleted: number; changed_by: string | null; hash: string; size: number }>(
-      'SELECT path, rev, deleted, changed_by, hash, size FROM files WHERE project = ? AND rev > ? ORDER BY rev LIMIT ?',
+    const rows = await db.all<{ path: string; rev: number; deleted: number; changed_by: string | null; changed_at: number; hash: string; size: number }>(
+      'SELECT path, rev, deleted, changed_by, changed_at, hash, size FROM files WHERE project = ? AND rev > ? ORDER BY rev LIMIT ?',
       [id, since, limit + 1],
     )
     const page = rows.slice(0, limit)
@@ -151,7 +151,7 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
       project_rev: await projectRev(id),
       changes: page.map((r) => {
         const deleted = Number(r.deleted) === 1
-        return { path: r.path, rev: Number(r.rev), deleted, by: r.changed_by, ...(deleted ? {} : { hash: r.hash, size: Number(r.size) }) }
+        return { path: r.path, rev: Number(r.rev), deleted, by: r.changed_by, at: Number(r.changed_at), ...(deleted ? {} : { hash: r.hash, size: Number(r.size) }) }
       }),
       more: rows.length > limit,
       next_since: page.length > 0 ? Number(page[page.length - 1]!.rev) : since,
@@ -161,12 +161,13 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
   api.get('/p/:p/files/*', async (c) => {
     const { id } = await projectOf(c)
     const path = pathOfRequest(c, id)
-    const row = await db.get<{ content: Uint8Array; rev: number; hash: string }>('SELECT content, rev, hash FROM files WHERE project = ? AND path = ? AND deleted = 0', [id, path])
+    const row = await db.get<{ content: Uint8Array; rev: number; hash: string; changed_at: number }>('SELECT content, rev, hash, changed_at FROM files WHERE project = ? AND path = ? AND deleted = 0', [id, path])
     if (!row) throw new ApiError(404, 'file_not_found', 'There is no such file.')
     return c.body(new Uint8Array(row.content), 200, {
       'Content-Type': 'application/octet-stream',
       'X-Register-Rev': String(row.rev),
       'X-Register-Hash': row.hash,
+      'X-Register-Changed-At': String(row.changed_at),
     })
   })
 
@@ -177,19 +178,19 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
     if (!Array.isArray(asked) || asked.length === 0 || asked.some((p) => typeof p !== 'string')) throw new ApiError(400, 'bad_request', '"paths" must be a list of paths.')
     if (asked.length > MAX_READ_PATHS) throw new ApiError(400, 'too_many_paths', `Ask for at most ${MAX_READ_PATHS} paths at a time.`)
     const paths = [...new Set((asked as string[]).map(cleanPath))]
-    const files: { path: string; rev: number; hash: string; size: number; content_base64: string }[] = []
+    const files: { path: string; rev: number; hash: string; size: number; at: number; content_base64: string }[] = []
     const missing: string[] = []
     let used = 0
     let next: string[] | null = null
     for (const [i, path] of paths.entries()) {
-      const row = await db.get<{ content: Uint8Array; rev: number; hash: string; size: number }>(
-        'SELECT content, rev, hash, size FROM files WHERE project = ? AND path = ? AND deleted = 0', [id, path],
+      const row = await db.get<{ content: Uint8Array; rev: number; hash: string; size: number; changed_at: number }>(
+        'SELECT content, rev, hash, size, changed_at FROM files WHERE project = ? AND path = ? AND deleted = 0', [id, path],
       )
       if (!row) { missing.push(path); continue }
       // The first file always goes, so that a request makes progress; later ones wait for the next call when the budget is spent.
       if (files.length > 0 && used + Number(row.size) > MAX_TRANSFER_BYTES) { next = paths.slice(i); break }
       used += Number(row.size)
-      files.push({ path, rev: Number(row.rev), hash: row.hash, size: Number(row.size), content_base64: Buffer.from(row.content).toString('base64') })
+      files.push({ path, rev: Number(row.rev), hash: row.hash, size: Number(row.size), at: Number(row.changed_at), content_base64: Buffer.from(row.content).toString('base64') })
     }
     return c.json({ project_rev: await projectRev(id), files, missing, next })
   })

@@ -34,6 +34,25 @@ const demo = () => (built ??= (async () => {
 })())
 afterAll(async () => { if (built) fs.rmSync((await built).base, { recursive: true, force: true }) })
 
+describe('importing a folder that a sync client has been working in', () => {
+  it('leaves out the link file, the conflicts folder and the notes file', async () => {
+    const root = path.join(tempDir(), '.register')
+    for (const [rel, text] of Object.entries({
+      'tasks/index': '# id | title | status | last updated | path\n', '.link.json': '{}', '.conflicts/tasks/x.md.1': 'x', 'SYNC-NOTES.md': 'notes', 'artifacts/.hidden': 'h', 'artifacts/T-1/a.txt': 'a',
+    })) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+      fs.writeFileSync(path.join(root, rel), text)
+    }
+    const db = await openDb(':memory:')
+    try {
+      expect(await importFolder(db, 'p', root)).toBe(2)
+      expect(await allFiles(new SqlFiles(db, 'p'))).toEqual(['artifacts/T-1/a.txt', 'tasks/index'])
+    } finally {
+      await db.close()
+    }
+  })
+})
+
 describe('copying a register into a database and out again', () => {
   it('gives back the same files, with the same bytes and times (to the millisecond), and the same register to core', async () => {
     const { root, now } = await demo()

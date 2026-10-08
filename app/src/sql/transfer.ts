@@ -33,7 +33,8 @@ export async function importFolder(db: Db, project: string, folder: string, by =
   await createProject(db, project)
   return target.exclusive(async () => {
     if ((await target.list('')).length > 0) throw new Error(`project ${project} already has files; import into a new project ID`)
-    const paths = await allFiles(source)
+    // What a sync client keeps in a mirror for itself (dot files and folders, the notes file) is not part of the register.
+    const paths = (await allFiles(source)).filter((p) => !p.split('/').some((s) => s.startsWith('.')) && p !== 'SYNC-NOTES.md')
     for (const rel of paths) {
       at = Math.floor((await source.stat(rel))!.mtimeMs)
       await target.write(rel, await source.readBytes(rel), { by })

@@ -123,6 +123,18 @@ describe('API: reading', () => {
     expect((await call(t, t.sz.token, '/p/demo/changes?since=abc')).status).toBe(400)
   })
 
+  it('says when each file last changed, in the changes, in a read of several files and on a single read', async () => {
+    const t = await makeTeam({ now: () => 1_800_000_000_000 })
+    await put(t, t.sz.token, 'artifacts/when.md', 'x', 0)
+    const changes = (await (await call(t, t.sz.token, '/p/demo/changes?since=0&limit=1000')).json()).changes as { path: string; at: number }[]
+    expect(changes.every((c) => typeof c.at === 'number')).toBe(true)
+    expect(changes.find((c) => c.path === 'artifacts/when.md')!.at).toBe(1_800_000_000_000)
+    const read = await (await call(t, t.sz.token, '/p/demo/files:read', { method: 'POST', json: { paths: ['artifacts/when.md'] } })).json()
+    expect(read.files[0].at).toBe(1_800_000_000_000)
+    const one = await call(t, t.sz.token, '/p/demo/files/artifacts/when.md')
+    expect(one.headers.get('x-register-changed-at')).toBe('1800000000000')
+  })
+
   it('reads a file as bytes with its revision and hash, and says 404 for a missing or deleted one', async () => {
     const t = await makeTeam()
     const res = await call(t, t.sz.token, `/p/demo/files/${TASK_FILE}`)
