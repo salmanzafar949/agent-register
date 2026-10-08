@@ -8,9 +8,9 @@ export const isPostgresUrl = (spec: string): boolean => /^postgres(ql)?:\/\//i.t
  * Open a database from one string: `postgres://...` for PostgreSQL, anything else is a SQLite file path
  * (or ':memory:'). The schema is brought up to date unless `migrate: false`. The driver is loaded only now.
  */
-export async function openDb(spec: string, opts: { migrate?: boolean; schema?: string } = {}): Promise<Db> {
+export async function openDb(spec: string, opts: { migrate?: boolean; schema?: string; /** PostgreSQL only: the most connections the pool opens (default 10). */ pool?: number } = {}): Promise<Db> {
   const db = isPostgresUrl(spec)
-    ? await (await import('./postgres')).openPostgres(spec, opts.schema ? { schema: opts.schema } : {})
+    ? await (await import('./postgres')).openPostgres(spec, { ...(opts.schema ? { schema: opts.schema } : {}), ...(opts.pool ? { max: opts.pool } : {}) })
     : await (await import('./sqlite')).openSqlite(spec)
   if (opts.migrate !== false) {
     try {

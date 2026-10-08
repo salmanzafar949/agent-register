@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { hashOf } from '../src/core/parse'
 import { loadRegister } from '../src/core/register'
+import { SqlFiles } from '../src/sql/sql-files'
 import { appendEvents } from '../src/team/event-log'
 import { MISTAKE_BODY } from '../src/core/write'
 import { P, SQL_BACKENDS, mistakeFile, sprintFile, taskPath, world, type World } from './cards-helpers'
@@ -185,6 +186,28 @@ describe.each(SQL_BACKENDS)('the event log (%s)', (backend) => {
       const warnings = (await checkHealth(final, { now: new Date(w.clock.t) })).filter((x) => x.kind === 'index-out-of-date' || x.kind === 'not-indexed' || x.kind === 'missing-file')
       expect(warnings).toEqual([])
     })
+  })
+})
+
+describe.each(SQL_BACKENDS)('reads (%s)', (backend) => {
+  it('load pages and API reads without taking the project\'s write lock', async () => {
+    const w = await world([{ id: id(1), memory: true }, { id: id(2) }], { backend })
+    const cookie = await w.t.signIn(w.t.sz.token)
+    const spy = vi.spyOn(SqlFiles.prototype, 'exclusive')
+    try {
+      for (const url of ['/p/demo/board', '/p/demo/tasks', `/p/demo/tasks/${id(1)}`, '/p/demo/memory', '/p/demo/health', '/p/demo/sprints', '/']) {
+        expect((await w.t.as(cookie, url)).status, url).toBe(200)
+      }
+      for (const url of [`${P}/changes?since=0`, `${P}/rev`, `${P}/events`, `${P}/inbox`, `${P}/files/${taskPath(id(1))}`]) {
+        expect((await w.api(w.t.sz, url)).status, url).toBe(200)
+      }
+      expect(spy).not.toHaveBeenCalled()
+      // a write does
+      await w.api(w.t.sz, `${P}/cards/${id(1)}/take`, { method: 'POST', agent: 'a' })
+      expect(spy).toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

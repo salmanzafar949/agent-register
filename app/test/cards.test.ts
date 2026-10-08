@@ -1,0 +1,116 @@
+// Core's card helpers: which card a path is, whether a card can be taken, which is next, which rules apply, and
+// keeping index lines in step with files. The ones that read or write a register run on every place one can be kept.
+import { describe, expect, it } from 'vitest'
+import {
+  CardRefusal, checkEntryText, checkTake, classifyPath, pickNext, refreshIndexFor, rulesFor, taskNameParts,
+} from '../src/core/cards'
+import { loadRegister } from '../src/core/register'
+import { BACKENDS, HEADER, makeFx } from './helpers'
+import { memoryFile, mistakeFile, register, sprintFile, taskPath } from './cards-helpers'
+
+const id = (n: number | string) => `T-20261001-sz-${n}`
+const NOW = new Date('2026-10-08T10:00:00Z')
+
+describe('classifyPath', () => {
+  it('says what a register path is', () => {
+    const k = (p: string) => classifyPath(p).kind
+    expect(k('tasks/T-1-x.md')).toBe('task')
+    expect(k('memory/T-1.md')).toBe('memory')
+    expect(k('mistakes/M-1-x.md')).toBe('mistake')
+    expect(k('sprints/S-1-x.md')).toBe('sprint')
+    expect(k('artifacts/T-1/report.md')).toBe('artifact')
+    expect(k('artifacts/loose.bin')).toBe('artifact')
+    for (const f of ['tasks', 'memory', 'mistakes', 'artifacts', 'sprints']) expect(k(`${f}/index`)).toBe('index')
+    expect(k('history/T-1.ndjson')).toBe('history')
+    for (const p of ['README.md', 'tasks/x.txt', 'tasks/.md', 'tasks/sub/x.md', 'artifacts', 'tasks', 'other/x.md', 'tasks/.hidden.md', 'artifacts/.x']) expect(k(p), p).toBe('other')
+    expect(classifyPath('memory/T-1.md').name).toBe('T-1')
+  })
+
+  it('reads a task ID from a file name', () => {
+    expect(taskNameParts('T-20261001-sz-1-fix-login')).toEqual({ id: 'T-20261001-sz-1', code: 'sz' })
+    expect(taskNameParts('T-20261001-sz-12')).toEqual({ id: 'T-20261001-sz-12', code: 'sz' })
+    expect(taskNameParts('T-20261001-ab12-3.4-sub')).toEqual({ id: 'T-20261001-ab12-3.4', code: 'ab12', parent: 'T-20261001-ab12-3' })
+    for (const bad of ['fix-login', 'T-2026-sz-1', 'T-20261001-sz', 'T-20261001-SZ-1', 'T-20261001-sz-1.2.3x']) expect(taskNameParts(bad), bad).toBeUndefined()
+  })
+})
+
+describe('checkEntryText', () => {
+  it('accepts a good entry and says what is wrong with a bad one', () => {
+    const good = checkEntryText('task', `---\nid: a\ntitle: t\nstatus: open\n---\nbody\n`)
+    expect(good).toMatchObject({ ok: true, body: 'body\n' })
+    const bad = (kind: 'task' | 'memory' | 'mistake' | 'sprint', raw: string) => (checkEntryText(kind, raw) as { reason: string }).reason
+    expect(bad('task', 'x')).toMatch(/no front matter/)
+    expect(bad('task', '---\nid: [\n---\n')).toMatch(/cannot be parsed/)
+    expect(bad('task', '---\nid: a\n---\n')).toMatch(/missing required field: title, status/)
+    expect(bad('task', '---\nid: a\ntitle: t\nstatus: soon\n---\n')).toMatch(/unknown status: soon/)
+    expect(bad('memory', '---\nagent: x\n---\n')).toMatch(/missing required field: task/)
+    expect(bad('mistake', '---\nid: m\ntask: t\nstatus: odd\n---\n')).toMatch(/unknown status/)
+    expect(bad('sprint', '---\nid: s\nname: n\nstatus: odd\n---\n')).toMatch(/unknown status/)
+    expect(checkEntryText('mistake', '---\nid: m\ntask: t\n---\n').ok).toBe(true)
+  })
+})
+
+describe.each(BACKENDS)('card decisions over a register (%s)', (backend) => {
+  const make = async (cards: Parameters<typeof register>[0], extra: Record<string, string> = {}) => {
+    const fx = makeFx(backend, register(cards, extra))
+    return { fx, reg: await loadRegister(fx.files) }
+  }
+
+  it('checkTake says why a card cannot be taken', async () => {
+    const { reg } = await make([
+      { id: id(1), by: 'x/ak', at: '2026-10-08T09:00:00Z' }, { id: id(2), status: 'done' }, { id: id(3), status: 'blocked' },
+      { id: `${id(3)}.1`, parent: id(3) }, { id: id(4) },
+    ])
+    const code = (cid: string, who = 'me/sz') => { try { checkTake(reg, cid, who, NOW); return 'ok' } catch (e) { return (e as CardRefusal).code } }
+    expect(code(id(1))).toBe('held')
+    expect(code(id(1), 'x/ak')).toBe('ok')
+    expect(code(id(2))).toBe('finished')
+    expect(code(`${id(3)}.1`)).toBe('blocked_by_parent')
+    expect(code(id(3))).toBe('ok') // a blocked card is not blocked through a parent
+    expect(code(id(4))).toBe('ok')
+    expect(code(id(9))).toBe('card_not_found')
+  })
+
+  it('pickNext follows the active sprint, then the backlog, in board order', async () => {
+    const { reg } = await make([
+      { id: id(1) }, { id: id(2), sprint: 'S-1' }, { id: id(3), sprint: 'S-1', priority: 'high' }, { id: id(4), by: 'x/ak', at: '2026-10-08T09:30:00Z', sprint: 'S-1' },
+    ], { 'sprints/S-1-a.md': sprintFile('S-1') })
+    expect(pickNext(reg, { who: 'me/sz', now: NOW })?.id).toBe(id(3))
+    expect(pickNext(reg, { who: 'me/sz', now: NOW, sprint: 'backlog' })?.id).toBe(id(1))
+    expect(pickNext(reg, { who: 'me/sz', now: NOW, tags: ['none'] })).toBeUndefined()
+  })
+
+  it('rulesFor returns the active rules whose tags match, ignoring case', async () => {
+    const { reg } = await make([{ id: id(1), tags: ['Auth'] }], {
+      'mistakes/M-1-a.md': mistakeFile('M-1', id(1), ['auth']),
+      'mistakes/M-2-a.md': mistakeFile('M-2', id(1), ['auth'], 'promoted'),
+      'mistakes/M-3-a.md': mistakeFile('M-3', id(1), ['db']),
+    })
+    expect(rulesFor(reg, reg.tasks[0]!).map((r) => r.id)).toEqual(['M-1'])
+  })
+
+  it('refreshIndexFor brings lines up to date, removes the lines of missing files, and writes nothing when they are right', async () => {
+    const { fx } = await make([{ id: id(1), memory: true }])
+    // an agent edits the task and adds a memory file and an artifact without touching any index
+    await fx.put(taskPath(id(1), 'card'), (await fx.read(taskPath(id(1), 'card'))).replace('status: open', 'status: in review').replace('claimed_by: ', 'claimed_by: x/sz'))
+    await fx.put(`memory/${id(2)}.md`, memoryFile(id(2)))
+    await fx.put(`artifacts/${id(1)}/r.md`, '# r')
+    const paths = [taskPath(id(1), 'card'), `memory/${id(2)}.md`, `artifacts/${id(1)}/r.md`, 'tasks/gone.md']
+    await refreshIndexFor(fx.files, paths, '2026-10-08')
+    expect(await fx.read('tasks/index')).toContain(`${id(1)} | Card ${id(1)} | in review (x/sz) | 2026-10-01 | ${taskPath(id(1), 'card')}`)
+    expect(await fx.read('artifacts/index')).toContain(`${id(1)} | r.md | file | 2026-10-08 | artifacts/${id(1)}/r.md`)
+    // a memory file for a task that is not there has no title to show: the ID stands in
+    expect(await fx.read('memory/index')).toContain(`${id(2)} | ${id(2)} | claude-code | 2026-10-01 | memory/${id(2)}.md`)
+    const before = { tasks: await fx.read('tasks/index'), art: await fx.read('artifacts/index'), mem: await fx.read('memory/index') }
+    const rev = fx.files.revisions ? await fx.files.currentRev() : 0
+    await refreshIndexFor(fx.files, paths, '2026-10-09')
+    expect({ tasks: await fx.read('tasks/index'), art: await fx.read('artifacts/index'), mem: await fx.read('memory/index') }).toEqual(before)
+    if (fx.files.revisions) expect(await fx.files.currentRev()).toBe(rev)
+    // removing the files removes their lines
+    await fx.remove(`artifacts/${id(1)}/r.md`)
+    await fx.remove(`memory/${id(2)}.md`)
+    await refreshIndexFor(fx.files, [`artifacts/${id(1)}/r.md`, `memory/${id(2)}.md`], '2026-10-09')
+    expect(await fx.read('artifacts/index')).toBe(HEADER)
+    expect(await fx.read('memory/index')).not.toContain(id(2))
+  })
+})

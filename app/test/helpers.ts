@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll } from 'vitest'
+import { afterAll, onTestFinished } from 'vitest'
 import { DiskFiles } from '../src/core/disk-files'
 import type { AppendOptions, Change, DirEntry, FileStat, RegisterFiles, RemoveOptions, WriteOptions, WriteResult } from '../src/core/files'
 import type { Db } from '../src/sql/db'
@@ -310,19 +310,30 @@ export const disk = (root: string): DiskFiles => new DiskFiles(root)
 
 /** A new, migrated database that nothing else uses: an in-memory SQLite one, or a schema of its own on PostgreSQL. Closed after the file's tests. */
 export async function freshDb(backend: 'sqlite' | 'postgres'): Promise<Db> {
+  // Closed when the test that asked for it is over, or after the file's tests when it was asked for outside one:
+  // a PostgreSQL server only has so many connections, and every test file runs at once.
+  const later = (close: () => Promise<void>) => {
+    try {
+      onTestFinished(close)
+    } catch {
+      toClose.push(close)
+    }
+  }
   if (backend === 'sqlite') {
     const db = await openDb(':memory:')
-    toClose.push(() => db.close())
+    later(() => db.close())
     return db
   }
   const schema = `t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
-  const admin = await openDb(POSTGRES_URL!, { migrate: false })
+  const admin = await openDb(POSTGRES_URL!, { migrate: false, pool: 1 })
   await admin.run(`CREATE SCHEMA ${schema}`)
-  const db = await openDb(POSTGRES_URL!, { schema })
-  toClose.push(async () => {
+  await admin.close()
+  const db = await openDb(POSTGRES_URL!, { schema, pool: 3 })
+  later(async () => {
     await db.close()
-    await admin.run(`DROP SCHEMA ${schema} CASCADE`)
-    await admin.close()
+    const drop = await openDb(POSTGRES_URL!, { migrate: false, pool: 1 })
+    await drop.run(`DROP SCHEMA ${schema} CASCADE`)
+    await drop.close()
   })
   return db
 }

@@ -164,6 +164,48 @@ describe('the real server', () => {
     expect(col).toContain('End to end card')
   })
 
+  it('shows a move made by one signed-in person in the other person\'s event stream, and the stream resumes from an event ID', async () => {
+    const a = await signIn('sz')
+    const b = await signIn('ak')
+    expect(a).not.toBe(b) // two sessions, two cookie jars
+    const made = await page(a, '/p/demo/tasks', { method: 'POST', body: new URLSearchParams({ title: 'Live card', goal: 'Moves' }) })
+    const card = made.headers.get('location')!
+
+    const listen = async (headers: Record<string, string>) => {
+      const abort = new AbortController()
+      const res = await fetch(`${base}/p/demo/events`, { headers: { cookie: b, ...headers }, signal: abort.signal })
+      expect(res.headers.get('content-type')).toContain('text/event-stream')
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let text = ''
+      const until = async (want: string) => {
+        const deadline = Date.now() + 5000
+        while (!text.includes(want)) {
+          if (Date.now() > deadline) throw new Error(`never saw ${want} in ${text}`)
+          const chunk = await Promise.race([reader.read(), new Promise<undefined>((r) => setTimeout(r, 200))])
+          if (chunk && !chunk.done) text += decoder.decode(chunk.value, { stream: true })
+        }
+        return text
+      }
+      return { until, text: () => text, close: () => abort.abort() }
+    }
+
+    const live = await listen({})
+    await live.until(': connected')
+    const move = await page(a, `${card}/move`, { method: 'POST', body: new URLSearchParams({ status: 'in review', confirm: '1', back: '/p/demo/board' }) })
+    expect(move.status).toBe(302)
+    await live.until('"to":"in review"')
+    const id = Number(/"to":"in review"[^\n]*\nid: (\d+)/.exec(live.text())![1])
+    expect(JSON.parse(/data: (.*"to":"in review".*)/.exec(live.text())![1]!).actor).toBe('salman-zafar/sz')
+    live.close()
+
+    // a client that was away asks again from the event before, and gets that one move and nothing older
+    const back = await listen({ 'last-event-id': String(id - 1) })
+    await back.until('"to":"in review"')
+    expect(back.text()).not.toContain('"type":"created"')
+    back.close()
+  })
+
   it('round-trips a file over the API with revisions and conflicts, and a batch is all or nothing', async () => {
     const created = await api('sz', '/p/demo/files/artifacts/e2e/note.md', { method: 'PUT', body: 'one', headers: { 'if-match-rev': '0' }, agent: 'claude-code' })
     expect(created.status).toBe(201)
