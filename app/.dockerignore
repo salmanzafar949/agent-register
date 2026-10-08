@@ -1,0 +1,22 @@
+# Nothing here goes into the image. The Dockerfile copies only package files, bin/ and src/.
+.git
+.gitignore
+.register
+.env
+.env.*
+!.env.example
+node_modules
+test
+scripts
+hooks
+coverage
+*.db
+*.db-wal
+*.db-shm
+*.arbak
+*.partial
+*.log
+.DS_Store
+Dockerfile
+compose.yaml
+README.md
