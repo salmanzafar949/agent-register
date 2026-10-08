@@ -253,6 +253,142 @@ app), `connect-src 'none'`, no forms, and images and fonts only from `data:` or
 The app makes no outbound requests and loads no
 fonts, styles or scripts from anywhere else.
 
+## Server mode
+
+Local mode (everything above) is one person on one machine, with plain files. Server mode is for a team: the
+projects, their register files and the people who may use them live in a SQL database, and the same board is
+served over it to people who sign in. A JSON API is there for a sync client that does not exist yet. Nothing about
+local mode changes; it needs no database and does not load a database driver.
+
+### Start it on SQLite in three commands
+
+SQLite needs Node 22.5 or later (it uses the `node:sqlite` module that comes with Node).
+
+    cd app && npm install
+    export AGENT_REGISTER_DB=./team.db
+    npm run -s register-server -- user add "Your Name"          # prints your code and a token, once
+    npm run -s register-server -- project add web-app "Web app"
+    npm run -s register-server -- project member add web-app <your code>
+    npm run -s register-server -- project import web-app /path/to/project/.register
+    npm run -s register-server -- serve
+
+Open http://localhost:4747, paste the token, and the project is on the board. (`npm run -s register-server` is
+the same program as the `register-server` command that `package.json` declares as a `bin`.) The database is
+created and brought up to date by any command; `migrate` does only that and says what it applied.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `migrate` | Bring the schema up to date. |
+| `serve` | Start the server. |
+| `user add <name>` | Add a person. Prints their code and a first token, once. |
+| `user list`, `user disable <code>` | List people. Disabling refuses their tokens and sessions from then on; what they wrote keeps their name. |
+| `token add <code> [label]` | Another token for a person, printed once. `token list [code]` shows IDs, labels and last use, never tokens. |
+| `token revoke <token id>` | Refuse a token from now on. |
+| `project add <id> <name>` | Add an empty project. The ID is lowercase letters, digits and hyphens. |
+| `project list` | Projects, their revision and members. |
+| `project member add\|remove <project> <code>` | Who may see a project. |
+| `project import <id> <folder>` | Copy a `.register/` folder (or a project root that has one) into a project, made if missing. The project must have no files yet. |
+| `project export <id> <folder>` | Write a project out as a `.register/` folder. The folder must be empty. |
+
+Exit codes: 0 done, 1 failed (the reason is on stderr), 2 used wrongly.
+
+### Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `AGENT_REGISTER_DB` | Required. A SQLite file path, or a `postgres://` URL. |
+| `PORT` | Default 4747. |
+| `HOST` | Default `127.0.0.1`. A team sets `0.0.0.0` on purpose to listen on every interface. |
+| `AGENT_REGISTER_ALLOWED_HOSTS` | Comma-separated host names the server answers to, besides `localhost`, `127.0.0.1` and `[::1]`, with no ports (`board.example.com`). Required when `HOST` is not loopback. A request for any other host name is refused, which is what stops another site pointing a name at the server. |
+| `AGENT_REGISTER_PUBLIC_URL` | The address people use, for example `https://board.example.com`, when a reverse proxy ends TLS in front. Its host must be in the allowed list. Cookies are marked `Secure` when it is https, and the same-origin check accepts that origin. |
+| `AGENT_REGISTER_TRUST_PROXY` | `1` to take the client address (for rate limiting) from the last `X-Forwarded-For` entry. Only behind a proxy of your own; otherwise anyone could choose their own address. |
+
+Every value is checked when the server starts, and a wrong one stops it with a message that says which and why.
+The server does not terminate TLS. Over plain http, tokens and cookies cross the network readable: put a proxy
+with https in front of it before anyone uses it beyond a trusted network.
+
+### People, tokens and projects
+
+- A **person** has a name and a short **code** of 2 to 8 lowercase letters or digits, worked out from the name's
+  initials and made unique by adding a digit (`sz`, then `sz2`). The code takes the place of initials in the IDs
+  of tasks and mistakes people create and in claims, which are written `<name>/<code>`, for example
+  `salman-zafar/sz`. An agent's identity is `<agent>/<code>`, for example `claude-code/sz`.
+- A **token** is `agr_` and 43 URL-safe characters (32 random bytes). It is shown once, when made; only its
+  SHA-256 is stored, and it is compared in constant time. It signs in on the web and is sent as
+  `Authorization: Bearer` to the API. A person may have several, one per tool or machine, and each can be
+  revoked alone. Tokens are never written to a log.
+- A person sees and may use only the projects they are a **member** of. A project they are not in is answered
+  exactly as one that does not exist.
+- The web sign-in exchanges a token for a **session cookie**: `HttpOnly`, `SameSite=Strict`, `Path=/`, and
+  `Secure` when the public address is https. A session ends after 7 days unused, is renewed while in use, and
+  never lasts more than 30 days. Because the cookie is `SameSite=Strict`, opening a link to the board from
+  another site (a chat message, say) shows the sign-in page once; signing in goes on to the page linked.
+- Failed sign-ins (10 in 15 minutes) and failed API tokens (20 in 15 minutes) from one address are refused
+  with 429 until the oldest ages out. The counters are in memory and restart with the server.
+
+### What is different from local mode
+
+- Pages that only make sense on one machine are not there and nothing links to them: the folder picker, adding
+  a project by folder, creating `.register/`, the `.gitignore` and `.memory/` steps, taking a project off the
+  list, and the "You" form. Projects are made with `register-server`; a person's name and code are theirs from
+  `user add`.
+- Every page and every POST needs a session. An unsigned page request goes to the sign-in page; an unsigned POST
+  gets 401. The host check, the same-origin check on POSTs, the content security policy and the one script all
+  apply as before. The pages are sent with `Cache-Control: no-store`.
+- Writes made in the app are recorded in the file rows under the person (`salman-zafar/sz`) and in the card's
+  history.
+- There is no file watcher, because every change goes through the server, and no Git stale-memory check, because
+  there is no project folder to ask. The Overview page shows `database project <id>` where it shows a folder.
+- A page is drawn from a consistent read of the project: the read holds the project's write lock for its
+  duration, so heavy use of one big project serialises its page loads and writes.
+- Other people's changes do not appear on an open board until it is reloaded.
+
+### The JSON API
+
+Versioned under `/api/v1`, for a sync client. Send `Authorization: Bearer <token>` and name the agent in
+`X-Agent` (letters, digits and hyphens, up to 40; default `agent`; lowercased); the author recorded is
+`<agent>/<code>`. Every error is `{"error": {"code": "...", "message": "..."}}`. The API reads no cookies and
+sends no CORS headers, so a page on another site cannot use it. Paths are canonicalised (`normalizePath`); one
+that leaves the register is `bad_path`. A project the caller is not in is `project_not_found`.
+
+| Route | Answer |
+| --- | --- |
+| `GET /me` | 200 `{person: {name, code}, agent, by}` |
+| `GET /projects` | 200 `{projects: [{id, name, rev}]}` |
+| `GET /p/:p/rev` | 200 `{rev}` |
+| `GET /p/:p/changes?since=N&limit=M` | 200 `{project_rev, changes: [{path, rev, deleted, by, hash, size}], more, next_since}`, oldest first, at most 1000 (default 500) |
+| `GET /p/:p/files/<path>` | 200 the bytes, with `X-Register-Rev` and `X-Register-Hash`; 404 `file_not_found` when missing or deleted |
+| `POST /p/:p/files:read` `{paths}` | 200 `{project_rev, files: [{path, rev, hash, size, content_base64}], missing, next}`; at most 100 paths and about 8 MB of content per call; `next` is the paths still to ask for, or null |
+| `PUT /p/:p/files/<path>` with `If-Match-Rev: N` | 201 created (N = 0) or 200 replaced: `{path, rev, hash, size}` |
+| `DELETE /p/:p/files/<path>` with `If-Match-Rev: N` | 200 `{path, rev, deleted}`; 404 `file_not_found` |
+| `POST /p/:p/batch` `{ops: [{op: "put", path, content \| content_base64, if_rev}, {op: "delete", path, if_rev}]}` | 200 `{results, project_rev}`; all of it happens or none |
+
+`If-Match-Rev` is the file's revision when the caller read it, `0` meaning "the file must not exist". A write
+that finds another revision is `409 conflict`, with `current_rev` (0 if the file is missing), `current_hash` and
+`project_rev` beside the error, and writes nothing. In a batch the error also says which operation failed
+(`failed: {index, path}`) and nothing in the batch is applied. A file may not be larger than 5 MB, a batch
+carries at most 8 MB and 100 operations, and a path may not repeat in one batch.
+
+Other codes: 400 `bad_request`, `bad_path`, `bad_agent`, `too_many_paths`, `too_many_ops`, `duplicate_path`;
+401 `unauthorized` (no token) and `invalid_token` (unknown, revoked, or the person is disabled: the answer is the
+same); 403 for a write the server refuses (none are refused yet); 404 `project_not_found`, `file_not_found`,
+`not_found`; 409 `conflict`, `path_conflict` (a file under a file, or on a folder); 413 `too_large`; 428
+`rev_required`; 429 `rate_limited`; 500 `server_error`.
+
+Every write, from the API and from the board, passes through one function, `authorizeWrite` in
+`src/team/write-guard.ts`. It allows every write by a member today.
+
+### Not built yet
+
+- Locks granted by the server. A card's `claimed_by` is still text in its file, written by whoever writes the
+  file; the API does not stop one person writing a card another holds.
+- The event log, subscriptions and cursors, and live updates between people.
+- Taking, releasing and refreshing a card, and "next card", over the API.
+- The sync client, and the Dockerfile and backup guide.
+- Several server processes on one database have not been exercised beyond the database's own locking.
+
 ## Try it with demo data
 
     npm run demo -- /path/to/an/empty/folder
