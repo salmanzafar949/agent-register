@@ -207,9 +207,16 @@ One self-hosted process: the board UI, a JSON API and the event stream.
     stream polls the events table.
   - MySQL or SQL Server can be added behind the same layer later; neither has a
     notify feature, so they would poll like SQLite.
-- **Tables:** projects, tasks, memory, mistakes, artifacts, sprints, events,
-  subscriptions, tokens. Task front matter is stored as columns for what the board
-  filters on and JSON for the rest, so a new field does not need a migration.
+- **What is stored:** the register's files themselves. One table holds each
+  project's files (path, content, revision, changed at, changed by), so the
+  database is the same register that sits on disk, and one set of code reads,
+  checks and writes it in every mode. Beside it: projects, people and their
+  tokens, locks, events, subscriptions and webhooks. The board's filters work on
+  the files as loaded, as they do today; nothing is duplicated into columns that
+  could drift from the file.
+- **Why files in the database and not rows per task:** the formats are the
+  product. Storing them unchanged means sync is file by file, a mirror is exact,
+  and a team can leave the server at any time with a complete `.register/`.
 
 ## Board
 
