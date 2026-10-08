@@ -22,6 +22,9 @@ function under(dir: string): [string, string] {
   return [`${dir}/`, `${dir}0`]
 }
 
+/** A write that cannot be made because of what is at that path: under a file, or on a folder. Not a stale revision. */
+export class PathBlockedError extends Error {}
+
 const text = (bytes: Uint8Array): string => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8')
 
 /**
@@ -211,11 +214,11 @@ export class SqlFiles implements RegisterFiles {
     if (ancestors.length > 0) {
       const marks = ancestors.map(() => '?').join(', ')
       const file = await tx.get<{ path: string }>(`SELECT path FROM files WHERE project = ? AND deleted = 0 AND path IN (${marks})`, [this.project, ...ancestors])
-      if (file) throw new Error(`${file.path} is a file, so ${rel} cannot be inside it`)
+      if (file) throw new PathBlockedError(`${file.path} is a file, so ${rel} cannot be inside it`)
     }
     const [from, to] = under(path)
     if (await tx.get('SELECT 1 AS one FROM files WHERE project = ? AND deleted = 0 AND path >= ? AND path < ? LIMIT 1', [this.project, from, to])) {
-      throw new Error(`${rel} is a folder`)
+      throw new PathBlockedError(`${rel} is a folder`)
     }
     const current = await this.fileRow(tx, path)
     this.compare(current, rel, opts)
