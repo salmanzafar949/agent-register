@@ -9,7 +9,7 @@ optional: the convention is plain files and works without it.
     npm install
     npm start
 
-Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later.
+Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later (server mode with SQLite needs 22.5).
 
 ## Use it
 
@@ -467,8 +467,7 @@ The implementations:
 
 `npm run sql:import -- <register folder> <sqlite file> <project id>` and
 `npm run sql:export -- <sqlite file> <project id> <folder>` copy a register into a SQLite
-database and back, for trying `SqlFiles` by hand. They are developer tools until the
-server mode exists.
+database and back, for trying `SqlFiles` by hand. They are developer tools; `register-server project import` and `export` do the same for a server.
 
 The shared core suites run on disk, memory and SQLite in every run. Set
 `TEST_POSTGRES_URL` (a connection string to a throwaway database) to run them, and the
