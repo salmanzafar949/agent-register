@@ -341,9 +341,15 @@ with https in front of it before anyone uses it beyond a trusted network.
   history.
 - There is no file watcher, because every change goes through the server, and no Git stale-memory check, because
   there is no project folder to ask. The Overview page shows `database project <id>` where it shows a folder.
-- A page is drawn from a consistent read of the project: the read holds the project's write lock for its
-  duration, so heavy use of one big project serialises its page loads and writes.
-- Other people's changes do not appear on an open board until it is reloaded.
+- A page is drawn from a consistent read of the project that takes no write lock: it notes the project's
+  revision, reads, and reads again if a write landed in between (after a few tries it waits its turn as a unit of
+  work). A slow page never holds up a writer, and a writer never shows a page half a change.
+- The board's Claim, Release and "Take over expired claim" buttons use the same operations as the API (below), so a
+  lock is granted by the server and two people cannot both take a card. The card page lists who is watching it, and
+  has Watch and Stop watching buttons.
+- An open board hears of other people's changes at once: the browser's event stream reads the project's event log,
+  so a move by one person or agent appears on another person's board without a reload, and a stream that was cut
+  resumes from the last event it had.
 
 ### The JSON API
 
@@ -364,6 +370,16 @@ that leaves the register is `bad_path`. A project the caller is not in is `proje
 | `PUT /p/:p/files/<path>` with `If-Match-Rev: N` | 201 created (N = 0) or 200 replaced: `{path, rev, hash, size}` |
 | `DELETE /p/:p/files/<path>` with `If-Match-Rev: N` | 200 `{path, rev, deleted}`; 404 `file_not_found` |
 | `POST /p/:p/batch` `{ops: [{op: "put", path, content \| content_base64, if_rev}, {op: "delete", path, if_rev}]}` | 200 `{results, project_rev}`; all of it happens or none |
+| `POST /p/:p/cards/:id/take` | 200 `{card, rules, rev}`; 409 `held`, `blocked_by_parent`, `finished`; 404 `card_not_found` |
+| `POST /p/:p/cards/:id/release` `{status?, keep_watching?}` | 200 `{card, rules, rev}`; 403 `not_holder`; 422 `bad_status`; 409 `unfinished_children` |
+| `POST /p/:p/cards/:id/refresh` | 200 `{card, rules, rev}`; 403 `not_holder` |
+| `POST /p/:p/next` `{tags?, sprint?, include_subtasks?, parent?}` | 200 like `take`, or 204 when nothing is free |
+| `POST /p/:p/cards/:id/subscribe`, `.../unsubscribe` | 200 `{subscribed, card}`; 404 `card_not_found` |
+| `GET /p/:p/cards/:id/subscribers` | 200 `{card, subscribers: [{person, code, agent, by, cursor, since}]}` |
+| `GET /p/:p/inbox?limit=N` | 200 `{events, more, ack_through}`: what changed on the cards the caller watches |
+| `POST /p/:p/inbox/ack` `{through}` | 200 `{acknowledged, subscriptions_moved}`; 400 `bad_request` |
+| `GET /p/:p/events?since=N&limit=M` | 200 `{events, more, next_since, last_event_id, project_rev}`, at most 500 (default 100) |
+| `GET /p/:p/events/stream` | server-sent events, resumable with `Last-Event-ID` or `?since=` |
 
 `If-Match-Rev` is the file's revision when the caller read it, `0` meaning "the file must not exist". A write
 that finds another revision is `409 conflict`, with `current_rev` (0 if the file is missing), `current_hash` and
@@ -373,21 +389,109 @@ carries at most 8 MB and 100 operations, and a path may not repeat in one batch.
 
 Other codes: 400 `bad_request`, `bad_path`, `bad_agent`, `too_many_paths`, `too_many_ops`, `duplicate_path`;
 401 `unauthorized` (no token) and `invalid_token` (unknown, revoked, or the person is disabled: the answer is the
-same); 403 for a write the server refuses (none are refused yet); 404 `project_not_found`, `file_not_found`,
-`not_found`; 409 `conflict`, `path_conflict` (a file under a file, or on a folder); 413 `too_large`; 428
-`rev_required`; 429 `rate_limited`; 500 `server_error`.
+same); 403 for a write the server refuses (the write rule, below); 404 `project_not_found`, `file_not_found`,
+`card_not_found`, `not_found`; 409 `conflict`, `path_conflict` (a file under a file, or on a folder); 413
+`too_large`; 422 `malformed`; 428 `rev_required`; 429 `rate_limited`; 500 `server_error`.
 
-Every write, from the API and from the board, passes through one function, `authorizeWrite` in
-`src/team/write-guard.ts`. It allows every write by a member today.
+### Locks and card operations
+
+An agent should send the same `X-Agent` on every call: a lock belongs to the exact `<agent>/<code>`, so `claude-code` and
+`claude-code-2` are two holders. A lock is still `claimed_by` and `claimed_at` in the task file, so every mirror of the register shows it. What the
+server adds is that taking it is **atomic and enforced**. The four operations run as one unit of work on the
+project, with the server's clock.
+
+- **`take`** succeeds only if the card exists, is not `done` or `dropped`, is not blocked through its parent, and
+  is unheld or its lock has expired (4 hours since the latest of `claimed_at` and the last change to the task or
+  its memory; the same rule as the health page). It writes `claimed_by` as `<agent>/<code>` and `claimed_at`; a
+  card that was `open` becomes `in progress`; taking over an expired lock writes the takeover note into the memory
+  file; holding the card already is a success that refreshes the lock. It also subscribes the caller to the card.
+  The answer carries the card (`id`, `title`, `status`, `tags`, `sprint`, `parent`, `claimed_by`, `claimed_at`,
+  `task_path`, `memory_path` (the card's own, or its parent's for a subtask with none) and `memory_exists`), the
+  project `rev`, and the **active mistake rules** that share a tag with the card (`id`, `rule`, `tags`, `path`), so an
+  agent is handed its lessons with the card. A superseded or promoted mistake is not one. Matching ignores case; a
+  card with no tags gets no rules. Twenty parallel `take` calls give one 200 and nineteen `409 held`, each naming
+  the holder, since and when the lock runs out (`held_by`, `since`, `expires_at`).
+- **`release`** is for the holder. `status` sets the status in the same step (`in review`, `done`, `open` ...; a
+  parent cannot be `done` with an unfinished subtask). It ends the caller's subscription unless `keep_watching` is
+  true.
+- **`refresh`** extends the holder's lock.
+- **`next`** picks the best free card for the caller and takes it in the same step. Free means `open` or
+  `in progress` with no lock or an expired one, and not blocked through its parent: cards that are `in review`, or
+  blocked in their own right, are not offered. Order: cards in the **active sprint** first, then the **backlog**;
+  within each, the board's order (priority, then most recently updated). A card in a sprint that is not active is
+  offered only when `sprint` names that sprint. `tags` **requires** a match: only cards carrying at least one of
+  the tags (ignoring case) are considered, and there is no fallback to others. `include_subtasks: false` leaves
+  subtasks out; `parent` offers only subtasks of that card. 204 means nothing is free.
+
+A subtask blocked through its parent is worked out, never written: unblocking the parent makes it takeable with no
+change to its file.
+
+### The write rule
+
+For writes through the API (`PUT`, `DELETE`, `batch`), decided inside the unit of work that makes the write, so the
+check and the write cannot be separated (`src/team/write-guard.ts`):
+
+- A card's **task file** and **memory file** may be changed only by the holder of its lock (the exact
+  `<agent>/<code>`). Nobody may change them while the card is unheld; take it first. A holder of a subtask that has
+  no memory file of its own may write its parent's memory file. Otherwise `403 not_holder`, naming the card and the
+  holder. A card file cannot be deleted (`cannot_delete_card`); set it to `dropped`.
+- `claimed_by` and `claimed_at` change only through take, release and refresh (`403 use_card_operations`), so a
+  lock cannot be forged or stolen by editing the file.
+- Any member may **create** a task file. The file name starts with the card's ID, `T-<YYYYMMDD>-<your code>-<n>`, or
+  `<parent id>.<n>` for a subtask of an existing card that is not itself a subtask; the ID must be free (`409
+  id_taken`), the file must parse, and it must be `open` and unheld (a new card is taken afterwards).
+- Any member may add or change a **mistake** (its `task` must exist, `404 card_not_found`), a **sprint** (one
+  active at a time, `409 active_sprint`) and **artifacts**.
+- **Index files and everything under `history/`** are made by the server and cannot be written or deleted
+  (`403 generated_file`). After every accepted change the index lines of the files it changed are brought up to
+  date inside the same unit, so a write to a card also changes `tasks/index` and the project revision moves by more
+  than the one file. Any path outside `tasks/`, `memory/`, `mistakes/`, `artifacts/` and `sprints/` is refused
+  (`not_a_register_path`).
+- A task, memory, mistake or sprint file whose front matter does not parse, lacks a required field or has an
+  unknown status is refused with `422 malformed` and the reason.
+- A refusal changes nothing: no file, no revision, no history line, no event. In a batch, one refused write refuses
+  the whole batch.
+
+The board keeps its rule: a person editing, moving or releasing a card someone else holds with a live lock must
+confirm, and the events that change makes carry `override: "<the holder>"` in their data (also in the card's history
+file), so the record shows whose lock was overridden.
+
+### The event log, subscriptions and streams
+
+Every accepted change is **one unit of work**: lock the project, read the register, run the checks and the writes,
+bring the index lines up to date, diff the register with the snapshot code the history already uses, append the
+differences to each card's `history/<id>.ndjson`, store them as rows with the project's next event ID, and commit.
+Only after the commit are the events published on the in-process bus. If anything fails, none of it happened. The
+card operations, the API writes and batches and the board's forms all go through the same wrapper
+(`ProjectFiles` in `src/team/project-files.ts`), which is the only way the server touches a project's files; a test
+checks that.
+
+An **event** has an `id` (1, 2, 3 ... per project, with no gap), `at`, `actor` (`<agent>/<code>` for the API,
+`<name>/<code>` for the board), `type` (`created`, `changed`, `claimed`, `released`, `memory`, `mistake`, `child`,
+`sprint`), `task`, `data` (the same shapes as a line of the history file) and `rev` (the project revision after the
+change). `GET events` lists them after an ID in pages; `GET events/stream` sends them as server-sent events, the
+event ID as the SSE `id`, with a comment line as a heartbeat (every 20 seconds, which also looks at the log again).
+A client that reconnects with `Last-Event-ID` (or `?since=`) gets exactly the events it missed; with neither it
+starts at the end. The board's own stream (`/p/:p/events`, session cookie) reads the same log.
+
+**Subscriptions** are per person, agent and card. Taking a card subscribes the caller; releasing ends it unless
+`keep_watching`; `subscribe` and `unsubscribe` watch without holding. A subscription to a parent covers its
+subtasks, including ones made later. The **inbox** is every event on the caller's watched cards (and their
+subtasks) after each subscription's cursor, **leaving out the caller's own actions**, oldest first, each with a
+one-line `text`. Reading it does not move the cursor: send the highest ID you read to `inbox/ack`, which moves the
+cursors (never back, never past the last event). That is what a hook or an MCP tool will call, so that an agent
+learns at its next step what changed on the cards it cares about.
+
 
 ### Not built yet
 
-- Locks granted by the server. A card's `claimed_by` is still text in its file, written by whoever writes the
-  file; the API does not stop one person writing a card another holds.
-- The event log, subscriptions and cursors, and live updates between people.
-- Taking, releasing and refreshing a card, and "next card", over the API.
-- The sync client, and the Dockerfile and backup guide.
-- Several server processes on one database have not been exercised beyond the database's own locking.
+- Delivery across several server processes. The wake-up for an open stream is the in-process bus; a second server
+  process on the same database would not tell the first about a change until the first looks at the log again
+  (the heartbeat does, every 20 seconds). PostgreSQL `LISTEN/NOTIFY` and polling are part 4.
+- Webhooks (part 4).
+- The sync client, the offline queue and the generated-index handling on the client side (part 5), the hook that
+  prints unseen events and the MCP tools `next_card`, `take`, `release`, `changes`, `subscribe` (part 5).
+- Skills and blocks for team mode, the Dockerfile, and the backup guide.
 
 ## Try it with demo data
 
