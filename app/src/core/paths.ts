@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { PathEscapeError } from './files'
 
-export class PathEscapeError extends Error {}
+export { PathEscapeError }
 
 export function registerRoot(projectPath: string): string {
   return path.join(path.resolve(projectPath), '.register')
