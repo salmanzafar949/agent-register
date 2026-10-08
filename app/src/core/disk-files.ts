@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { Exclusive } from './exclusive'
 import {
-  ConflictError, type DirEntry, FileNotFoundError, type FileStat, PathEscapeError, type RegisterFiles, type WriteOptions,
-  byName, normalizePath,
+  type AppendOptions, type Change, ConflictError, type DirEntry, FileNotFoundError, type FileStat, PathEscapeError, type RegisterFiles,
+  type RemoveOptions, UnsupportedError, type WriteOptions, type WriteResult, byName, normalizePath,
 } from './files'
 import { hashOf } from './parse'
 import { resolveInside } from './paths'
@@ -22,12 +23,16 @@ const isErrno = (e: unknown): e is NodeJS.ErrnoException => typeof (e as NodeJS.
  * A register in a folder on disk. The methods are async because the interface is, but each runs its file
  * operations synchronously, as the app always has: one call cannot be interleaved with another in this
  * process, and a page is not slower than it was.
+ * It has no revisions (`revisions` is false) and does not record who wrote: a folder has nowhere to keep
+ * them, and a hidden state file inside `.register/` would be a file the convention does not have.
  * Every path is confined to the folder: one that goes above it, or
  * reaches outside through a link (the nearest existing part of the path is checked, so a new file under
  * a linked folder is caught too), throws PathEscapeError. Nothing outside this class needs to check.
  */
 export class DiskFiles implements RegisterFiles {
   readonly label: string
+  readonly revisions = false
+  private readonly queue = new Exclusive()
 
   constructor(readonly root: string) {
     this.label = root
@@ -97,9 +102,10 @@ export class DiskFiles implements RegisterFiles {
     }
   }
 
-  // Not atomic against another process: the content is compared, then replaced. Within this process, withLock keeps writers apart.
-  async write(rel: string, content: string | Uint8Array, opts: WriteOptions = {}): Promise<void> {
+  // Not atomic against another process: the content is compared, then replaced. Within this process, exclusive keeps writers apart.
+  async write(rel: string, content: string | Uint8Array, opts: WriteOptions = {}): Promise<WriteResult> {
     const abs = this.abs(rel)
+    if (opts.ifRev !== undefined) throw new UnsupportedError('a folder on disk has no revisions')
     if (opts.ifHash !== undefined) {
       let current: string
       try {
@@ -119,12 +125,41 @@ export class DiskFiles implements RegisterFiles {
       fs.rmSync(tmp, { force: true })
       throw e
     }
+    return {}
   }
 
-  async append(rel: string, text: string): Promise<void> {
+  async append(rel: string, text: string, _opts: AppendOptions = {}): Promise<WriteResult> {
     const abs = this.abs(rel)
     fs.mkdirSync(path.dirname(abs), { recursive: true })
     fs.appendFileSync(abs, text)
+    return {}
+  }
+
+  async remove(rel: string, opts: RemoveOptions = {}): Promise<WriteResult> {
+    const base = normalizePath(rel)
+    if (base === '') throw new Error('the register root cannot be removed')
+    if (opts.ifRev !== undefined) throw new UnsupportedError('a folder on disk has no revisions')
+    const abs = this.abs(base)
+    const st = fs.lstatSync(abs, { throwIfNoEntry: false })
+    if (!st) throw new FileNotFoundError(`${rel} is not in the register`)
+    if (opts.ifHash !== undefined) {
+      if (st.isDirectory()) throw new ConflictError(`${rel} is a folder`)
+      if (hashOf(fs.readFileSync(abs, 'utf8')) !== opts.ifHash) throw new ConflictError(`${rel} has changed`)
+    }
+    fs.rmSync(abs, { recursive: true })
+    return {}
+  }
+
+  async currentRev(): Promise<number> {
+    throw new UnsupportedError('a folder on disk has no revisions')
+  }
+
+  async changedSince(_rev: number): Promise<Change[]> {
+    throw new UnsupportedError('a folder on disk has no revisions')
+  }
+
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return this.queue.run(fn)
   }
 }
 
@@ -132,7 +167,7 @@ const shared = new Map<string, DiskFiles>()
 
 /**
  * The one DiskFiles for a register folder in this process. The server, the watcher and the routes all use it,
- * so that `withLock` keeps their writes and looks apart.
+ * so that `exclusive` keeps their writes and looks apart.
  */
 export function diskFiles(root: string): DiskFiles {
   const key = path.resolve(root)

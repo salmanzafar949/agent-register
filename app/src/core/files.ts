@@ -10,8 +10,10 @@ export class PathEscapeError extends Error {}
 export class FileNotFoundError extends Error {
   readonly code = 'ENOENT'
 }
-/** A conditional write found the file different from the content the caller read. */
+/** A conditional write or remove found the file different from what the caller read (its content hash or its revision). */
 export class ConflictError extends Error {}
+/** The implementation cannot do this: revisions on a folder on disk. Check `RegisterFiles.revisions` first. */
+export class UnsupportedError extends Error {}
 
 export interface FileStat {
   isDir: boolean
@@ -19,6 +21,8 @@ export interface FileStat {
   size: number
   /** When the file was last changed, in milliseconds since 1970. Claim expiry is worked out from it. */
   mtimeMs: number
+  /** The register revision at which this file last changed. Only for a file, and only when `revisions` is true. */
+  rev?: number
 }
 
 export interface DirEntry extends FileStat {
@@ -32,6 +36,35 @@ export interface WriteOptions {
    * exactly that content, and throws ConflictError if it has changed or is gone.
    */
   ifHash?: string
+  /**
+   * The revision (`FileStat.rev`) the caller read, or 0 for "the file must not be there". The write happens
+   * only if the file is still at that revision, and throws ConflictError if not. When `ifHash` is also given,
+   * both must hold. Throws UnsupportedError where `revisions` is false.
+   */
+  ifRev?: number
+  /** Who is writing, as an identity string such as `claude/sz`. An implementation may record it; the disk does not. */
+  by?: string
+}
+
+export interface AppendOptions {
+  /** Who is writing. See WriteOptions.by. */
+  by?: string
+}
+
+export type RemoveOptions = WriteOptions
+
+/** What a write, append or remove did. `rev` is the register revision it made, where `revisions` is true. */
+export interface WriteResult {
+  rev?: number
+}
+
+/** A file that changed after some revision. A removed file is listed once, as `deleted`, with the revision of its removal. */
+export interface Change {
+  path: string
+  rev: number
+  deleted: boolean
+  /** Who made the change, when the implementation recorded it. */
+  by?: string
 }
 
 export interface RegisterFiles {
@@ -52,9 +85,37 @@ export interface RegisterFiles {
   /** True when a file or folder is there and readable. False, never an error, for a path out of the register. */
   exists(path: string): Promise<boolean>
   /** Replace a whole file in one step, so a reader never sees half of it; missing folders on the way are made. */
-  write(path: string, content: string | Uint8Array, opts?: WriteOptions): Promise<void>
+  write(path: string, content: string | Uint8Array, opts?: WriteOptions): Promise<WriteResult>
   /** Add text to the end of a file in one operation, making the file and its folders if they are missing. */
-  append(path: string, text: string): Promise<void>
+  append(path: string, text: string, opts?: AppendOptions): Promise<WriteResult>
+  /**
+   * Remove a file, or a folder and everything in it. Throws FileNotFoundError when it is not there, and
+   * ConflictError when `ifHash` or `ifRev` is given and does not hold. The register's root cannot be removed.
+   * Core never calls it; it lets a mirror of an agent's deletion be written.
+   */
+  remove(path: string, opts?: RemoveOptions): Promise<WriteResult>
+
+  /**
+   * True when this implementation numbers changes. The register then has one counter that goes up by one for
+   * every file a write, append or remove changes, and each file remembers the revision at which it last changed.
+   * False (a folder on disk) means `currentRev`, `changedSince` and `ifRev` throw UnsupportedError.
+   */
+  readonly revisions: boolean
+  /** The register's current revision: 0 for a register nothing was written to. */
+  currentRev(): Promise<number>
+  /** Every file changed after revision `rev`, once each, with the revision of its last change, oldest first. */
+  changedSince(rev: number): Promise<Change[]>
+
+  /**
+   * Run `fn` as one unit of work: no other writer or unit on this register runs between its first and last step.
+   * Everything `fn` reads and writes through this object (or any object for the same register) belongs to the unit.
+   * Where the store can (SQL), the unit is a transaction: if `fn` throws, none of its writes and no revision
+   * bump remain. A disk or memory register has no rollback; there the unit only keeps others apart.
+   * Calls queue in the order made. Nesting is supported: an `exclusive` call made inside `fn` (in the same
+   * async flow) joins the running unit and does not wait. A call that escapes `fn`'s flow (work started and
+   * not awaited) is outside the unit. Units guard against other processes only where the store does (SQL).
+   */
+  exclusive<T>(fn: () => Promise<T>): Promise<T>
 }
 
 /**
@@ -98,16 +159,3 @@ export async function readTextIfExists(files: RegisterFiles, rel: string): Promi
 
 /** Entries in the order a sorted list of their names would have. */
 export const byName = (a: { name: string }, b: { name: string }): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
-
-const locks = new WeakMap<RegisterFiles, Promise<unknown>>()
-
-/**
- * Run `fn` after every earlier `withLock` on the same files has finished. A write or a look at the register
- * that must not overlap another in this process goes through it; it does not guard against another process.
- * Not re-entrant: `fn` must not call withLock on the same files.
- */
-export function withLock<T>(files: RegisterFiles, fn: () => Promise<T>): Promise<T> {
-  const run = (locks.get(files) ?? Promise.resolve()).then(fn, fn)
-  locks.set(files, run.catch(() => undefined))
-  return run
-}

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DiskFiles, diskFiles } from '../src/core/disk-files'
 import {
-  ConflictError, FileNotFoundError, PathEscapeError, type RegisterFiles, normalizePath, readTextIfExists, statQuiet, withLock,
+  ConflictError, FileNotFoundError, PathEscapeError, type RegisterFiles, UnsupportedError, normalizePath, readTextIfExists, statQuiet,
 } from '../src/core/files'
 import { hashOf } from '../src/core/parse'
 import { MemoryFiles } from './memory-files'
@@ -94,6 +94,148 @@ describe.each(makers)('%s', (_name, make) => {
     }
     expect(await files.readText('tasks/../a.md')).toBe('x')
   })
+
+  it('removes a file, or a folder and what is in it, and says FileNotFoundError for what is not there', async () => {
+    const files = make({ 'a/b/c.md': '1', 'a/b/d.md': '2', 'a/e.md': '3', 'keep.md': '4' })
+    await files.remove('a/b/c.md')
+    expect(await files.exists('a/b/c.md')).toBe(false)
+    expect(await files.exists('a/b/d.md')).toBe(true)
+    await files.remove('a/b')
+    expect(await files.exists('a/b')).toBe(false)
+    expect((await files.list('a')).map((e) => e.name)).toEqual(['e.md'])
+    await expect(files.remove('a/b')).rejects.toBeInstanceOf(FileNotFoundError)
+    await expect(files.remove('')).rejects.toThrow()
+    await expect(files.remove('../x')).rejects.toBeInstanceOf(PathEscapeError)
+    await files.write('a/b/c.md', 'back')
+    expect(await files.readText('a/b/c.md')).toBe('back')
+  })
+
+  it('removes only if the content still has the hash the caller read', async () => {
+    const files = make({ 'f.md': 'old' })
+    await expect(files.remove('f.md', { ifHash: hashOf('other') })).rejects.toBeInstanceOf(ConflictError)
+    expect(await files.exists('f.md')).toBe(true)
+    await files.remove('f.md', { ifHash: hashOf('old') })
+    expect(await files.exists('f.md')).toBe(false)
+  })
+
+  it('accepts a writer identity on write, append and remove', async () => {
+    const files = make({})
+    await files.write('a.md', 'x', { by: 'claude/sz' })
+    await files.append('a.md', 'y', { by: 'claude/sz' })
+    await files.remove('a.md', { by: 'claude/sz' })
+    expect(await files.exists('a.md')).toBe(false)
+  })
+
+  it('runs units of work one after another, even when one fails, and lets a unit start another inside itself', async () => {
+    const files = make({})
+    const order: string[] = []
+    const job = (name: string, ms: number, fail = false) => files.exclusive(async () => {
+      order.push(`${name} start`)
+      await new Promise((r) => setTimeout(r, ms))
+      order.push(`${name} end`)
+      if (fail) throw new Error(name)
+    })
+    const results = await Promise.allSettled([job('a', 20, true), job('b', 1), job('c', 1)])
+    expect(order).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end'])
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled'])
+    const nested = await files.exclusive(async () => {
+      await files.write('n.md', 'one')
+      return files.exclusive(async () => {
+        await files.append('n.md', 'two')
+        return files.readText('n.md')
+      })
+    })
+    expect(nested).toBe('onetwo')
+  })
+
+  it('keeps the steps of one unit together when another unit starts at the same moment', async () => {
+    const files = make({ 'n.md': '0' })
+    const seen: string[] = []
+    const unit = files.exclusive(async () => {
+      seen.push(await files.readText('n.md'))
+      await new Promise((r) => setTimeout(r, 10))
+      seen.push(await files.readText('n.md'))
+      await files.write('n.md', 'unit')
+    })
+    await Promise.all([unit, files.exclusive(async () => { await files.write('n.md', 'other') })])
+    expect(seen).toEqual(['0', '0'])
+    expect(await files.readText('n.md')).toBe('other')
+  })
+
+  it('says plainly whether it has revisions, and refuses revision calls when it has none', async () => {
+    const files = make({ 'a.md': 'x' })
+    if (files.revisions) {
+      expect(await files.currentRev()).toBeGreaterThanOrEqual(1)
+    } else {
+      await expect(files.currentRev()).rejects.toBeInstanceOf(UnsupportedError)
+      await expect(files.changedSince(0)).rejects.toBeInstanceOf(UnsupportedError)
+      await expect(files.write('a.md', 'y', { ifRev: 1 })).rejects.toBeInstanceOf(UnsupportedError)
+      expect((await files.stat('a.md'))!.rev).toBeUndefined()
+    }
+  })
+})
+
+// Revisions: only for the implementations that number changes.
+describe.each(makers)('%s revisions', (_name, make) => {
+  const has = (files: RegisterFiles): boolean => files.revisions
+
+  it('goes up by one for every file a write, append or remove changes, and stamps the file', async () => {
+    const files = make({})
+    if (!has(files)) return
+    const start = await files.currentRev()
+    expect((await files.write('a.md', 'one')).rev).toBe(start + 1)
+    expect((await files.append('a.md', 'two')).rev).toBe(start + 2)
+    expect((await files.write('b/c.md', 'x')).rev).toBe(start + 3)
+    expect(await files.currentRev()).toBe(start + 3)
+    expect((await files.stat('a.md'))!.rev).toBe(start + 2)
+    expect((await files.stat('b/c.md'))!.rev).toBe(start + 3)
+    expect((await files.list('')).find((e) => e.name === 'a.md')!.rev).toBe(start + 2)
+    expect((await files.stat('b'))!.rev).toBeUndefined()
+    expect((await files.remove('a.md')).rev).toBe(start + 4)
+    expect(await files.currentRev()).toBe(start + 4)
+    await expect(files.write('a.md', 'x', { ifHash: 'nope' })).rejects.toBeInstanceOf(ConflictError)
+    expect(await files.currentRev()).toBe(start + 4)
+  })
+
+  it('lists exactly the files changed after a revision, once each, oldest first, with removals', async () => {
+    const files = make({})
+    if (!has(files)) return
+    const r0 = await files.currentRev()
+    await files.write('a.md', '1', { by: 'ann' })
+    await files.write('b.md', '2')
+    await files.write('a.md', '3', { by: 'bob' })
+    const r3 = await files.currentRev()
+    await files.write('c/d.md', '4')
+    await files.remove('b.md', { by: 'cy' })
+    expect(await files.changedSince(r0)).toEqual([
+      { path: 'a.md', rev: r0 + 3, deleted: false, by: 'bob' },
+      { path: 'c/d.md', rev: r0 + 4, deleted: false },
+      { path: 'b.md', rev: r0 + 5, deleted: true, by: 'cy' },
+    ])
+    expect((await files.changedSince(r3)).map((c) => c.path)).toEqual(['c/d.md', 'b.md'])
+    expect(await files.changedSince(await files.currentRev())).toEqual([])
+    await files.write('b.md', 'again')
+    expect((await files.changedSince(r3)).map((c) => [c.path, c.deleted])).toEqual([['c/d.md', false], ['b.md', false]])
+  })
+
+  it('writes only if the file is still at the revision the caller read, or absent for revision 0', async () => {
+    const files = make({})
+    if (!has(files)) return
+    await files.write('f.md', 'one', { ifRev: 0 })
+    await expect(files.write('f.md', 'again', { ifRev: 0 })).rejects.toBeInstanceOf(ConflictError)
+    const rev = (await files.stat('f.md'))!.rev!
+    await files.write('f.md', 'two', { ifRev: rev })
+    await expect(files.write('f.md', 'three', { ifRev: rev })).rejects.toBeInstanceOf(ConflictError)
+    await expect(files.write('f.md', 'x', { ifRev: rev + 1000 })).rejects.toBeInstanceOf(ConflictError)
+    expect(await files.readText('f.md')).toBe('two')
+    await expect(files.write('missing.md', 'x', { ifRev: 5 })).rejects.toBeInstanceOf(ConflictError)
+    const now = (await files.stat('f.md'))!.rev!
+    await expect(files.write('f.md', 'x', { ifRev: now, ifHash: hashOf('wrong') })).rejects.toBeInstanceOf(ConflictError)
+    await files.write('f.md', 'four', { ifRev: now, ifHash: hashOf('two') })
+    await expect(files.remove('f.md', { ifRev: now })).rejects.toBeInstanceOf(ConflictError)
+    await files.remove('f.md', { ifRev: (await files.stat('f.md'))!.rev! })
+    await files.write('f.md', 'back', { ifRev: 0 })
+  })
 })
 
 describe('normalizePath', () => {
@@ -114,7 +256,7 @@ describe('MemoryFiles', () => {
     expect((await files.list('tasks'))[0].mtimeMs).toBe(5)
     await files.write('tasks/a.md', 'y')
     expect((await files.stat('tasks/a.md'))!.mtimeMs).toBe(1000)
-    files.remove('tasks/a.md')
+    await files.remove('tasks/a.md')
     expect(files.paths()).toEqual([])
     const none = new MemoryFiles({}, { rootExists: false })
     expect(await none.stat('')).toBeUndefined()
@@ -182,21 +324,5 @@ describe('DiskFiles', () => {
     const { root } = make()
     expect(diskFiles(root)).toBe(diskFiles(`${root}/`))
     expect(diskFiles(root)).not.toBe(new DiskFiles(root))
-  })
-})
-
-describe('withLock', () => {
-  it('runs one job after another on the same files, even when one fails', async () => {
-    const files = new MemoryFiles()
-    const order: string[] = []
-    const job = (name: string, ms: number, fail = false) => withLock(files, async () => {
-      order.push(`${name} start`)
-      await new Promise((r) => setTimeout(r, ms))
-      order.push(`${name} end`)
-      if (fail) throw new Error(name)
-    })
-    const results = await Promise.allSettled([job('a', 20, true), job('b', 1), job('c', 1)])
-    expect(order).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end'])
-    expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled'])
   })
 })

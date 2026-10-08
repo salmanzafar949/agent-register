@@ -1,16 +1,23 @@
+import { Exclusive } from '../src/core/exclusive'
 import {
-  ConflictError, type DirEntry, FileNotFoundError, type FileStat, type RegisterFiles, type WriteOptions, byName, normalizePath,
+  type AppendOptions, type Change, ConflictError, type DirEntry, FileNotFoundError, type FileStat, type RegisterFiles, type RemoveOptions,
+  type WriteOptions, type WriteResult, byName, normalizePath,
 } from '../src/core/files'
 import { hashOf } from '../src/core/parse'
 
 /**
  * A register held in a Map of path to content and modified time, for tests. Folders exist only as the
  * start of a file's path. It stands in for any store that is not a folder on disk: if core passes its
- * tests over this, core does not depend on the disk.
+ * tests over this, core does not depend on the disk. It numbers changes and records who made them, as a
+ * database does; `exclusive` queues but cannot roll back.
  */
 export class MemoryFiles implements RegisterFiles {
   readonly label = 'memory'
-  private readonly store = new Map<string, { bytes: Buffer; mtimeMs: number }>()
+  readonly revisions = true
+  private readonly store = new Map<string, { bytes: Buffer; mtimeMs: number; rev: number; by?: string }>()
+  private readonly removed = new Map<string, { rev: number; by?: string }>()
+  private rev = 0
+  private readonly queue = new Exclusive()
 
   /** `files` are written with the modified time `now()`. `rootExists: false` makes a register that is not there. */
   constructor(
@@ -24,8 +31,11 @@ export class MemoryFiles implements RegisterFiles {
     return this.opts.now ? this.opts.now() : Date.now()
   }
 
-  private put(rel: string, content: string | Uint8Array): void {
-    this.store.set(normalizePath(rel), { bytes: Buffer.from(content), mtimeMs: this.now() })
+  private put(rel: string, content: string | Uint8Array, by?: string): number {
+    const path = normalizePath(rel)
+    this.removed.delete(path)
+    this.store.set(path, { bytes: Buffer.from(content), mtimeMs: this.now(), rev: ++this.rev, ...(by !== undefined ? { by } : {}) })
+    return this.rev
   }
 
   /** Set a file's modified time, as a test ages a claim. */
@@ -33,12 +43,6 @@ export class MemoryFiles implements RegisterFiles {
     const f = this.store.get(normalizePath(rel))
     if (!f) throw new Error(`${rel} is not there`)
     f.mtimeMs = mtimeMs
-  }
-
-  /** Delete a file, or every file under a folder, as an agent might. */
-  remove(rel: string): void {
-    const path = normalizePath(rel)
-    for (const key of [...this.store.keys()]) if (key === path || key.startsWith(`${path}/`)) this.store.delete(key)
   }
 
   /** The paths of all the files, sorted. */
@@ -61,7 +65,7 @@ export class MemoryFiles implements RegisterFiles {
       const rest = key.slice(prefix.length)
       const slash = rest.indexOf('/')
       if (slash < 0) {
-        out.set(rest, { name: rest, isDir: false, size: f.bytes.length, mtimeMs: f.mtimeMs })
+        out.set(rest, { name: rest, isDir: false, size: f.bytes.length, mtimeMs: f.mtimeMs, rev: f.rev })
       } else {
         const name = rest.slice(0, slash)
         const seen = out.get(name)
@@ -84,7 +88,7 @@ export class MemoryFiles implements RegisterFiles {
   async stat(rel: string): Promise<FileStat | undefined> {
     const path = normalizePath(rel)
     const f = this.store.get(path)
-    if (f) return { isDir: false, size: f.bytes.length, mtimeMs: f.mtimeMs }
+    if (f) return { isDir: false, size: f.bytes.length, mtimeMs: f.mtimeMs, rev: f.rev }
     if (!this.isFolder(path)) return undefined
     const times = [...this.store].filter(([k]) => path === '' || k.startsWith(`${path}/`)).map(([, v]) => v.mtimeMs)
     return { isDir: true, size: 0, mtimeMs: Math.max(0, ...times) }
@@ -98,19 +102,54 @@ export class MemoryFiles implements RegisterFiles {
     }
   }
 
-  async write(rel: string, content: string | Uint8Array, opts: WriteOptions = {}): Promise<void> {
-    const path = normalizePath(rel)
+  private check(rel: string, opts: WriteOptions): void {
+    const current = this.store.get(normalizePath(rel))
+    if (opts.ifRev !== undefined && (current?.rev ?? 0) !== opts.ifRev) throw new ConflictError(`${rel} has changed`)
     if (opts.ifHash !== undefined) {
-      const current = this.store.get(path)
       if (!current) throw new ConflictError(`${rel} is gone`)
       if (hashOf(current.bytes.toString('utf8')) !== opts.ifHash) throw new ConflictError(`${rel} has changed`)
     }
-    this.put(path, content)
   }
 
-  async append(rel: string, text: string): Promise<void> {
+  async write(rel: string, content: string | Uint8Array, opts: WriteOptions = {}): Promise<WriteResult> {
+    this.check(rel, opts)
+    return { rev: this.put(rel, content, opts.by) }
+  }
+
+  async append(rel: string, text: string, opts: AppendOptions = {}): Promise<WriteResult> {
+    const current = this.store.get(normalizePath(rel))
+    return { rev: this.put(rel, current ? Buffer.concat([current.bytes, Buffer.from(text)]) : text, opts.by) }
+  }
+
+  /** Delete a file, or every file under a folder. Each file removed is one revision. Synchronous in effect, as tests need. */
+  async remove(rel: string, opts: RemoveOptions = {}): Promise<WriteResult> {
     const path = normalizePath(rel)
-    const current = this.store.get(path)
-    this.put(path, current ? Buffer.concat([current.bytes, Buffer.from(text)]) : text)
+    if (path === '') throw new Error('the register root cannot be removed')
+    const keys = [...this.store.keys()].filter((k) => k === path || k.startsWith(`${path}/`)).sort()
+    if (keys.length === 0) throw new FileNotFoundError(`${rel} is not in the register`)
+    if (opts.ifRev !== undefined || opts.ifHash !== undefined) {
+      if (!this.store.has(path)) throw new ConflictError(`${rel} is a folder`)
+      this.check(path, opts)
+    }
+    for (const key of keys) {
+      this.store.delete(key)
+      this.removed.set(key, { rev: ++this.rev, ...(opts.by !== undefined ? { by: opts.by } : {}) })
+    }
+    return { rev: this.rev }
+  }
+
+  async currentRev(): Promise<number> {
+    return this.rev
+  }
+
+  async changedSince(rev: number): Promise<Change[]> {
+    const out: Change[] = []
+    for (const [path, f] of this.store) if (f.rev > rev) out.push({ path, rev: f.rev, deleted: false, ...(f.by !== undefined ? { by: f.by } : {}) })
+    for (const [path, f] of this.removed) if (f.rev > rev) out.push({ path, rev: f.rev, deleted: true, ...(f.by !== undefined ? { by: f.by } : {}) })
+    return out.sort((a, b) => a.rev - b.rev)
+  }
+
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return this.queue.run(fn)
   }
 }

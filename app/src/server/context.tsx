@@ -4,7 +4,7 @@ import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { EventBus } from '../core/bus'
 import { diskFiles } from '../core/disk-files'
-import { type RegisterFiles, withLock } from '../core/files'
+import type { RegisterFiles } from '../core/files'
 import { makeCommitsBehind } from '../core/git'
 import { INITIALS } from '../core/ids'
 import { type Warning, checkHealth } from '../core/health'
@@ -64,7 +64,7 @@ export async function page(c: Context, node: Child, status = 200): Promise<Respo
 export async function readProject(project: Project, now: Date): Promise<{ root: string; files: RegisterFiles; reg: Register; warnings: Warning[] }> {
   const root = registerRoot(project.path)
   const files = diskFiles(root)
-  return withLock(files, async () => {
+  return files.exclusive(async () => {
     const reg = await loadRegister(files)
     const warnings = await checkHealth(reg, { now, commitsBehind: makeCommitsBehind(project.path) })
     return { root, files, reg, warnings }

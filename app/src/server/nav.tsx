@@ -4,7 +4,6 @@
 import type { Child } from 'hono/jsx'
 import { buildBoard } from '../core/board'
 import { diskFiles } from '../core/disk-files'
-import { withLock } from '../core/files'
 import { checkHealth } from '../core/health'
 import { str } from '../core/parse'
 import { registerRoot } from '../core/paths'
@@ -56,7 +55,7 @@ export function projectRows(config: Config, now: Date, open?: Opened): Promise<P
       }
       if (!hasRegister(project.path)) return gone('.register/ not found')
       const files = diskFiles(registerRoot(project.path))
-      return await withLock(files, async () => {
+      return await files.exclusive(async () => {
         const reg = await loadRegister(files)
         return {
           project,

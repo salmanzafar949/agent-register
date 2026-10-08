@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { type RegisterFiles, withLock } from '../src/core/files'
+import type { RegisterFiles } from '../src/core/files'
 import { checkHealth } from '../src/core/health'
 import { parseDoc, str, list } from '../src/core/parse'
 import { readHistory } from '../src/core/history'
@@ -747,7 +747,7 @@ describe.each(BACKENDS)('concurrent and racing writes on %s', (backend) => {
       createTask(files, { title: 'A', tags: [], goal: 'g', initials: 'sz', today: '2026-10-03' }),
       createTask(files, { title: 'B', tags: [], goal: 'g', initials: 'sz', today: '2026-10-03' }),
     ])
-    const warnings = await withLock(files, async () => (await checkHealth(await loadRegister(files), { now: new Date() })).map((w) => w.kind))
+    const warnings = await files.exclusive(async () => (await checkHealth(await loadRegister(files), { now: new Date() })).map((w) => w.kind))
     await writes
     expect(warnings).toEqual([])
   })

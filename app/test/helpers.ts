@@ -53,8 +53,8 @@ export function makeFx(backend: Backend, content: Record<string, string> = {}): 
       files, root,
       read: (rel) => files.readText(rel),
       has: (rel) => files.exists(rel),
-      put: (rel, text) => files.write(rel, text),
-      add: (rel, text) => files.append(rel, text),
+      put: async (rel, text) => { await files.write(rel, text) },
+      add: async (rel, text) => { await files.append(rel, text) },
       remove: async (rel) => { fs.rmSync(path.join(root, rel), { recursive: true, force: true }) },
       age: (rel, ms) => { fs.utimesSync(path.join(root, rel), new Date(ms), new Date(ms)) },
     }
@@ -64,9 +64,9 @@ export function makeFx(backend: Backend, content: Record<string, string> = {}): 
     files,
     read: (rel) => files.readText(rel),
     has: (rel) => files.exists(rel),
-    put: (rel, text) => files.write(rel, text),
-    add: (rel, text) => files.append(rel, text),
-    remove: async (rel) => { files.remove(rel) },
+    put: async (rel, text) => { await files.write(rel, text) },
+    add: async (rel, text) => { await files.append(rel, text) },
+    remove: async (rel) => { await files.remove(rel).catch(() => undefined) },
     age: (rel, ms) => files.touch(rel, ms),
   }
 }

@@ -1,5 +1,5 @@
 import { Document, isMap, isNode, isSeq, parseDocument, visit } from 'yaml'
-import { ConflictError, type RegisterFiles, readTextIfExists, withLock } from './files'
+import { ConflictError, type RegisterFiles, readTextIfExists } from './files'
 import { INITIALS, nextChildId, nextId, nextSprintId, slugify } from './ids'
 import { FRONT_MATTER, type IndexLine, formatIndexLine, hashOf, list, oneLine, parseDoc, str } from './parse'
 import {
@@ -155,7 +155,7 @@ async function writeMistake(files: RegisterFiles, id: string, rel: string, raw: 
  */
 function recorded<T>(files: RegisterFiles, actor: string | undefined, write: (reg: Register) => Promise<T>): Promise<T> {
   // One write at a time per register in this process: each reads the register, then writes it, with awaits between.
-  return withLock(files, async () => {
+  return files.exclusive(async () => {
     const reg = await loadRegister(files)
     const before = takeSnapshot(reg)
     const out = await write(reg)
@@ -479,7 +479,7 @@ export interface NewSprint { name: string; start: string; end: string; goal: str
 /** A new sprint starts `planned`. Its ID carries the day it starts. Creates sprints/ when the register has none. Returns the ID. */
 export async function createSprint(files: RegisterFiles, s: NewSprint): Promise<string> {
   checkSprintFields(s.name, s.start, s.end)
-  return withLock(files, async () => {
+  return files.exclusive(async () => {
     const reg = await loadRegister(files)
     const id = nextSprintId(s.start, [...reg.sprints.map((e) => e.id), ...reg.indexes.sprints.map((l) => l.id)])
     const name = oneLine(s.name)
@@ -496,7 +496,7 @@ export interface SprintEdit {
 
 /** Throws ActiveSprintError when the status is `active` and another sprint already is. */
 export async function updateSprint(files: RegisterFiles, id: string, edit: SprintEdit): Promise<void> {
-  await withLock(files, async () => {
+  await files.exclusive(async () => {
     const reg = await loadRegister(files)
     const e = mustFind(reg.sprints, id, 'Sprint')
     checkFresh(e, edit.expectedHash)

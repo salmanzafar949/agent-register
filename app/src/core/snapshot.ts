@@ -1,4 +1,4 @@
-import { type RegisterFiles, withLock } from './files'
+import type { RegisterFiles } from './files'
 import { type EventType, type HistoryEvent, type Seen, appendEvent, hasHistory, readNewEvents } from './history'
 import { hashOf, list, str } from './parse'
 import { type Entry, type Register, childHeadings, childrenOf, loadRegister } from './register'
@@ -146,7 +146,7 @@ export interface WatchState { snapshot: Snapshot; seen: Record<string, Seen> }
  * RegisterNotFoundError when the folder is not there.
  */
 export function recordOutsideChanges(files: RegisterFiles, state: WatchState | undefined): Promise<{ state: WatchState; events: HistoryEvent[] }> {
-  return withLock(files, () => recordOutside(files, state))
+  return files.exclusive(() => recordOutside(files, state))
 }
 
 async function recordOutside(files: RegisterFiles, state: WatchState | undefined): Promise<{ state: WatchState; events: HistoryEvent[] }> {
