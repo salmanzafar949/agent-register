@@ -257,8 +257,8 @@ fonts, styles or scripts from anywhere else.
 
 Local mode (everything above) is one person on one machine, with plain files. Server mode is for a team: the
 projects, their register files and the people who may use them live in a SQL database, and the same board is
-served over it to people who sign in. A JSON API is there for a sync client that does not exist yet. Nothing about
-local mode changes; it needs no database and does not load a database driver.
+served over it to people who sign in. A JSON API is there for a sync client that does not exist yet, and a project can
+post its events to webhooks. Nothing about local mode changes; it needs no database and does not load a database driver.
 
 ### Start it on SQLite in three commands
 
@@ -291,6 +291,11 @@ created and brought up to date by any command; `migrate` does only that and says
 | `project member add\|remove <project> <code>` | Who may see a project. |
 | `project import <id> <folder>` | Copy a `.register/` folder (or a project root that has one) into a project, made if missing. The project must have no files yet. |
 | `project export <id> <folder>` | Write a project out as a `.register/` folder. The folder must be empty. |
+| `webhook add <project> <url> [--types a,b] [--card <id>]` | Post a project's events to an address. Prints the signing secret, once. Only the person who runs the server can do this. |
+| `webhook list <project>` | The project's webhooks, whether each is on, and the last result. Never the secret. |
+| `webhook disable <id>`, `webhook enable <id>`, `webhook remove <id>` | Stop sending, start again, or delete the webhook and its delivery history. |
+| `webhook test <id>` | Send a signed `ping` now and say what the receiver answered. Exit code 1 if it did not succeed. |
+| `webhook deliveries <id>` | The latest deliveries to a webhook: event, state, tries and result. |
 
 Exit codes: 0 done, 1 failed (the reason is on stderr), 2 used wrongly.
 
@@ -304,6 +309,8 @@ Exit codes: 0 done, 1 failed (the reason is on stderr), 2 used wrongly.
 | `AGENT_REGISTER_ALLOWED_HOSTS` | Comma-separated host names the server answers to, besides `localhost`, `127.0.0.1` and `[::1]`, with no ports (`board.example.com`). Required when `HOST` is not loopback. A request for any other host name is refused, which is what stops another site pointing a name at the server. |
 | `AGENT_REGISTER_PUBLIC_URL` | The address people use, for example `https://board.example.com`, when a reverse proxy ends TLS in front. Its host must be in the allowed list. Cookies are marked `Secure` when it is https, and the same-origin check accepts that origin. |
 | `AGENT_REGISTER_TRUST_PROXY` | `1` to take the client address (for rate limiting) from the last `X-Forwarded-For` entry. Only behind a proxy of your own; otherwise anyone could choose their own address. |
+| `AGENT_REGISTER_POLL_MS` | How often, in milliseconds, a server on SQLite looks for changes made by another server process while a stream or a webhook is waiting. Default 1000, least 200, most 60000. Ignored on PostgreSQL. |
+| `AGENT_REGISTER_WEBHOOK_ALLOW_PRIVATE` | `1` lets webhooks call loopback, private, link-local and unique-local addresses. Off by default; see "Webhooks". |
 
 Every value is checked when the server starts, and a wrong one stops it with a message that says which and why.
 The server does not terminate TLS. Over plain http, tokens and cookies cross the network readable: put a proxy
@@ -461,7 +468,8 @@ file), so the record shows whose lock was overridden.
 Every accepted change is **one unit of work**: lock the project, read the register, run the checks and the writes,
 bring the index lines up to date, diff the register with the snapshot code the history already uses, append the
 differences to each card's `history/<id>.ndjson`, store them as rows with the project's next event ID, and commit.
-Only after the commit are the events published on the in-process bus. If anything fails, none of it happened. The
+Only after the commit are the events published on the in-process bus (and, when several server processes share the
+database, announced to the others; see "More than one server process"). If anything fails, none of it happened. The
 card operations, the API writes and batches and the board's forms all go through the same wrapper
 (`ProjectFiles` in `src/team/project-files.ts`), which is the only way the server touches a project's files; a test
 checks that.
@@ -483,15 +491,131 @@ cursors (never back, never past the last event). That is what a hook or an MCP t
 learns at its next step what changed on the cards it cares about.
 
 
+### More than one server process
+
+Several server processes can run on one database (behind a load balancer, say, or just two on one machine). Every
+write is already safe between them: the project's write lock is in the database. What a second process needs is to
+hear that the first one committed something, so that its open streams send it at once and not at their next
+heartbeat. The bus that does this is chosen from the database:
+
+- **PostgreSQL: `LISTEN/NOTIFY`.** A unit of work calls `pg_notify` inside its transaction, so a unit that rolls
+  back sends nothing. The notification carries the project and the last event ID, and never what the event says.
+  Each server process holds one connection of its own for listening (not one from the pool). If it drops, the
+  process reconnects, waiting longer after each failure (up to 15 seconds, with some jitter), and when it is back it
+  makes every open stream look at the log again, because notifications sent while it was away are lost.
+- **SQLite (or anything without notify): a poll.** Each process asks one cheap question, "what is every project's last
+  event ID", about once a second (`AGENT_REGISTER_POLL_MS`, least 200 ms), and wakes the streams of a project whose
+  ID moved. It asks only while the process has an open stream or a webhook waiting to be retried, so an idle server
+  does not touch the database for this. SQLite is one file on one machine: processes on different machines cannot share it.
+
+A process delivers its own events to its own streams at once, after the commit, and does not wait for the
+database to tell it. It ignores its own notification, and the poll skips an ID the process published itself, so it
+does not wake for what it already knows. Either way a wake only means "read the log again": a stream sends what the
+log holds after the last ID it sent, so a wake that is missed, or comes twice, cannot lose or repeat an event. The
+board's stream and the API's stream (`/p/:p/events`, `/api/v1/p/:p/events/stream`) both resume from `Last-Event-ID`
+on any process: a client can disconnect, change things through either process, and reconnect to the other.
+
+When the server stops (SIGINT or SIGTERM) it stops the webhook worker, the listener and the poll timer, and closes
+the database.
+
+### Webhooks
+
+A webhook posts a project's events to an address, so that something outside (a chat bot, a CI job, a dashboard)
+hears of a change at once. **There are none by default, and the server calls nothing else**: no telemetry, no
+update check, no outbound request of any kind. A project with no webhook costs one small query when it commits.
+
+Webhooks are added on the command line, by whoever runs the server, because giving the server an address to call is
+a decision about its network:
+
+    register-server webhook add web-app https://hooks.example.com/register --types created,changed
+    register-server webhook add web-app https://hooks.example.com/card --card T-20261008-sz-1
+    register-server webhook test wh_3f9a1c2b4d5e
+
+`--types` limits it to those event types (`created`, `changed`, `claimed`, `released`, `memory`, `mistake`, `child`,
+`sprint`); `--card` to one card and its subtasks. Without them it gets every event. The command prints the **signing
+secret once**. The server has to keep the secret in the database in the clear, because it is the key it signs with
+(a hash cannot sign); treat the database like any file that holds keys, and remove and add the webhook again if the
+secret leaks. `webhook list` and the board never show it.
+
+Project members see a **Webhooks** page on the board (in the project's sidebar): each webhook, whether it is on, the
+result of its last delivery, how many deliveries are waiting, and its recent failures, with buttons to **turn it
+off or on** and to **send a test**. They are ordinary forms, same-origin and behind the session, and a person can
+only reach webhooks of projects they belong to. Adding and removing stay on the command line.
+
+**The request.** One event per request, `POST` with a JSON body:
+
+    {"id":42,"project":"web-app","at":"2026-10-08T12:00:03Z","actor":"ada-khan/ak","type":"changed",
+     "task":"T-20261008-sz-1","data":{"field":"status","from":"open","to":"in progress"},"rev":97,
+     "text":"status changed from open to in progress"}
+
+`id`, `at`, `actor`, `type`, `task`, `data` and `rev` are the event as the log and the API hold it; `text` is the one-line
+description the inbox shows. The headers:
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `User-Agent` | `agent-register` |
+| `X-Register-Event` | the event type (`ping` for a test) |
+| `X-Register-Delivery` | the delivery ID, the same on every retry of one event |
+| `X-Register-Timestamp` | Unix seconds when this attempt was signed |
+| `X-Register-Signature` | `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>`, keyed with the webhook's secret |
+
+**Verify the signature** on the raw body, before parsing it, and refuse an old timestamp so that a captured request
+cannot be sent again later. In Node:
+
+    import { createHmac, timingSafeEqual } from 'node:crypto'
+
+    function verify(secret, headers, rawBody) {
+      const timestamp = headers['x-register-timestamp']
+      if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return false // older than five minutes
+      const expected = 'sha256=' + createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')
+      const given = String(headers['x-register-signature'] ?? '')
+      return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected))
+    }
+
+Answer with any 2xx. Delivery is **at least once**: if your answer is lost the event is sent again, so treat the
+event `id` (unique in the project) as the key and ignore one you have already handled.
+
+**Order and retries.** Deliveries are queued in the same transaction that stores the event, so an event that is
+rolled back is never sent and one that commits is never lost. For each webhook they go in event order: event 9 is
+not sent until event 8 has been delivered or given up on. Anything but a 2xx, no answer in 10 seconds, or a network
+error is a failed try. The next try comes after 10 seconds, then 30 seconds, 2 minutes, 10 minutes, 1 hour and then
+every 6 hours (each wait up to 20 percent shorter or longer, so that retries do not arrive together), until the
+delivery is 24 hours old, when it is marked failed and the next event goes. A webhook whose last 10 deliveries were
+all given up on is turned off by the server, with the reason on the page and in `webhook list`; turn it on again
+(`webhook enable`) when the receiver is back. Events made while a webhook is off are not queued for it. A
+redirect is **not** followed: a 3xx is a failed try. The reply is read up to 4 kB and discarded. The secret and the
+body are never written to a log or to the delivery history; the history keeps the status code and a short error
+such as `ECONNREFUSED`. Delivered deliveries are kept three days, failed ones three weeks.
+
+**Several server processes** may all run a worker. Each delivery is taken with one atomic update that also pushes its
+due time out by a minute (a lease), so exactly one process sends it; if that process dies mid-send, the delivery
+falls due again when the lease runs out (and the receiver may then see it twice, which is why it should
+ignore repeats).
+
+**Private addresses.** A webhook is a way to make the server send a request, so by default the server refuses to send
+one to any address in loopback (`127.0.0.0/8`, `::1`), link-local (`169.254.0.0/16`, which includes the cloud
+metadata address `169.254.169.254`, and `fe80::/10`), private (`10/8`, `172.16/12`, `192.168/16`), carrier-grade NAT
+(`100.64/10`), unique-local (`fc00::/7`), multicast or reserved space. A host name is resolved and **every** address
+it returns must pass; the connection is then made to an address that was checked (the name is looked up once, by the
+connection itself), so a second lookup cannot give another answer. IPv6 forms that carry an IPv4 address
+(`::ffff:127.0.0.1`, NAT64, 6to4) are judged by the IPv4 address inside. Only `http:` and `https:` addresses are
+accepted, with no user name or password in them. A refused address fails the try with a message that says why.
+
+If your receivers live on your own network, which is common when you host the server yourself, set
+`AGENT_REGISTER_WEBHOOK_ALLOW_PRIVATE=1` for the server **and for the command line** (`webhook add` and `webhook
+test` check too). That lifts the address rule for every webhook, so whoever can add one can then make the server
+call anything it can reach; that is why adding is a command-line task for the operator.
+
 ### Not built yet
 
-- Delivery across several server processes. The wake-up for an open stream is the in-process bus; a second server
-  process on the same database would not tell the first about a change until the first looks at the log again
-  (the heartbeat does, every 20 seconds). PostgreSQL `LISTEN/NOTIFY` and polling are part 4.
-- Webhooks (part 4).
 - The sync client, the offline queue and the generated-index handling on the client side (part 5), the hook that
   prints unseen events and the MCP tools `next_card`, `take`, `release`, `changes`, `subscribe` (part 5).
 - Skills and blocks for team mode, the Dockerfile, and the backup guide.
+- Adding or removing a webhook from the board or the API (on purpose, for now); a webhook secret that can be
+  rotated in place (remove it and add it again); sending events made while a webhook was off, once it is on again.
+- Several server processes on SQLite only work on one machine, as SQLite does. A message bus other than PostgreSQL
+  `LISTEN/NOTIFY` and the poll (Redis, for instance) is not planned.
 
 ## Try it with demo data
 
