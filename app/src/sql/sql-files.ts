@@ -3,6 +3,7 @@ import {
   type AppendOptions, type Change, ConflictError, type DirEntry, FileNotFoundError, type FileStat, type RegisterFiles, type RemoveOptions,
   type WriteOptions, type WriteResult, byName, normalizePath,
 } from '../core/files'
+import { Exclusive } from '../core/exclusive'
 import { hashOf } from '../core/parse'
 import type { Db } from './db'
 
@@ -32,7 +33,8 @@ const text = (bytes: Uint8Array): string => Buffer.from(bytes.buffer, bytes.byte
  * revision by one per file changed, and stamps the file. Two writers with the same expectation cannot both pass.
  * `exclusive` is the same transaction held open for a whole unit of work, and rolls back if the unit throws.
  *
- * Use one SqlFiles per project in a process: the "inside a unit" mark belongs to the instance.
+ * Use one SqlFiles per project in a process: the queue of units and the "inside a unit" mark belong to the instance
+ * (units from two instances still exclude each other, through the database lock).
  * A file row is kept when the file is removed (with `deleted` set), so changedSince can report the removal.
  * Content is bytes; it is never re-encoded. A file cannot sit under another file or have the name of a folder.
  */
@@ -41,6 +43,8 @@ export class SqlFiles implements RegisterFiles {
   readonly revisions = true
   /** The transaction of the unit of work running in this async flow, if any. */
   private readonly unit = new AsyncLocalStorage<Db>()
+  /** Units made through this object run in the order made, and wait here rather than each holding a connection while they wait for the lock. */
+  private readonly queue = new Exclusive()
 
   constructor(
     private readonly db: Db,
@@ -247,10 +251,10 @@ export class SqlFiles implements RegisterFiles {
 
   exclusive<T>(fn: () => Promise<T>): Promise<T> {
     if (this.unit.getStore()) return fn()
-    return this.db.transaction(async (tx) => {
+    return this.queue.run(() => this.db.transaction(async (tx) => {
       // A missing project is not an error here: core finds the register missing and says so in its own words.
       await this.lock(tx).catch((e) => { if (!(e instanceof FileNotFoundError)) throw e })
       return this.unit.run(tx, fn)
-    })
+    }))
   }
 }
