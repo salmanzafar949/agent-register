@@ -137,6 +137,16 @@ export class ServerWorkspace implements Workspace, UnitHost {
   }
 
   mountOpenRoutes(app: Hono): void {
+    // For a container's health check or a load balancer: no sign-in, and nothing in the answer about projects or
+    // people. The only question it asks is whether the database answers.
+    app.get('/healthz', async (c) => {
+      try {
+        await this.db.get('SELECT 1 AS ok')
+        return c.json({ status: 'ok' })
+      } catch {
+        return c.json({ status: 'unavailable' }, 503)
+      }
+    })
     signInRoutes(app, this)
     apiRoutes(app, this)
   }
