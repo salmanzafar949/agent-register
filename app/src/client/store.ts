@@ -166,6 +166,8 @@ export interface State {
   since: number
   files: Record<string, FileBase>
   conflicts: Conflict[]
+  /** For each card this folder has taken and not let go of: the agent name it was taken with. Later operations on it use that name. */
+  names: Record<string, string>
   /** True while `.register/SYNC-NOTES.md` was written by us and has not been acknowledged. */
   notes: boolean
   identity?: Identity
@@ -179,7 +181,7 @@ export function stateId(reg: string, server: string, project: string): string {
 const statePath = (home: string, id: string): string => path.join(home, 'client', `${id}.json`)
 
 export function freshState(reg: string, link: Link): State {
-  return { version: 1, server: link.server, project: link.project, folder: reg, since: 0, files: {}, conflicts: [], notes: false }
+  return { version: 1, server: link.server, project: link.project, folder: reg, since: 0, files: {}, conflicts: [], names: {}, notes: false }
 }
 
 export function loadState(home: string, id: string, reg: string, link: Link): State {

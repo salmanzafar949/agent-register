@@ -288,12 +288,12 @@ async function cardCommand(host: Host, which: string, args: string[]): Promise<n
     }
     case 'release': {
       const r = await releaseCard(s, needId(), o.values.status)
-      emit(r.card ? [`Released ${r.card.id}; its status is ${r.card.status}.`, ...reportLines(r.sync).slice(1)] : reportLines(r.sync), { card: r.card, sync: reportJson(r.sync) })
+      emit(r.card ? [`Released ${r.card.id}; its status is ${r.card.status}.`, ...r.notes, ...reportLines(r.sync).slice(1)] : reportLines(r.sync), { card: r.card, sync: reportJson(r.sync) })
       return r.sync.status === 'offline' ? EXIT.offline : EXIT.ok
     }
     case 'refresh': {
       const r = await refreshCards(s, id)
-      emit([r.refreshed.length ? `Refreshed the lock on ${r.refreshed.join(', ')}.` : 'You hold no card, so there was nothing to refresh.'], r)
+      emit([r.refreshed.length ? `Refreshed the lock on ${r.refreshed.join(', ')}.` : 'You hold no card, so there was nothing to refresh.', ...r.notes], r)
       return EXIT.ok
     }
     case 'subscribe':

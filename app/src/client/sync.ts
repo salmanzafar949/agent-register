@@ -20,7 +20,7 @@ import { type Folder, type Link, type State, type Conflict, type FileBase, CONFL
 import { classifyPath, taskNameParts } from '../core/cards'
 import { hashOf, parseDoc, str } from '../core/parse'
 import { Api, ApiFailure, AuthError, OfflineError } from './api'
-import { type ClaimPlan, asNewCard, claimOf, planClaim, rebaseAfterTake, withClaim } from './claims'
+import { type ClaimPlan, asNewCard, claimOf, planClaim, rebaseAfterTake, takeoverLines, withClaim, withNotes } from './claims'
 import { badCardName, explain, wrongInitials } from './explain'
 import { Mirror, hashBytes, isGenerated, isLocalOnly, isPushable } from './mirror'
 import { TASK_STATUSES } from '../core/register'
@@ -114,7 +114,7 @@ interface LocalChange {
 }
 
 interface Pending { change: LocalChange; bytes?: Uint8Array; ifRev: number }
-interface Srv { bytes: Uint8Array; rev: number; hash: string; at: number }
+interface Srv { path: string; bytes: Uint8Array; rev: number; hash: string; at: number }
 
 class Run {
   private readonly mirror: Mirror
@@ -125,6 +125,7 @@ class Run {
   private readonly cleared = new Set<string>()
   private readonly stamp: string
   private readonly p: string
+  private readonly announced = new Set<string>()
 
   constructor(private readonly ctx: Context, private readonly st: State, private readonly opts: SyncOptions, readonly report: SyncReport) {
     this.mirror = new Mirror(ctx.folder.reg)
@@ -145,9 +146,11 @@ class Run {
     this.report.by = this.who.by
     this.acknowledgeNotes()
     await this.pull()
+    await this.forgetStaleNames()
     await this.pushAll(await this.localChanges())
     if (this.mutated) await this.pull()
     await this.restoreGenerated()
+    await this.forgetStaleNames()
     this.settle()
     this.st.lastSyncAt = new Date((this.opts.now ?? Date.now)()).toISOString()
     this.report.status = this.report.refusals.length + this.report.unpushed.length > 0 ? 'refused' : 'in-sync'
@@ -162,6 +165,47 @@ class Run {
     const me = await this.api.json<{ person: { name: string; code: string }; agent: string; by: string }>('GET', '/me')
     this.st.identity = { by: me.by, agent: me.agent, code: me.person.code, name: me.person.name, checkedAt: now, token: this.api.fingerprint() }
     return this.st.identity
+  }
+
+  // One name per card -----------------------------------------------------------------------------------------
+
+  /** The agent name this folder uses for a card: the one it took it with, or the session's. */
+  private nameFor(card: string): string {
+    return (card && this.st.names[card]) || this.api.agent
+  }
+
+  /** `<agent>/<code>` for a card: the exact name the server keys the lock on. */
+  private byFor(card: string): string {
+    return `${this.nameFor(card)}/${this.who.code}`
+  }
+
+  /** The connection to use for a card. When the folder took it under another name than the session's, that name is used, and said once. */
+  private apiFor(card: string): Api {
+    const name = card ? this.st.names[card] : undefined
+    if (!name || name === this.api.agent) return this.api
+    if (!this.announced.has(card)) {
+      this.announced.add(card)
+      this.report.actions.push(`using the name ${name} for ${card}, because this folder took it under that name`)
+    }
+    return this.api.as(name)
+  }
+
+  /** A name that no longer holds its card (released, taken over, finished by the board) is forgotten. */
+  private async forgetStaleNames(): Promise<void> {
+    for (const [card, name] of Object.entries(this.st.names)) {
+      try {
+        const file = Object.keys(this.st.files).find((f) => f.startsWith(`tasks/${card}-`) || f === `tasks/${card}.md`)
+        if (!file) continue
+        const srv = await this.getFile(file)
+        if (!srv || claimOf(parseDoc(text(srv.bytes)).data).by !== `${name}/${this.who.code}`) delete this.st.names[card]
+      } catch {
+        // Offline or refused: the name stays until a later run can see.
+      }
+    }
+  }
+
+  private subject(path: string, card: string): { path: string; card: string; code: string } {
+    return { path, card, code: this.who.code }
   }
 
   // Pull ----------------------------------------------------------------------------------------------------
@@ -271,31 +315,34 @@ class Run {
 
   private async pushGroup(card: string, g: LocalChange[]): Promise<unknown> {
     if (g.some((c) => this.diverged.has(c.path))) {
-      const why = await this.divergedWhy(g)
+      const why = await this.divergedWhy(g, card)
       for (const c of g) await this.refuseLocally(c, 'conflict', why(c), card)
       return
     }
     const task = g.find((c) => classifyPath(c.path).kind === 'task')
     const rest = g.filter((c) => c !== task)
+    if (!task && card && rest.some((c) => c.op === 'put' && classifyPath(c.path).kind === 'memory')) {
+      if ((await this.pushMemoryOnly(card, rest)) !== 'held') return
+    }
     if (!task || task.op === 'delete') return this.execute(g.map((c) => ({ change: c, bytes: c.bytes, ifRev: c.base?.rev ?? 0 })), card)
     if (task.isNew) return this.pushNewCard(card, task, rest)
     return this.pushExisting(card, task, rest)
   }
 
   /** Why a file changed both here and there cannot be sent. */
-  private async divergedWhy(g: LocalChange[]): Promise<(c: LocalChange) => string> {
+  private async divergedWhy(g: LocalChange[], card: string): Promise<(c: LocalChange) => string> {
     const task = g.find((c) => classifyPath(c.path).kind === 'task')
     let extra = ''
     if (task) {
       const srv = await this.getFile(task.path)
       const holder = srv ? claimOf(parseDoc(text(srv.bytes)).data).by : ''
-      if (holder && holder !== this.who.by) extra = ` It is now held by ${holder}.`
+      if (holder && holder !== this.byFor(card)) extra = ` It is now held by ${holder}.`
     }
     return (c) => {
       if (!this.diverged.has(c.path)) return `${c.path} was not sent, because ${task ? task.path : 'a file of the same card'} changed on the server while you were changing it here.${extra}`
       return c.base
         ? `${c.path} was changed on the server while you were changing it here, so your version was not applied.${extra} Read the file again, then repeat your edit if it still applies.`
-        : `${c.path} was here before this folder was first synced and differs from the server's copy. The server's copy is now in place.`
+        : `${c.path} was here before this folder was first synced and differs from the server's copy. The server's copy is now in place.${extra}`
     }
   }
 
@@ -334,7 +381,10 @@ class Run {
     const L = parseDoc(text(task.bytes!))
     const S = parseDoc(text(srv.bytes))
     if (L.error || S.error) return this.applyCard(card, task, rest, srv, text(task.bytes!), undefined, true)
-    const plan: ClaimPlan = planClaim(claimOf(S.data), claimOf(L.data), this.who.by)
+    const plan: ClaimPlan = planClaim(claimOf(S.data), claimOf(L.data), this.byFor(card))
+    // Work on a card nobody holds, by an agent that never told the server it had taken it: do what it meant.
+    const free = claimOf(S.data).by !== this.byFor(card) && !claimOf(L.data).by && (plan.kind === 'plain' || (plan.kind === 'normalize' && !plan.refresh))
+    if (free && (await this.takeSendRelease(card, task, rest, srv, L.data)) !== 'held') return
     switch (plan.kind) {
       case 'plain':
         return this.applyCard(card, task, rest, srv, text(task.bytes!), undefined)
@@ -354,48 +404,119 @@ class Run {
     }
   }
 
-  /** Take a card for the caller. On a refusal, the task file is restored and the refusal recorded; returns false. */
-  private async takeFor(card: string, task: LocalChange): Promise<boolean> {
+  /** Ask the server to take a card for the caller. Resolves true, or the refusal; the name used is remembered. */
+  private async tryTake(card: string): Promise<true | ApiFailure> {
     try {
-      await this.api.json('POST', `${this.p}/cards/${encodeURIComponent(card)}/take`)
+      await this.apiFor(card).json('POST', `${this.p}/cards/${encodeURIComponent(card)}/take`)
+      this.st.names[card] = this.nameFor(card)
       this.mutated = true
-      this.report.actions.push(`took ${card} for ${this.who.by}`)
       return true
     } catch (e) {
-      if (!(e instanceof ApiFailure)) throw e
-      if (e.status >= 500) throw e
-      await this.refuseWith(task, e.code, explain(e, { path: task.path, card }), card)
-      return false
+      if (!(e instanceof ApiFailure) || e.status >= 500) throw e
+      return e
     }
+  }
+
+  /** Take a card for the caller. On a refusal, the task file is restored and the refusal recorded; returns false. */
+  private async takeFor(card: string, task: LocalChange): Promise<boolean> {
+    const took = await this.tryTake(card)
+    if (took === true) {
+      this.report.actions.push(`took ${card} for ${this.byFor(card)}`)
+      return true
+    }
+    await this.refuseWith(task, took.code, explain(took, this.subject(task.path, card)), card)
+    return false
+  }
+
+  /**
+   * Honest work on a card nobody holds: the agent changed the card's files without ever taking it (or took it in the file,
+   * did the work and gave it up before the first sync). Take the card, send the changes with the claim as the server now
+   * has it, then release it, so that what the agent meant is what the server holds. `task` is undefined when only the
+   * memory changed. Returns `held` when someone else holds the card (nothing was done, and the changes go the plain way,
+   * where the server refuses them and says who holds it), `refused` when the card cannot be taken (done, blocked through
+   * its parent, malformed), and `done` otherwise.
+   */
+  private async takeSendRelease(card: string, task: LocalChange | undefined, rest: LocalChange[], srv: Srv, L: Record<string, unknown> | undefined): Promise<'held' | 'refused' | 'done'> {
+    const memories = rest.filter((c) => c.op === 'put' && classifyPath(c.path).kind === 'memory')
+    const beforeMemory = new Map<string, Srv | undefined>()
+    for (const m of memories) beforeMemory.set(m.path, await this.getFile(m.path))
+    const took = await this.tryTake(card)
+    if (took !== true) {
+      if (took.code === 'held') return 'held'
+      for (const c of [...(task ? [task] : []), ...rest]) await this.refuseWith(c, took.code, `${explain(took, this.subject(c.path, card))} Your change to ${c.path} was not sent.`, card)
+      return 'refused'
+    }
+    const refused = this.report.refusals.length
+    const after = await this.getFile(srv.path)
+    const was = parseDoc(text(srv.bytes)).data
+    // A takeover of an expired lock puts a line in the memory file; the agent's version gets the line instead of clashing with it.
+    const overrides = new Map<string, { bytes: Uint8Array; ifRev: number }>()
+    for (const m of memories) {
+      const now = await this.getFile(m.path)
+      const before = beforeMemory.get(m.path)
+      if (!now || now.rev === (m.base?.rev ?? 0) || (before?.rev ?? 0) !== (m.base?.rev ?? 0)) continue
+      const mine = text(m.bytes!)
+      const notes = takeoverLines(text(now.bytes)).filter((l) => !mine.includes(l))
+      overrides.set(m.path, { bytes: notes.length ? Buffer.from(withNotes(mine, notes)) : m.bytes!, ifRev: now.rev })
+    }
+    const status = task && L ? str(L.status) : str(was.status)
+    const release = { release: TASK_STATUSES.includes(status) ? status : undefined }
+    if (task && after) {
+      await this.applyCard(card, task, rest, after, withClaim(text(task.bytes!), claimOf(parseDoc(text(after.bytes)).data)), release, false, overrides, true)
+    } else {
+      const ops: Pending[] = rest.map((c) => ({ change: c, bytes: overrides.get(c.path)?.bytes ?? c.bytes, ifRev: overrides.get(c.path)?.ifRev ?? c.base?.rev ?? 0 }))
+      await this.execute(ops, card)
+      try {
+        await this.apiFor(card).json('POST', `${this.p}/cards/${encodeURIComponent(card)}/release`, release.release ? { status: release.release } : {})
+        delete this.st.names[card]
+      } catch (e) {
+        if (!(e instanceof ApiFailure) || e.status >= 500) throw e
+        this.report.refusals.push({ path: srv.path, card, code: e.code, message: explain(e, this.subject(srv.path, card)) })
+      }
+    }
+    const clean = this.report.refusals.length === refused
+    this.report.actions.push(clean ? `took ${card}, sent your changes and released it` : `took ${card} for ${this.byFor(card)}; some of your changes were refused (see below)`)
+    return 'done'
+  }
+
+  /** Only the memory changed, and the card is free: the same, with the card's task file as the server has it. */
+  private async pushMemoryOnly(card: string, rest: LocalChange[]): Promise<'held' | 'refused' | 'done'> {
+    const file = Object.keys(this.st.files).find((f) => f.startsWith(`tasks/${card}-`) || f === `tasks/${card}.md`)
+    const srv = file ? await this.getFile(file) : undefined
+    if (!file || !srv) return 'held'
+    const S = parseDoc(text(srv.bytes))
+    if (S.error || claimOf(S.data).by === this.byFor(card)) return 'held'
+    return this.takeSendRelease(card, undefined, rest, { ...srv, path: file }, undefined)
   }
 
   /**
    * Send a card's task file (as `desired`, to replace the server's `srv`) with the rest of its group, then do `after`:
    * release the card (with the status the file now has) or refresh its lock.
    */
-  private async applyCard(card: string, task: LocalChange, rest: LocalChange[], srv: Srv, desired: string, after: 'refresh' | { release: string | undefined } | undefined, raw = false): Promise<void> {
+  private async applyCard(card: string, task: LocalChange, rest: LocalChange[], srv: Srv, desired: string, after: 'refresh' | { release: string | undefined } | undefined, raw = false, overrides?: Map<string, { bytes: Uint8Array; ifRev: number }>, quiet = false): Promise<void> {
     const ops: Pending[] = []
     const desiredBytes = Buffer.from(desired)
     if (hashBytes(desiredBytes) !== srv.hash || raw) ops.push({ change: task, bytes: desiredBytes, ifRev: srv.rev })
     else await this.adopt(task, srv)
-    for (const c of rest) ops.push({ change: c, bytes: c.bytes, ifRev: c.base?.rev ?? 0 })
+    for (const c of rest) ops.push({ change: c, bytes: overrides?.get(c.path)?.bytes ?? c.bytes, ifRev: overrides?.get(c.path)?.ifRev ?? c.base?.rev ?? 0 })
     const refused = this.report.refusals.length
     if (ops.length) await this.execute(ops, card)
     const taskRefused = this.report.refusals.slice(refused).some((r) => r.path === task.path)
     if (taskRefused || !after) return
     try {
       if (after === 'refresh') {
-        await this.api.json('POST', `${this.p}/cards/${encodeURIComponent(card)}/refresh`)
+        await this.apiFor(card).json('POST', `${this.p}/cards/${encodeURIComponent(card)}/refresh`)
         this.report.actions.push(`refreshed the lock on ${card}`)
       } else {
-        await this.api.json('POST', `${this.p}/cards/${encodeURIComponent(card)}/release`, after.release ? { status: after.release } : {})
-        this.report.actions.push(`released ${card}`)
+        await this.apiFor(card).json('POST', `${this.p}/cards/${encodeURIComponent(card)}/release`, after.release ? { status: after.release } : {})
+        delete this.st.names[card]
+        if (!quiet) this.report.actions.push(`released ${card}`)
       }
       this.mutated = true
     } catch (e) {
       if (!(e instanceof ApiFailure) || e.status >= 500) throw e
       // The file the agent left says "released"; the server still says "held". Put the server's version back.
-      await this.refuseWith(task, e.code, explain(e, { path: task.path, card }), card)
+      await this.refuseWith(task, e.code, explain(e, this.subject(task.path, card)), card)
     }
   }
 
@@ -413,20 +534,20 @@ class Run {
    */
   private async execute(ops: Pending[], card: string): Promise<boolean> {
     if (ops.length === 0) return true
-    const sent = await this.batch(ops)
+    const sent = await this.batch(ops, card)
     if (sent === true) return true
     if (ops.length === 1) { await this.refuseFrom(ops[0]!, sent, card); return false }
     let all = true
     for (const op of ops) {
-      const one = await this.batch([op])
+      const one = await this.batch([op], card)
       if (one !== true) { await this.refuseFrom(op, one, card); all = false }
     }
     return all
   }
 
-  private async batch(ops: Pending[]): Promise<true | ApiFailure> {
+  private async batch(ops: Pending[], card: string): Promise<true | ApiFailure> {
     try {
-      const res = await this.api.json<{ results: { op: string; path: string; rev: number; hash?: string }[] }>('POST', `${this.p}/batch`, {
+      const res = await this.apiFor(card).json<{ results: { op: string; path: string; rev: number; hash?: string }[] }>('POST', `${this.p}/batch`, {
         ops: ops.map((o) => (o.change.op === 'put'
           ? { op: 'put', path: o.change.path, content_base64: Buffer.from(o.bytes!).toString('base64'), if_rev: o.ifRev }
           : { op: 'delete', path: o.change.path, if_rev: o.ifRev })),
@@ -461,7 +582,7 @@ class Run {
   // Refusals ------------------------------------------------------------------------------------------------
 
   private refuseFrom(o: Pending, err: ApiFailure, card: string): Promise<void> {
-    return this.refuseWith(o.change, err.code, explain(err, { path: o.change.path, card: card || this.cardOf(o.change.path) }), card, o.bytes)
+    return this.refuseWith(o.change, err.code, explain(err, this.subject(o.change.path, card || this.cardOf(o.change.path))), card, o.bytes)
   }
 
   private refuseLocally(c: LocalChange, code: string, message: string, card: string): Promise<void> {
@@ -500,7 +621,7 @@ class Run {
   private async getFile(path: string): Promise<Srv | undefined> {
     try {
       const r = await this.api.call('GET', `${this.p}/files/${enc(path)}`)
-      return { bytes: r.bytes, rev: Number(r.headers.get('x-register-rev')), hash: r.headers.get('x-register-hash') ?? hashOf(text(r.bytes)), at: Number(r.headers.get('x-register-changed-at')) || Date.now() }
+      return { path, bytes: r.bytes, rev: Number(r.headers.get('x-register-rev')), hash: r.headers.get('x-register-hash') ?? hashOf(text(r.bytes)), at: Number(r.headers.get('x-register-changed-at')) || Date.now() }
     } catch (e) {
       if (e instanceof ApiFailure && e.status === 404) return undefined
       throw e
@@ -598,6 +719,27 @@ const idOf = (ctx: Context): string => stateId(ctx.folder.reg, ctx.link.server, 
 /** The refusals and unsent files still on record for this folder. */
 export function openConflicts(ctx: Context): Conflict[] {
   return loadState(ctx.home, idOf(ctx), ctx.folder.reg, ctx.link).conflicts
+}
+
+/** The agent name this folder took each card with, for the cards it has not let go of. */
+export function recordedNames(ctx: Context): Record<string, string> {
+  return { ...loadState(ctx.home, idOf(ctx), ctx.folder.reg, ctx.link).names }
+}
+
+/** Remember (or, with no name, forget) the agent name a card was taken with. */
+export async function recordName(ctx: Context, card: string, name: string | undefined): Promise<void> {
+  return inProcess(idOf(ctx), async () => {
+    const release = await acquireLock(ctx.home, idOf(ctx), 10_000)
+    if (!release) return
+    try {
+      const st = loadState(ctx.home, idOf(ctx), ctx.folder.reg, ctx.link)
+      if (name) st.names[card] = name
+      else delete st.names[card]
+      saveState(ctx.home, idOf(ctx), st)
+    } finally {
+      release()
+    }
+  })
 }
 
 /** The notes nobody has been shown yet, marked as shown. Used by `register hook`, which prints each once. */

@@ -53,7 +53,7 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['open', 'in progress', 'in review', 'blocked', 'done', 'dropped'], description: 'The status to leave the card in.' } }, required: ['id'], additionalProperties: false },
     async run(s, a) {
       const r = await releaseCard(s, need(a, 'id'), typeof a.status === 'string' ? a.status : undefined)
-      return r.card ? [`Released ${r.card.id}; its status is ${r.card.status}.`] : reportLines(r.sync)
+      return r.card ? [`Released ${r.card.id}; its status is ${r.card.status}.`, ...r.notes] : reportLines(r.sync)
     },
   },
   {
@@ -62,7 +62,7 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false },
     async run(s, a) {
       const r = await refreshCards(s, typeof a.id === 'string' && a.id ? a.id : undefined)
-      return [r.refreshed.length ? `Refreshed the lock on ${r.refreshed.join(', ')}.` : 'You hold no card, so there was nothing to refresh.']
+      return [r.refreshed.length ? `Refreshed the lock on ${r.refreshed.join(', ')}.` : 'You hold no card, so there was nothing to refresh.', ...r.notes]
     },
   },
   {

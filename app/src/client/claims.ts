@@ -3,8 +3,8 @@
 // means, and rewrites the front matter so that what is left of the edit can be pushed as an ordinary write.
 //
 // All of it is plain functions over text, so it can be tested without a server.
-import { setFrontMatter } from '../core/write'
-import { str } from '../core/parse'
+import { setBody, setFrontMatter } from '../core/write'
+import { parseDoc, str } from '../core/parse'
 
 export interface Claim { by: string; at: string }
 
@@ -56,3 +56,18 @@ export function rebaseAfterTake(raw: string, before: Record<string, unknown>, af
 
 /** The text of a new card with its claim taken out and its status `open`, which is how the server accepts a new card. */
 export const asNewCard = (raw: string): string => setFrontMatter(raw, { claimed_by: null, claimed_at: null, status: 'open' })
+
+/** The lines of a memory file's text that record a takeover of an expired lock (see SPEC.md, section 6). */
+export const takeoverLines = (raw: string): string[] => parseDoc(raw).body.split('\n').filter((l) => /^- .* Took over from /.test(l))
+
+/** The memory text with these lines added at the end of its `## Done` section (the section is made when there is none). */
+export function withNotes(raw: string, lines: string[]): string {
+  const body = parseDoc(raw).body.replace(/\r\n/g, '\n').trimEnd().split('\n')
+  const start = body.findIndex((l) => /^##\s+Done\s*$/.test(l))
+  if (start < 0) return setBody(raw, `${[...body, '', '## Done', ...lines].join('\n').trimStart()}\n`)
+  let end = start + 1
+  while (end < body.length && !/^#{1,2}\s/.test(body[end]!)) end++
+  while (end > start + 1 && body[end - 1]!.trim() === '') end--
+  body.splice(end, 0, ...lines)
+  return setBody(raw, `${body.join('\n')}\n`)
+}

@@ -5,12 +5,27 @@ export interface Subject {
   path: string
   /** The card the file belongs to (or the file's own ID for a mistake or sprint). */
   card: string
+  /** The caller's own code on the server, when known: a lock held as `<other agent>/<code>` is then the caller's own. */
+  code?: string
+}
+
+/** The holder, when it is the caller's own code under another agent name; its agent part. */
+function ownAgent(holder: unknown, code: string | undefined): string | undefined {
+  if (typeof holder !== 'string' || !code || !holder.endsWith(`/${code}`)) return undefined
+  return holder.slice(0, -code.length - 1)
+}
+
+function ownLock(card: string, holder: string, agent: string, id: string): string {
+  return `${card} is held by ${holder}, which is your own lock under another agent name (from this folder or another). Release it with \`register release ${id || '<id>'} --agent ${agent}\`, or carry on with \`--agent ${agent}\`. Your change was not sent.`
 }
 
 /** One sentence or two that say what was refused and what to do. */
 export function explain(err: ApiFailure, s: Subject): string {
   const b = err.body
   const card = s.card || 'This card'
+  const code = s.code ?? (typeof b.mine === 'string' ? b.mine : undefined)
+  const own = ownAgent(err.code === 'held' ? b.held_by : b.holder, code)
+  if (own && (err.code === 'held' || err.code === 'not_holder')) return ownLock(card, String(err.code === 'held' ? b.held_by : b.holder), own, s.card)
   switch (err.code) {
     case 'held':
       return `${card} is held by ${b.held_by ?? 'someone else'}${b.since ? ` since ${b.since}` : ''}, and the lock runs until ${b.expires_at ?? 'it expires'}. You cannot take it now, so your changes to it were not sent. Take a free card with \`register next\`, or ask ${b.held_by ?? 'the holder'} to release it.`
