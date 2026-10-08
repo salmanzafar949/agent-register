@@ -9,7 +9,7 @@ import {
   BlockedByParentError, MEMORY_BODY, MISTAKE_BODY, MISTAKE_STATUSES, NotFoundError, StaleError, TASK_STATUSES, addChild, claimTask,
   createMistake, createTask, hashOf, releaseTask, saveMemory, updateMistake, updateTask,
 } from '../core/write'
-import { type Deps, type Opened, formOf, identity, localDate, open, page, tagList, textOf } from './context'
+import { type Deps, type Opened, formOf, localDate, open, page, tagList, textOf } from './context'
 import { Layout, type Section } from './layout'
 
 /** The phases of the optional work loop (SPEC.md section 8). A memory file may have none. */
@@ -24,7 +24,7 @@ const STALE = 'This file changed on disk after you opened it, so nothing was sav
 /** The person a live claim on the task belongs to, when that is not the person at the viewer. */
 export function liveClaimByOther(o: Opened, t: Entry): string | undefined {
   const who = str(t.data.claimed_by)
-  if (!who || who === identity(o.config)) return undefined
+  if (!who || who === o.viewer.identity) return undefined
   return claimState(t, memoryOf(o.reg, t), o.now) === 'live' ? who : undefined
 }
 
@@ -160,7 +160,7 @@ function NewTaskForm({ o, v, error }: { o: Opened; v: NewTaskValues; error?: str
     <Frame o={o} title="New task" section="tasks">
       <p class="crumb"><a href={`${baseOf(o)}/tasks`}>Tasks</a> / New</p>
       <h1>New task</h1>
-      {!identity(o.config) && <NeedInitials />}
+      {!o.viewer.identity && <NeedInitials />}
       <form method="post" action={`${baseOf(o)}/tasks`} class="stack">
         {error && <p class="note bad" role="alert">{error}</p>}
         <div class="row end">
@@ -184,7 +184,7 @@ function NewMistakeForm({ o, v, error }: { o: Opened; v: NewMistakeValues; error
     <Frame o={o} title="Record a mistake" section="mistakes">
       <p class="crumb"><a href={`${baseOf(o)}/mistakes`}>Mistakes</a> / New</p>
       <h1>Record a mistake</h1>
-      {!identity(o.config) && <NeedInitials />}
+      {!o.viewer.identity && <NeedInitials />}
       {tasks.length === 0 && <p class="note">A mistake belongs to a task, and this register has none yet. <a href={`${baseOf(o)}/tasks/new`}>Create a task</a> first.</p>}
       <form method="post" action={`${baseOf(o)}/mistakes`} class="stack">
         {error && <p class="note bad" role="alert">{error}</p>}
@@ -270,7 +270,7 @@ function MemoryForm({ o, task, existing, v, hash, s }: { o: Opened; task: Entry;
 export function editRoutes(app: Hono, deps: Deps): void {
   const today = () => localDate(deps.now())
   // Who a change is recorded under in the task's history: the person at the viewer.
-  const actorOf = (o: Opened) => identity(o.config) || 'unknown'
+  const actorOf = (o: Opened) => o.viewer.identity || 'unknown'
 
   const confirmNote = (who: string) => `This task is claimed by ${who} and the claim is live. Saving may overwrite work in progress.`
 
@@ -281,13 +281,13 @@ export function editRoutes(app: Hono, deps: Deps): void {
     const f = await formOf(c)
     const v = { title: f('title'), tags: f('tags'), goal: f('goal'), sprint: f('sprint').trim(), priority: f('priority').trim() }
     const refuse = (error: string) => page(c, <NewTaskForm o={o} v={v} error={error} />, 400)
-    if (!identity(o.config)) return refuse(NEED_INITIALS)
+    if (!o.viewer.identity) return refuse(NEED_INITIALS)
     if (!v.title.trim()) return refuse('A task needs a title.')
     if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return refuse(`Sprint ${v.sprint} not found. Choose one from the list.`)
     let id: string
     try {
       id = await createTask(o.files, {
-        title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today(), actor: actorOf(o),
+        title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.viewer.code, today: today(), actor: actorOf(o),
         sprint: v.sprint, priority: v.priority,
       })
     } catch (e) {
@@ -357,7 +357,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
   app.post('/p/:p/tasks/:id/claim', async (c) => {
     const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
-    const who = identity(o.config)
+    const who = o.viewer.identity
     if (!who) throw new HTTPException(400, { message: `${NEED_INITIALS} A claim is written as <name>/<initials>.` })
     const other = liveClaimByOther(o, t)
     if (other) throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live` })
@@ -392,13 +392,13 @@ export function editRoutes(app: Hono, deps: Deps): void {
     const f = await formOf(c)
     const v = { task: f('task'), summary: f('summary'), tags: f('tags'), body: f('body') }
     const refuse = (error: string) => page(c, <NewMistakeForm o={o} v={v} error={error} />, 400)
-    if (!identity(o.config)) return refuse(NEED_INITIALS)
+    if (!o.viewer.identity) return refuse(NEED_INITIALS)
     if (!o.reg.tasks.some((t) => t.id === v.task && !t.error)) return refuse('Choose the task this mistake belongs to.')
     if (!v.summary.trim()) return refuse('A mistake needs a short summary.')
     if (!ruleOf({ body: v.body })) return refuse(`Write the rule under “${RULE_HEADING}”. Its first sentence becomes the index line.`)
     let id: string
     try {
-      id = await createMistake(o.files, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today(), actor: actorOf(o) })
+      id = await createMistake(o.files, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.viewer.code, today: today(), actor: actorOf(o) })
     } catch (e) {
       return refuse(messageOf(e))
     }
@@ -450,7 +450,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
   const memoryValues = (o: Opened, existing?: Entry): MemoryValues =>
     existing
       ? { agent: str(existing.data.agent), commit: str(existing.data.commit), phase: str(existing.data.phase), body: existing.body }
-      : { agent: identity(o.config) || 'viewer', commit: '', phase: '', body: MEMORY_BODY }
+      : { agent: o.viewer.identity || 'viewer', commit: '', phase: '', body: MEMORY_BODY }
   const hashOfMemory = (existing?: Entry) => (existing ? hashOf(existing.raw) : '')
 
   const staleMemory = (c: Context, o: Opened, id: string, unsaved: string) => {

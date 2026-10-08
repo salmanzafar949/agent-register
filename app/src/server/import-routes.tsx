@@ -9,12 +9,12 @@ const baseOf = (id: string) => `/p/${encodeURIComponent(id)}`
 /** Moving `.memory/` for a project that is already in the list. A visit changes nothing; only the POST moves files. */
 export function importRoutes(app: Hono, deps: Deps): void {
   const view = (o: Opened, error?: string) => {
-    const found = inspectProject(o.project.path).memory
+    const found = inspectProject(o.project.location!).memory
     return (
       <Shell o={o} title="Move .memory/" section="overview">
         <div class="stack">
           <h1>Move <span class="mono">.memory/</span> into the register</h1>
-          <p class="muted small mono wrap">{o.project.path}</p>
+          <p class="muted small mono wrap">{o.project.location!}</p>
         </div>
         {error && <p class="note bad" role="alert">{error}</p>}
         {found ? (
@@ -39,9 +39,9 @@ export function importRoutes(app: Hono, deps: Deps): void {
 
   app.post('/p/:p/import-memory', async (c) => {
     const o = await open(c, deps)
-    if (!inspectProject(o.project.path).memory) return c.redirect(baseOf(o.project.id))
+    if (!inspectProject(o.project.location!).memory) return c.redirect(baseOf(o.project.id))
     try {
-      const r = await importMemory(o.project.path, localDate(deps.now()))
+      const r = await importMemory(o.project.location!, localDate(deps.now()))
       return c.redirect(`${baseOf(o.project.id)}${noticeQuery({ moved: r.moved, skipped: r.skipped.length })}`)
     } catch (e) {
       return page(c, view(o, (e as Error).message), 400)

@@ -3,16 +3,14 @@ import { HTTPException } from 'hono/http-exception'
 import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { EventBus } from '../core/bus'
-import { diskFiles } from '../core/disk-files'
 import type { RegisterFiles } from '../core/files'
-import { makeCommitsBehind } from '../core/git'
-import { INITIALS } from '../core/ids'
 import { type Warning, checkHealth } from '../core/health'
-import { registerRoot } from '../core/paths'
 import { type Register, loadRegister } from '../core/register'
-import { type Config, type Project, hasRegister, loadConfig } from '../projects'
 import type { Watcher } from '../watcher'
-import { type ProjectRow, projectRows, safeConfig } from './nav'
+import { type ProjectRow, projectRows } from './nav'
+import { type Capabilities, NOBODY, type Viewer, type Workspace, type WorkspaceProject } from './workspace'
+
+export { identity } from './workspace'
 
 export interface Deps {
   now: () => Date
@@ -22,6 +20,8 @@ export interface Deps {
   watcher?: Pick<Watcher, 'check' | 'refresh'>
   /** How often the events stream sends a comment line. */
   heartbeatMs?: number
+  /** Where projects, files and people come from. Default: this machine's folders and project list. */
+  workspace?: Workspace
 }
 
 /** YYYY-MM-DD in local time. */
@@ -30,66 +30,82 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-let renderingPath = '/'
-let renderingRows: ProjectRow[] = []
+/** What the layout needs to draw a page, read before it is drawn: rendering is synchronous. */
+export interface RenderState { path: string; rows: ProjectRow[]; viewer: Viewer; caps: Capabilities | undefined }
+
+const EMPTY_STATE: RenderState = { path: '/', rows: [], viewer: NOBODY, caps: undefined }
+let rendering: RenderState = EMPTY_STATE
 
 /** The address of the page being drawn, for the layout: the project switcher links to the same section elsewhere. */
-export const currentPath = (): string => renderingPath
+export const currentPath = (): string => rendering.path
 
 /** What the project switcher shows, read before the page is drawn. */
-export const currentRows = (): ProjectRow[] => renderingRows
+export const currentRows = (): ProjectRow[] => rendering.rows
+
+/** Who is looking at the page being drawn, and what the way of running it supports. */
+export const currentViewer = (): Viewer => rendering.viewer
+export const currentCaps = (): Capabilities | undefined => rendering.caps
+
+/** The workspace and viewer the request was set up with (see createApp). */
+export const workspaceOf = (c: Context): Workspace => c.get('workspace') as Workspace
+export const viewerOf = (c: Context): Viewer => (c.get('viewer') as Viewer | undefined) ?? NOBODY
 
 /**
  * Send a JSX page with the doctype in front. Pages are built from plain, synchronous components, so what
- * they need from the disk is read first: the project the request opened, and the switcher's counts.
+ * they need from the database or disk is read first: the project the request opened, and the switcher's counts.
  */
 export async function page(c: Context, node: Child, status = 200): Promise<Response> {
   const opened = c.get('opened') as Opened | undefined
-  const rows = await projectRows(opened?.config ?? safeConfig(), opened?.now ?? (c.get('now') as Date | undefined) ?? new Date(), opened)
+  const ws = c.get('workspace') as Workspace | undefined
+  const viewer = viewerOf(c)
+  const now = opened?.now ?? (c.get('now') as Date | undefined) ?? new Date()
+  const rows = ws && c.get('viewer') ? await projectRows(ws, viewer, now, opened) : []
   // Rendering is synchronous, so nothing else can run between setting these and reading them.
-  renderingPath = new URL(c.req.url).pathname
-  renderingRows = rows
+  rendering = { path: new URL(c.req.url).pathname, rows, viewer, caps: ws?.caps }
   try {
     return c.html(`<!doctype html>${String(node)}`, status as ContentfulStatusCode)
   } finally {
-    renderingPath = '/'
-    renderingRows = []
+    rendering = EMPTY_STATE
   }
 }
 
 /**
- * A project's register and its health warnings, read from disk for this request. It is read between
+ * A project's register and its health warnings, read for this request. It is read between
  * writes, not during one, so a page never shows a write half done.
  */
-export async function readProject(project: Project, now: Date): Promise<{ root: string; files: RegisterFiles; reg: Register; warnings: Warning[] }> {
-  const root = registerRoot(project.path)
-  const files = diskFiles(root)
+export async function readProject(
+  ws: Workspace, viewer: Viewer, project: WorkspaceProject, now: Date,
+): Promise<{ root: string; files: RegisterFiles; reg: Register; warnings: Warning[] }> {
+  const files = await ws.files(viewer, project.id)
+  if (!files) throw new HTTPException(404, { message: 'Project not found' })
   return files.exclusive(async () => {
     const reg = await loadRegister(files)
-    const warnings = await checkHealth(reg, { now, commitsBehind: makeCommitsBehind(project.path) })
-    return { root, files, reg, warnings }
+    const warnings = await checkHealth(reg, { now, commitsBehind: ws.commitsBehind?.(project) })
+    return { root: files.label, files, reg, warnings }
   })
 }
 
 export interface Opened {
-  project: Project
-  /** The register folder, for showing to a person. Core reads and writes through `files`. */
+  project: WorkspaceProject
+  /** Where the register is, for showing to a person. Core reads and writes through `files`. */
   root: string
   files: RegisterFiles
   reg: Register
   now: Date
   warnings: Warning[]
-  config: Config
+  viewer: Viewer
+  caps: Capabilities
 }
 
-/** The project named by the `:p` route parameter. Throws a 404 when it is unknown or has no register. */
+/** The project named by the `:p` route parameter. Throws a 404 when it is unknown, not the viewer's, or has no register. */
 export async function open(c: Context, deps: Deps): Promise<Opened> {
-  const config = loadConfig()
-  const project = config.projects.find((p) => p.id === c.req.param('p'))
+  const ws = workspaceOf(c)
+  const viewer = viewerOf(c)
+  const project = (await ws.projects(viewer)).find((p) => p.id === c.req.param('p'))
   if (!project) throw new HTTPException(404, { message: 'Project not found' })
-  if (!hasRegister(project.path)) throw new HTTPException(404, { message: `No .register/ folder at ${project.path}` })
+  if (project.unavailable) throw new HTTPException(404, { message: project.location ? `No .register/ folder at ${project.location}` : project.unavailable })
   const now = deps.now()
-  const opened: Opened = { project, now, config, ...(await readProject(project, now)) }
+  const opened: Opened = { project, now, viewer, caps: ws.caps, ...(await readProject(ws, viewer, project, now)) }
   c.set('opened', opened)
   return opened
 }
@@ -104,19 +120,6 @@ export async function formOf(c: Context): Promise<FormFields> {
 }
 
 export const tagList = (s: string): string[] => s.split(',').map((t) => t.trim()).filter(Boolean)
-
-/**
- * Who the person at the viewer is, as written to `claimed_by`: `<name>/<initials>`,
- * with the saved name in lowercase and hyphens for spaces, or `viewer` when no name
- * is saved. Empty when no usable initials are saved: nothing can be claimed or
- * given an ID without them.
- */
-export function identity(config: Config): string {
-  const initials = config.initials.trim().toLowerCase()
-  if (!INITIALS.test(initials)) return ''
-  const name = config.name.trim().toLowerCase().replace(/\s+/g, '-') || 'viewer'
-  return `${name}/${initials}`
-}
 
 /** Text from a form field as it is stored: \n line endings, and a line break at the end when there is any text. */
 export function textOf(s: string): string {

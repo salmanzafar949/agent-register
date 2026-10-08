@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import type { EventBus } from '../core/bus'
 import type { HistoryEvent } from '../core/history'
-import { loadConfig } from '../projects'
+import { viewerOf, workspaceOf } from './context'
 
 const HEARTBEAT_MS = 20_000
 
@@ -14,9 +14,9 @@ const HEARTBEAT_MS = 20_000
  * gone quiet is not taken for a dead one.
  */
 export function eventRoutes(app: Hono, bus: EventBus, heartbeatMs = HEARTBEAT_MS): void {
-  app.get('/p/:p/events', (c) => {
+  app.get('/p/:p/events', async (c) => {
     const id = c.req.param('p')
-    if (!loadConfig().projects.some((p) => p.id === id)) throw new HTTPException(404, { message: 'Project not found' })
+    if (!(await workspaceOf(c).projects(viewerOf(c))).some((p) => p.id === id)) throw new HTTPException(404, { message: 'Project not found' })
     return streamSSE(c, async (stream) => {
       let finish: () => void = () => {}
       const finished = new Promise<void>((resolve) => { finish = resolve })

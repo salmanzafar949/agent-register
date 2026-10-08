@@ -13,7 +13,7 @@ import {
 } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
-import { type Deps, type Opened, identity, open, page } from './context'
+import { type Deps, type Opened, open, page } from './context'
 import { inspectProject } from '../import'
 import { liveClaimByOther } from './edit-routes'
 import { ImportNotice } from './import-parts'
@@ -202,7 +202,7 @@ export function Claim({ o, t }: { o: Opened; t: Entry }) {
 // claim held by someone else is never taken over, only released with a tick.
 function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: boolean }) {
   const href = `${baseOf(o)}/tasks/${enc(t.id)}`
-  const me = identity(o.config)
+  const me = o.viewer.identity
   const who = str(t.data.claimed_by)
   const other = liveClaimByOther(o, t)
   // A subtask cannot be taken while its parent is blocked.
@@ -423,7 +423,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
           <p class="muted small mono wrap">{o.root}</p>
         </div>
         <ImportNotice query={new URL(c.req.url).searchParams} />
-        {inspectProject(o.project.path).memory && (
+        {o.caps.importMemory && o.project.location && inspectProject(o.project.location).memory && (
           <p class="muted small">A <span class="mono">.memory/</span> folder is still in the project root. <a href={`${base}/import-memory`}>Move .memory/ into the register</a></p>
         )}
         <h2>Tasks by status</h2>

@@ -3,13 +3,11 @@
 // the page script only adds closing on Escape or an outside click, and arrow keys.
 import type { Child } from 'hono/jsx'
 import { buildBoard } from '../core/board'
-import { diskFiles } from '../core/disk-files'
 import { checkHealth } from '../core/health'
 import { str } from '../core/parse'
-import { registerRoot } from '../core/paths'
 import { type Entry, loadRegister, statusOf } from '../core/register'
-import { type Config, type Project, hasRegister, loadConfig } from '../projects'
-import { type Opened, currentRows } from './context'
+import { type Opened, currentCaps, currentRows, currentViewer } from './context'
+import type { Viewer, Workspace, WorkspaceProject } from './workspace'
 import {
   ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon,
 } from './icons'
@@ -29,32 +27,31 @@ export function dayOf(s: Entry, now: Date): string {
   return day < 1 ? '' : day > total ? `ended ${day - total} ${day - total === 1 ? 'day' : 'days'} ago` : `day ${day} of ${total}`
 }
 
-/** The config, or an empty one when the file cannot be read: a page must still draw. */
-export function safeConfig(): Config {
-  try {
-    return loadConfig()
-  } catch {
-    return { initials: '', name: '', projects: [] }
-  }
-}
-
 /** What the switcher shows of one project: a few counts, or why there are none. */
-export interface ProjectRow { project: Project; unavailable?: string; inProgress: number; warnings: number }
+export interface ProjectRow { project: WorkspaceProject; unavailable?: string; inProgress: number; warnings: number }
 
 /**
- * One row per configured project. The open project reuses what the page already read.
- * The others are read from disk and checked without the stale-memory test, which needs
- * git; one that cannot be read is marked unavailable and nothing else is affected.
+ * One row per project the viewer may see. The open project reuses what the page already read.
+ * The others are read and checked without the stale-memory test, which needs git; one that
+ * cannot be read is marked unavailable and nothing else is affected. A project list that cannot
+ * be read gives no rows: a page must still draw.
  */
-export function projectRows(config: Config, now: Date, open?: Opened): Promise<ProjectRow[]> {
-  return Promise.all(config.projects.map(async (project): Promise<ProjectRow> => {
+export async function projectRows(ws: Workspace, viewer: Viewer, now: Date, open?: Opened): Promise<ProjectRow[]> {
+  let projects: WorkspaceProject[]
+  try {
+    projects = await ws.projects(viewer)
+  } catch {
+    return []
+  }
+  return Promise.all(projects.map(async (project): Promise<ProjectRow> => {
     const gone = (unavailable: string): ProjectRow => ({ project, unavailable, inProgress: 0, warnings: 0 })
     try {
+      if (project.unavailable) return gone(project.unavailable)
       if (open && open.project.id === project.id) {
         return { project, inProgress: open.reg.tasks.filter((t) => str(t.data.status) === 'in progress').length, warnings: open.warnings.length }
       }
-      if (!hasRegister(project.path)) return gone('.register/ not found')
-      const files = diskFiles(registerRoot(project.path))
+      const files = await ws.files(viewer, project.id)
+      if (!files) return gone('cannot be read')
       return await files.exclusive(async () => {
         const reg = await loadRegister(files)
         return {
@@ -81,7 +78,7 @@ export function switchTarget(path: string, id: string): string {
   return `/p/${enc(id)}${SECTION_PATHS.includes(trimmed) ? trimmed : '/board'}`
 }
 
-function Switcher({ rows, currentId, path, onList }: { rows: ProjectRow[]; currentId?: string; path: string; onList: boolean }) {
+function Switcher({ rows, currentId, path, onList, addProject }: { rows: ProjectRow[]; currentId?: string; path: string; onList: boolean; addProject: boolean }) {
   const current = rows.find((r) => r.project.id === currentId)
   return (
     <details class="pop switcher">
@@ -119,7 +116,7 @@ function Switcher({ rows, currentId, path, onList }: { rows: ProjectRow[]; curre
         </ul>
         <div class="sw-foot">
           <a href="/" aria-current={onList ? 'page' : undefined}>All projects</a>
-          <a href="/#add-project">Add a project</a>
+          {addProject && <a href="/#add-project">Add a project</a>}
         </div>
       </div>
     </details>
@@ -137,7 +134,9 @@ function NavLink({ to, href, section, icon, label, count, tone }: { to: Section;
 }
 
 /** The navigation links, the active sprint and who you are. It is drawn twice: in the sidebar and in the narrow menu. */
-function SideBody({ o, section, config, now, onList }: { o?: Opened; section?: Section; config: Config; now: Date; onList: boolean }) {
+function SideBody({ o, section, now, onList }: { o?: Opened; section?: Section; now: Date; onList: boolean }) {
+  const viewer = currentViewer()
+  const caps = currentCaps()
   const base = o ? `/p/${enc(o.project.id)}` : ''
   const active = o?.reg.sprints.find((s) => !s.error && statusOf(s) === 'active')
   const cards = o ? buildBoard(o.reg, {}).columns.reduce((n, col) => n + col.cards.length, 0) : 0
@@ -169,27 +168,35 @@ function SideBody({ o, section, config, now, onList }: { o?: Opened; section?: S
           </a>
         </section>
       )}
-      <a class="side-who" href="/#you">
-        <span class="side-label">You</span>
-        {config.name.trim() ? <span class="side-name">{config.name.trim()}</span> : <span>Set your name</span>}
-      </a>
+      {caps?.signIn ? (
+        <div class="side-who is-static">
+          <span class="side-label">Signed in as</span>
+          <span class="side-name">{viewer.name}</span>
+          <form method="post" action="/sign-out"><button type="submit" class="ghost small">Sign out</button></form>
+        </div>
+      ) : (
+        <a class="side-who" href="/#you">
+          <span class="side-label">You</span>
+          {viewer.name ? <span class="side-name">{viewer.name}</span> : <span>Set your name</span>}
+        </a>
+      )}
     </>
   )
 }
 
-export function Sidebar({ o, section, config, now, path, onList }: { o?: Opened; section?: Section; config: Config; now: Date; path: string; onList: boolean }) {
+export function Sidebar({ o, section, now, path, onList }: { o?: Opened; section?: Section; now: Date; path: string; onList: boolean }) {
   const rows = currentRows()
   return (
     <aside class="side" aria-label="Navigation">
       <div class="side-top">
         <a class="brand" href="/" aria-label="Agent Register, all projects"><Logo /><span class="brand-name">Agent Register</span></a>
-        <Switcher rows={rows} currentId={o?.project.id} path={path} onList={onList} />
+        <Switcher rows={rows} currentId={o?.project.id} path={path} onList={onList} addProject={currentCaps()?.addProject ?? true} />
         <details class="pop menu">
           <summary aria-label="Menu"><MenuIcon /><span class="menu-text">Menu</span></summary>
-          <div class="pop-panel menu-panel"><SideBody o={o} section={section} config={config} now={now} onList={onList} /></div>
+          <div class="pop-panel menu-panel"><SideBody o={o} section={section} now={now} onList={onList} /></div>
         </details>
       </div>
-      <div class="side-body"><SideBody o={o} section={section} config={config} now={now} onList={onList} /></div>
+      <div class="side-body"><SideBody o={o} section={section} now={now} onList={onList} /></div>
     </aside>
   )
 }

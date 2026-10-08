@@ -13,10 +13,9 @@ import { eventRoutes } from './event-routes'
 import { importRoutes } from './import-routes'
 import { Layout, SCRIPT_PATH } from './layout'
 import { projectRoutes } from './project-routes'
+import { LOCAL_HOSTS, LocalWorkspace, type Security, type Workspace } from './workspace'
 import { readRoutes } from './read-routes'
 import { sprintRoutes } from './sprint-routes'
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 // One script, the app's own, from the app's own origin: nothing inline, nothing from
 // anywhere else. It may talk only to this origin (the events stream, and the page it is on).
@@ -33,34 +32,47 @@ function parseHost(host: string): URL | undefined {
   }
 }
 
-function sameOrigin(origin: string | undefined, host: string): boolean {
+function sameOrigin(origin: string | undefined, host: string, security: Security): boolean {
   if (!origin) return false
   try {
     const o = new URL(origin)
-    return o.protocol === 'http:' && o.host === host
+    if (security.publicUrl && o.origin === security.publicUrl.origin) return true
+    // https only where the server was told its address is https (a proxy ends TLS in front of it).
+    const secure = security.publicUrl?.protocol === 'https:'
+    return (o.protocol === 'http:' || (secure && o.protocol === 'https:')) && o.host === host
   } catch {
     return false
   }
 }
 
-export function createApp(deps: Deps = { now: () => new Date() }): Hono {
+/** Where the JSON API lives. It takes a token in a header, never a cookie, so it needs no Origin check. */
+const API_PREFIX = '/api/v1/'
+
+export function createApp(given: Deps = { now: () => new Date() }): Hono {
+  const ws: Workspace = given.workspace ?? new LocalWorkspace()
+  const deps: Deps = { ...given, workspace: ws }
   const app = new Hono()
+  const allowedHosts = new Set([...LOCAL_HOSTS, ...ws.security.allowedHosts])
 
   app.use('*', async (c, next) => {
     // The time of this request, for the pages that have no project to take it from.
     ;(c as Context<any>).set('now', deps.now())
+    ;(c as Context<any>).set('workspace', ws)
     c.header('Content-Security-Policy', CSP)
     c.header('X-Content-Type-Options', 'nosniff')
     // Not `no-referrer`: under it a browser sends `Origin: null` with a form post, and the
     // check below would refuse the app's own forms. No other site is sent a referrer either way.
     c.header('Referrer-Policy', 'same-origin')
-    // A page on another site can point a host name at 127.0.0.1 (DNS rebinding) or post
+    // Pages and API answers that belong to a signed-in person are never kept by a cache.
+    if (ws.mode === 'server') c.header('Cache-Control', 'no-store')
+    // A page on another site can point a host name at the server (DNS rebinding) or post
     // a form here. The first shows up as a foreign Host, the second as a foreign Origin.
     const url = new URL(c.req.url)
     const header = c.req.header('host')
     const host = header === undefined ? url : parseHost(header)
-    if (!host || !LOCAL_HOSTS.has(host.hostname) || !LOCAL_HOSTS.has(url.hostname)) return c.text('Forbidden host', 403)
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(c.req.header('origin'), host.host)) {
+    if (!host || !allowedHosts.has(host.hostname) || !allowedHosts.has(url.hostname)) return c.text('Forbidden host', 403)
+    const isApi = url.pathname.startsWith(API_PREFIX)
+    if (!isApi && c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(c.req.header('origin'), host.host, ws.security)) {
       return c.text('Cross-origin request rejected', 403)
     }
     // Before a write, look at what an agent may have changed in the files already, so that
@@ -90,16 +102,33 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   // Checked for changes on each load, so an edit to the script is not hidden by a cached copy.
   app.get(SCRIPT_PATH, (c) => c.body(SCRIPT, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }))
 
+  // Sign-in and the API: reachable without a session, each with its own check.
+  ws.mountOpenRoutes?.(app)
+
+  // Everything after this needs a person. In local mode that is always the one saved on this machine.
+  app.use('*', async (c, next) => {
+    const viewer = await ws.viewerOf(c)
+    if (!viewer) {
+      const url = new URL(c.req.url)
+      if ((c.req.method === 'GET' || c.req.method === 'HEAD') && !url.pathname.endsWith('/events')) {
+        return c.redirect(`/sign-in?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`, 303)
+      }
+      return c.text('Sign in required', 401)
+    }
+    ;(c as Context<any>).set('viewer', viewer)
+    await next()
+  })
+
   eventRoutes(app, deps.bus ?? createEventBus(), deps.heartbeatMs)
 
   projectRoutes(app, deps)
-  // Lists the server's own folders: leave this out of any mode that is not one person on their own machine.
-  browseRoutes(app)
+  // Lists the machine's own folders: only for one person on their own machine.
+  if (ws.caps.folderPicker) browseRoutes(app)
   // Before the read routes, so that /tasks/new is not taken for /tasks/:id.
   editRoutes(app, deps)
   boardRoutes(app, deps)
   sprintRoutes(app, deps)
-  importRoutes(app, deps)
+  if (ws.caps.importMemory) importRoutes(app, deps)
   readRoutes(app, deps)
 
   const errorPage = (c: Context, status: number, message: string) =>

@@ -1,7 +1,7 @@
 import type { Child, PropsWithChildren } from 'hono/jsx'
 import { type Opened, currentPath } from './context'
 import { SearchIcon } from './icons'
-import { type Section, Sidebar, safeConfig } from './nav'
+import { type Section, Sidebar } from './nav'
 import { CSS } from './styles'
 
 export type { Section }
@@ -41,7 +41,6 @@ export const SCRIPT_PATH = '/static/board.js'
 
 export function Layout({ title, o, section, query, wide, live, action, crumb, now, onList, children }: PropsWithChildren<LayoutProps>) {
   const base = o ? `/p/${encodeURIComponent(o.project.id)}` : ''
-  const config = o?.config ?? safeConfig()
   const when = o?.now ?? now ?? new Date()
   return (
     <html lang="en">
@@ -55,7 +54,7 @@ export function Layout({ title, o, section, query, wide, live, action, crumb, no
       <body data-events={o ? `${base}/events` : undefined}>
         <a class="skip" href="#main">Skip to content</a>
         <div class="shell">
-          <Sidebar o={o} section={section} config={config} now={when} path={currentPath()} onList={Boolean(onList)} />
+          <Sidebar o={o} section={section} now={when} path={currentPath()} onList={Boolean(onList)} />
           <div class="content">
             {(o || crumb || action) && (
               <div class="topbar">
