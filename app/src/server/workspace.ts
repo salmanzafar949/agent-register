@@ -3,8 +3,10 @@
 // folders, `~/.agent-register/projects.json`); the server's workspace (src/team/server-workspace.ts) reads
 // projects, files and people from a database. Everything else in src/server/ is the same in both.
 import type { Context, Hono } from 'hono'
+import type { EventBus } from '../core/bus'
 import { diskFiles } from '../core/disk-files'
 import type { RegisterFiles } from '../core/files'
+import type { HistoryEvent } from '../core/history'
 import { makeCommitsBehind } from '../core/git'
 import { INITIALS } from '../core/ids'
 import { registerRoot } from '../core/paths'
@@ -61,6 +63,36 @@ export interface Security {
   publicUrl?: URL
 }
 
+/** A project's ordered event log, for the streams. Event IDs are numbers that go up by one, so a reader resumes from the last it saw. */
+export interface EventLog {
+  /** Told after a unit of work commits. It says "look again"; the log, not the bus, is what is read. */
+  readonly bus: EventBus
+  /** The last event ID in the project: 0 when there is none. */
+  tail(project: string): Promise<number>
+  /** Events with an ID above `since`, oldest first. */
+  after(project: string, since: number, limit: number): Promise<HistoryEvent[]>
+}
+
+/** Who watches a card, for the card page. */
+export interface Watchers {
+  subscribers: { name: string; code: string; agent: string }[]
+  /** True when the viewer is watching as the board. */
+  watching: boolean
+}
+
+/**
+ * The card operations the board's buttons use when the server enforces locks (server mode). Each throws a CardRefusal
+ * (core/cards.ts) with a code, an HTTP status and a message the page shows.
+ */
+export interface CardOps {
+  take(viewer: Viewer, project: string, id: string): Promise<void>
+  /** `override` is the holder of a live lock the viewer has confirmed they are releasing. */
+  release(viewer: Viewer, project: string, id: string, override?: string): Promise<void>
+  watch(viewer: Viewer, project: string, id: string): Promise<void>
+  unwatch(viewer: Viewer, project: string, id: string): Promise<void>
+  watchers(viewer: Viewer, project: string, id: string): Promise<Watchers>
+}
+
 export interface Workspace {
   readonly mode: 'local' | 'server'
   readonly caps: Capabilities
@@ -73,6 +105,10 @@ export interface Workspace {
   files(viewer: Viewer, id: string): Promise<RegisterFiles | undefined>
   /** How many commits a commit is behind HEAD in the project's repository, where there is one to ask. */
   commitsBehind?(project: WorkspaceProject): ((commit: string) => number | null) | undefined
+  /** Where the event streams read from. Absent in local mode, where the folder watcher publishes on the app's bus. */
+  readonly events?: EventLog
+  /** Locks the server enforces. Absent in local mode, where a claim is just text in the file. */
+  readonly cardOps?: CardOps
   /** Routes that need no session (sign-in, the JSON API). Mounted before the session check. Absent in local mode. */
   mountOpenRoutes?(app: Hono): void
 }

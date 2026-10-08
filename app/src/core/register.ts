@@ -53,7 +53,8 @@ export interface Register {
 
 export class RegisterNotFoundError extends Error {}
 
-const REQUIRED: Record<Kind, string[]> = {
+/** The front-matter fields an entry of each kind must have. */
+export const REQUIRED: Record<Kind, string[]> = {
   task: ['id', 'title', 'status'],
   memory: ['task'],
   mistake: ['id', 'task'],

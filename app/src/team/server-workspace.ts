@@ -2,14 +2,18 @@
 // One SqlFiles per project per process (its queue of units of work belongs to the instance).
 import type { Context, Hono } from 'hono'
 import type { RegisterFiles } from '../core/files'
-import type { Capabilities, Security, Viewer, Workspace, WorkspaceProject } from '../server/workspace'
+import { type EventBus, createEventBus } from '../core/bus'
+import type { CardOps, Capabilities, EventLog, Security, Viewer, Watchers, Workspace, WorkspaceProject } from '../server/workspace'
 import type { Db } from '../sql/db'
 import { type Person, identityOf, isMember, projectsOf, resolveSession } from '../sql/people'
 import { SqlFiles } from '../sql/sql-files'
 import { RateLimiter } from './rate-limit'
 import { apiRoutes } from './api'
 import { readSession, renewSessionCookie, signInRoutes } from './web-auth'
-import { GuardedFiles } from './write-guard'
+import { unwatchCard, releaseCard, takeCard, watchCard } from './card-ops'
+import { eventLogOf, isWatching, subscribersOf } from './event-log'
+import { ProjectFiles, type UnitHost } from './project-files'
+import type { Writer } from './write-guard'
 
 export interface ServerWorkspaceOptions {
   allowedHosts?: Iterable<string>
@@ -17,16 +21,27 @@ export interface ServerWorkspaceOptions {
   now?: () => number
   /** Take the client address from the last X-Forwarded-For entry (behind the operator's own proxy). */
   trustProxy?: boolean
+  /** Where committed events are published. Default: a bus for this process. */
+  bus?: EventBus
+  /** How often an event stream sends a comment line (and looks at the log again). Default 20 seconds. */
+  heartbeatMs?: number
 }
+
+/** The person at the board, as a writer: their identity is `<name>/<code>` and their agent is `board`. */
+export const boardWriter = (viewer: Viewer): Writer => ({ personId: viewer.personId ?? '', code: viewer.code, agent: 'board', by: viewer.identity })
 
 export const viewerOfPerson = (p: Person): Viewer => ({ name: p.name, code: p.code, identity: identityOf(p), personId: p.id })
 
-export class ServerWorkspace implements Workspace {
+export class ServerWorkspace implements Workspace, UnitHost {
   readonly mode = 'server'
   readonly caps: Capabilities = {
     folderPicker: false, addProject: false, removeProject: false, importMemory: false, setIdentity: false, gitCheck: false, watcher: false, signIn: true,
   }
   readonly security: Security
+  /** Told after each unit of work commits (see project-files.ts). The event streams wake up on it. */
+  readonly bus: EventBus
+  readonly events: EventLog
+  readonly cardOps: CardOps
   private readonly cache = new Map<string, SqlFiles>()
   /** Failed sign-ins, and failed API tokens, per client address. */
   readonly signInLimiter: RateLimiter
@@ -36,7 +51,14 @@ export class ServerWorkspace implements Workspace {
     const now = () => this.now
     this.signInLimiter = new RateLimiter({ max: 10, windowMs: 15 * 60_000, now })
     this.tokenLimiter = new RateLimiter({ max: 20, windowMs: 15 * 60_000, now })
+    this.bus = opts.bus ?? createEventBus()
+    this.events = eventLogOf(db, this.bus)
+    this.cardOps = this.boardCardOps()
     this.security = { allowedHosts: new Set([...(opts.allowedHosts ?? [])].map((h) => h.toLowerCase())), ...(opts.publicUrl ? { publicUrl: opts.publicUrl } : {}) }
+  }
+
+  get heartbeatMs(): number | undefined {
+    return this.opts.heartbeatMs
   }
 
   get trustProxy(): boolean {
@@ -56,7 +78,7 @@ export class ServerWorkspace implements Workspace {
   sqlFiles(project: string): SqlFiles {
     let files = this.cache.get(project)
     if (!files) {
-      files = new SqlFiles(this.db, project)
+      files = new SqlFiles(this.db, project, { now: () => this.now })
       this.cache.set(project, files)
     }
     return files
@@ -78,7 +100,22 @@ export class ServerWorkspace implements Workspace {
 
   async files(viewer: Viewer, id: string): Promise<RegisterFiles | undefined> {
     if (!viewer.personId || !(await isMember(this.db, id, viewer.personId))) return undefined
-    return new GuardedFiles(this.sqlFiles(id), this.db, id, { personId: viewer.personId, code: viewer.code, agent: 'board', by: viewer.identity }, 'board')
+    return new ProjectFiles(this, id, boardWriter(viewer), 'board')
+  }
+
+  // The board's buttons: the same functions the API calls, with the person as the writer and `board` as the agent.
+  private boardCardOps(): CardOps {
+    const writer = (viewer: Viewer): Writer => boardWriter(viewer)
+    return {
+      take: async (viewer, project, id) => { await takeCard(this, project, writer(viewer), id) },
+      release: async (viewer, project, id, override) => { await releaseCard(this, project, writer(viewer), id, { board: override ? { override } : {} }) },
+      watch: (viewer, project, id) => watchCard(this, project, writer(viewer), id),
+      unwatch: async (viewer, project, id) => { await unwatchCard(this, project, writer(viewer), id) },
+      watchers: async (viewer, project, id): Promise<Watchers> => ({
+        subscribers: (await subscribersOf(this.db, project, id)).map((s) => ({ name: s.name, code: s.code, agent: s.agent })),
+        watching: viewer.personId ? await isWatching(this.db, project, viewer.personId, 'board', id) : false,
+      }),
+    }
   }
 
   mountOpenRoutes(app: Hono): void {

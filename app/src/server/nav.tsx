@@ -5,6 +5,7 @@ import type { Child } from 'hono/jsx'
 import { buildBoard } from '../core/board'
 import { checkHealth } from '../core/health'
 import { str } from '../core/parse'
+import { readConsistent } from '../core/files'
 import { type Entry, loadRegister, statusOf } from '../core/register'
 import { type Opened, currentCaps, currentRows, currentViewer } from './context'
 import type { Viewer, Workspace, WorkspaceProject } from './workspace'
@@ -52,7 +53,7 @@ export async function projectRows(ws: Workspace, viewer: Viewer, now: Date, open
       }
       const files = await ws.files(viewer, project.id)
       if (!files) return gone('cannot be read')
-      return await files.exclusive(async () => {
+      return await readConsistent(files, async () => {
         const reg = await loadRegister(files)
         return {
           project,

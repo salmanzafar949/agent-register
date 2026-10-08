@@ -8,7 +8,7 @@ import { createProject } from '../src/sql/projects'
 import { SqlFiles } from '../src/sql/sql-files'
 import { ServerWorkspace, type ServerWorkspaceOptions } from '../src/team/server-workspace'
 import { afterAll } from 'vitest'
-import { fixtureV3, tempDir } from './helpers'
+import { fixtureV3, freshDb, tempDir } from './helpers'
 
 export const NOW = new Date(2026, 9, 2, 12, 0, 0)
 
@@ -39,21 +39,34 @@ async function person(db: Db, name: string): Promise<Who> {
   return { person: p, token, tokenId: id }
 }
 
-export async function makeTeam(opts: ServerWorkspaceOptions & { files?: Record<string, string>; project?: boolean } = {}): Promise<Team> {
-  const db = await openDb(path.join(tempDir(), 'team.db'))
-  closers.push(() => db.close())
+/** Add a person who is a member of `demo`, with a token. */
+export async function addPersonTo(t: Pick<Team, 'db'>, name: string, project = 'demo'): Promise<Who> {
+  const who = await person(t.db, name)
+  await addMember(t.db, project, who.person.code)
+  return who
+}
+
+export async function makeTeam(opts: ServerWorkspaceOptions & { files?: Record<string, string>; project?: boolean; backend?: 'sqlite' | 'postgres' } = {}): Promise<Team> {
+  const { backend, files: given, project: withProject, ...wsOpts } = opts
+  let db: Db
+  if (backend === 'postgres') {
+    db = await freshDb('postgres')
+  } else {
+    db = await openDb(path.join(tempDir(), 'team.db'))
+    closers.push(() => db.close())
+  }
   const sz = await person(db, 'Salman Zafar')
   const ak = await person(db, 'Ada Khan')
   const outsider = await person(db, 'Olive Stranger')
-  if (opts.project !== false) {
+  if (withProject !== false) {
     await createProject(db, 'demo', 'Demo')
     const files = new SqlFiles(db, 'demo')
-    for (const [rel, text] of Object.entries(opts.files ?? fixtureV3())) await files.write(rel, text)
+    for (const [rel, text] of Object.entries(given ?? fixtureV3())) await files.write(rel, text)
     await addMember(db, 'demo', sz.person.code)
     await addMember(db, 'demo', ak.person.code)
   }
-  const ws = new ServerWorkspace(db, opts)
-  const app = createApp({ now: () => NOW, workspace: ws })
+  const ws = new ServerWorkspace(db, wsOpts)
+  const app = createApp({ now: () => (wsOpts.now ? new Date(wsOpts.now()) : NOW), workspace: ws })
   const team: Team = {
     db, ws, app, sz, ak, outsider,
     async signIn(token) {

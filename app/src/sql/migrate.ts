@@ -1,6 +1,7 @@
 import type { Db, Dialect } from './db'
 import { migration as m001 } from './migrations/001-projects-and-files'
 import { migration as m002 } from './migrations/002-people-and-access'
+import { migration as m003 } from './migrations/003-events-and-subscriptions'
 
 export interface Migration {
   /** The number it is applied in. Numbers are 1, 2, 3 ... with no gap, and never change once released. */
@@ -11,7 +12,7 @@ export interface Migration {
 }
 
 /** Every migration, in order. A later part adds its own to the end. */
-export const MIGRATIONS: Migration[] = [m001, m002]
+export const MIGRATIONS: Migration[] = [m001, m002, m003]
 
 // One number for every process that migrates the same PostgreSQL database.
 const ADVISORY_KEY = 7_467_201

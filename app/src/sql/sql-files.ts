@@ -61,6 +61,11 @@ export class SqlFiles implements RegisterFiles {
     return this.unit.getStore() ?? this.db
   }
 
+  /** The database as this flow sees it: the transaction of the unit of work it is in, or the database itself. */
+  queries(): Db {
+    return this.q
+  }
+
   private now(): number {
     return this.opts.now ? this.opts.now() : Date.now()
   }
@@ -260,4 +265,29 @@ export class SqlFiles implements RegisterFiles {
       return this.unit.run(tx, fn)
     }))
   }
+
+  /**
+   * A consistent read that takes no write lock. The project's revision is read before and after `fn`; if no write
+   * landed between, what `fn` read is one revision. If one did, `fn` runs again, up to a few times; after that it
+   * runs as a unit of work, which cannot be interrupted (a register that changes constantly is still read whole).
+   * Inside a unit of work it is just `fn`.
+   */
+  async consistent<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.unit.getStore()) return fn()
+    for (let attempt = 0; attempt < CONSISTENT_TRIES; attempt++) {
+      const before = await this.revOrNull()
+      const out = await fn()
+      if (before === (await this.revOrNull())) return out
+    }
+    return this.exclusive(fn)
+  }
+
+  // A missing project has no revision; two reads of "missing" agree, and core reports the missing register itself.
+  private async revOrNull(): Promise<number | null> {
+    const row = await this.db.get<{ rev: number }>('SELECT rev FROM projects WHERE id = ?', [this.project])
+    return row ? Number(row.rev) : null
+  }
 }
+
+/** How many times a consistent read starts over when a write lands during it. */
+const CONSISTENT_TRIES = 5

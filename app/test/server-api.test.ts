@@ -136,10 +136,10 @@ describe('API: reading', () => {
     expect(missing.status).toBe(404)
     expect((await missing.json()).error.code).toBe('file_not_found')
     expect((await call(t, t.sz.token, '/p/demo/files/tasks')).status).toBe(404)
-    await call(t, t.sz.token, '/p/demo/files/gone.md', { method: 'PUT', body: 'x', headers: { 'if-match-rev': '0' } })
-    const rev = (await call(t, t.sz.token, '/p/demo/files/gone.md')).headers.get('x-register-rev')!
-    expect((await call(t, t.sz.token, '/p/demo/files/gone.md', { method: 'DELETE', headers: { 'if-match-rev': rev } })).status).toBe(200)
-    expect((await call(t, t.sz.token, '/p/demo/files/gone.md')).status).toBe(404)
+    await call(t, t.sz.token, '/p/demo/files/artifacts/gone.md', { method: 'PUT', body: 'x', headers: { 'if-match-rev': '0' } })
+    const rev = (await call(t, t.sz.token, '/p/demo/files/artifacts/gone.md')).headers.get('x-register-rev')!
+    expect((await call(t, t.sz.token, '/p/demo/files/artifacts/gone.md', { method: 'DELETE', headers: { 'if-match-rev': rev } })).status).toBe(200)
+    expect((await call(t, t.sz.token, '/p/demo/files/artifacts/gone.md')).status).toBe(404)
   })
 
   it('refuses a path that leaves the register', async () => {
@@ -252,10 +252,12 @@ describe('API: writing', () => {
 
   it('says path_conflict for a file under a file or a file on a folder', async () => {
     const t = await makeTeam()
-    const under = await put(t, t.sz.token, `${TASK_FILE}/inner.md`, 'x', 0)
+    expect((await put(t, t.sz.token, 'artifacts/plain.md', 'x', 0)).status).toBe(201)
+    const under = await put(t, t.sz.token, 'artifacts/plain.md/inner.md', 'x', 0)
     expect(under.status).toBe(409)
     expect((await under.json()).error.code).toBe('path_conflict')
-    const on = await put(t, t.sz.token, 'artifacts', 'x', 0)
+    expect((await put(t, t.sz.token, 'artifacts/dir/inner.md', 'x', 0)).status).toBe(201)
+    const on = await put(t, t.sz.token, 'artifacts/dir', 'x', 0)
     expect(on.status).toBe(409)
     expect((await on.json()).error.code).toBe('path_conflict')
   })
@@ -272,57 +274,64 @@ describe('API: writing', () => {
     expect(gone.status).toBe(404)
     const changes = (await (await call(t, t.sz.token, '/p/demo/changes?since=0&limit=1000')).json()).changes
     expect(changes.find((c: { path: string }) => c.path === 'artifacts/del.md')).toMatchObject({ deleted: true, by: 'cleaner/ak' })
-    const folder = await call(t, t.sz.token, '/p/demo/files/artifacts', { method: 'DELETE', headers: { 'if-match-rev': '1' } })
+    expect((await put(t, t.sz.token, 'artifacts/dir/x.md', 'x', 0)).status).toBe(201)
+    const folder = await call(t, t.sz.token, '/p/demo/files/artifacts/dir', { method: 'DELETE', headers: { 'if-match-rev': '1' } })
     expect(folder.status).toBe(409)
+    // Whole register folders are not for the API to remove.
+    const root = await call(t, t.sz.token, '/p/demo/files/artifacts', { method: 'DELETE', headers: { 'if-match-rev': '1' } })
+    expect(root.status).toBe(403)
   })
 })
 
 describe('API: batch', () => {
   it('applies every operation as one unit, with the revisions it made', async () => {
     const t = await makeTeam()
-    const task = await (await call(t, t.sz.token, `/p/demo/files/${TASK_FILE}`)).headers.get('x-register-rev')
     const res = await call(t, t.sz.token, '/p/demo/batch', {
       method: 'POST', agent: 'sync',
       json: { ops: [
-        { op: 'put', path: TASK_FILE, content: 'changed task\n', if_rev: Number(task) },
-        { op: 'put', path: 'memory/new.md', content_base64: Buffer.from('mem').toString('base64'), if_rev: 0 },
-        { op: 'put', path: 'tasks/index', content: 'idx\n', if_rev: 1 + (await t.ws.sqlFiles('demo').stat('tasks/index'))!.rev! - 1 },
+        { op: 'put', path: 'artifacts/b1.md', content: 'changed\n', if_rev: 0 },
+        { op: 'put', path: 'artifacts/b2.md', content_base64: Buffer.from('mem').toString('base64'), if_rev: 0 },
+        { op: 'put', path: 'artifacts/b3.md', content: 'idx\n', if_rev: 0 },
       ] },
     })
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.results.map((r: { path: string }) => r.path)).toEqual([TASK_FILE, 'memory/new.md', 'tasks/index'])
+    expect(body.results.map((r: { path: string }) => r.path)).toEqual(['artifacts/b1.md', 'artifacts/b2.md', 'artifacts/b3.md'])
     const revs = body.results.map((r: { rev: number }) => r.rev)
     expect(revs).toEqual([...revs].sort((a, b) => a - b))
-    expect(body.project_rev).toBe(revs[2])
+    // The server also brought artifacts/index up to date in the same unit, so the project is a few revisions further on.
+    expect(body.project_rev).toBeGreaterThanOrEqual(revs[2])
     const files = t.ws.sqlFiles('demo')
-    expect(await files.readText(TASK_FILE)).toBe('changed task\n')
-    expect(await files.readText('memory/new.md')).toBe('mem')
-    const row = await t.db.get<{ changed_by: string }>('SELECT changed_by FROM files WHERE project = ? AND path = ?', ['demo', 'memory/new.md'])
+    expect(await files.readText('artifacts/b1.md')).toBe('changed\n')
+    expect(await files.readText('artifacts/b2.md')).toBe('mem')
+    expect(await files.readText('artifacts/index')).toContain('artifacts/b1.md')
+    const row = await t.db.get<{ changed_by: string }>('SELECT changed_by FROM files WHERE project = ? AND path = ?', ['demo', 'artifacts/b2.md'])
     expect(row?.changed_by).toBe('sync/sz')
   })
 
   it('applies none of it when one operation fails, and says which', async () => {
     const t = await makeTeam()
     const files = t.ws.sqlFiles('demo')
+    expect((await put(t, t.sz.token, 'artifacts/pre.md', 'x', 0)).status).toBe(201)
     const before = await files.currentRev()
     const text = await files.readText(TASK_FILE)
     const res = await call(t, t.sz.token, '/p/demo/batch', {
       method: 'POST',
       json: { ops: [
         { op: 'put', path: 'artifacts/first.md', content: 'a', if_rev: 0 },
-        { op: 'put', path: TASK_FILE, content: 'clobbered', if_rev: (await files.stat(TASK_FILE))!.rev! },
-        { op: 'put', path: 'tasks/index', content: 'stale', if_rev: 99999 },
+        { op: 'put', path: 'artifacts/second.md', content: 'clobbered', if_rev: 0 },
+        { op: 'put', path: 'artifacts/pre.md', content: 'stale', if_rev: 99999 },
       ] },
     })
     expect(res.status).toBe(409)
     const body = await res.json()
     expect(body.error.code).toBe('conflict')
-    expect(body.failed).toEqual({ index: 2, path: 'tasks/index' })
+    expect(body.failed).toEqual({ index: 2, path: 'artifacts/pre.md' })
     expect(body.current_rev).toBeGreaterThan(0)
     expect(await files.currentRev()).toBe(before)
     expect(await files.exists('artifacts/first.md')).toBe(false)
     expect(await files.readText(TASK_FILE)).toBe(text)
+    expect(await files.exists('artifacts/second.md')).toBe(false)
   })
 
   it('rolls back a removal of a missing file, and refuses a malformed batch before doing anything', async () => {
@@ -330,7 +339,7 @@ describe('API: batch', () => {
     const files = t.ws.sqlFiles('demo')
     const before = await files.currentRev()
     const gone = await call(t, t.sz.token, '/p/demo/batch', { method: 'POST', json: { ops: [
-      { op: 'put', path: 'artifacts/one.md', content: 'a', if_rev: 0 }, { op: 'delete', path: 'nope.md', if_rev: 3 },
+      { op: 'put', path: 'artifacts/one.md', content: 'a', if_rev: 0 }, { op: 'delete', path: 'artifacts/nope.md', if_rev: 3 },
     ] } })
     expect(gone.status).toBe(404)
     expect((await gone.json()).failed.index).toBe(1)

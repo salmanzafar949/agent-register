@@ -2,13 +2,16 @@
 // `X-Agent`, and what is recorded as the author is `<agent>/<code>`. No cookies are read here and no CORS headers are
 // sent: this is not an API for pages on other sites. Every error is JSON: { error: { code, message } }.
 import { type Context, Hono } from 'hono'
+import { CardRefusal } from '../core/cards'
 import { ConflictError, FileNotFoundError, PathEscapeError, normalizePath } from '../core/files'
 import { hashOf } from '../core/parse'
-import { type Person, authenticateToken, isMember, projectsOf } from '../sql/people'
+import { authenticateToken, isMember, projectsOf } from '../sql/people'
 import { PathBlockedError } from '../sql/sql-files'
+import { ApiError, type Caller, parseRev, readBody, readJson, respondError } from './api-common'
+import { cardRoutes } from './api-cards'
 import { clientAddress } from './web-auth'
 import type { ServerWorkspace } from './server-workspace'
-import { GuardedFiles, WriteRefusedError, type Writer } from './write-guard'
+import { ProjectFiles } from './project-files'
 
 /** The largest file the API accepts or the batch carries. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -19,22 +22,6 @@ export const MAX_BATCH_OPS = 100
 const DEFAULT_PAGE = 500
 const MAX_PAGE = 1000
 const MAX_PATH_CHARS = 512
-
-class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly extra: Record<string, unknown> = {}) {
-    super(message)
-  }
-}
-
-interface Caller { person: Person; agent: string; by: string; writer: Writer }
-
-const respondError = (c: Context, e: ApiError) => c.json({ error: { code: e.code, message: e.message }, ...e.extra }, e.status as 400)
-
-function parseRev(value: string | undefined, what: string): number | undefined {
-  if (value === undefined) return undefined
-  if (!/^\d{1,15}$/.test(value.trim())) throw new ApiError(400, 'bad_request', `${what} must be a whole number, 0 or more.`)
-  return Number(value.trim())
-}
 
 /** A path from the request, made canonical. Never empty. */
 function cleanPath(raw: string): string {
@@ -65,46 +52,12 @@ function pathOfRequest(c: Context, project: string): string {
   }
 }
 
-/** The request body, refused as soon as it is over `max` bytes. */
-async function readBody(c: Context, max: number): Promise<Uint8Array> {
-  const declared = c.req.header('content-length')
-  if (declared !== undefined && Number(declared) > max) throw new ApiError(413, 'too_large', `The body is over the limit of ${max} bytes.`)
-  const body = c.req.raw.body
-  if (!body) return new Uint8Array(0)
-  const reader = body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.length
-    if (total > max) {
-      await reader.cancel().catch(() => undefined)
-      throw new ApiError(413, 'too_large', `The body is over the limit of ${max} bytes.`)
-    }
-    chunks.push(value)
-  }
-  return Buffer.concat(chunks)
-}
-
-async function readJson(c: Context, max: number): Promise<Record<string, unknown>> {
-  const bytes = await readBody(c, max)
-  let value: unknown
-  try {
-    value = JSON.parse(Buffer.from(bytes).toString('utf8'))
-  } catch {
-    throw new ApiError(400, 'bad_request', 'The body is not valid JSON.')
-  }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(400, 'bad_request', 'The body must be a JSON object.')
-  return value as Record<string, unknown>
-}
-
 const hashBytes = (bytes: Uint8Array): string => hashOf(Buffer.from(bytes).toString('utf8'))
 
 /** What a failed write means to a caller. */
 function writeError(e: unknown, current?: () => Promise<Record<string, unknown>>): Promise<ApiError> | ApiError {
   if (e instanceof ApiError) return e
-  if (e instanceof WriteRefusedError) return new ApiError(403, e.code, e.message)
+  if (e instanceof CardRefusal) return new ApiError(e.status, e.code, e.message, e.extra)
   if (e instanceof PathEscapeError) return new ApiError(400, 'bad_path', 'That path is outside the register.')
   if (e instanceof FileNotFoundError) return new ApiError(404, 'file_not_found', e.message)
   if (e instanceof PathBlockedError) return new ApiError(409, 'path_conflict', e.message)
@@ -154,11 +107,11 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
   const callerOf = (c: Context) => c.get('caller') as Caller
 
   // A project the caller is a member of. Anything else is "not found", the same for a project that is not there.
-  const projectOf = async (c: Context): Promise<{ id: string; files: GuardedFiles }> => {
+  const projectOf = async (c: Context): Promise<{ id: string; files: ProjectFiles }> => {
     const id = c.req.param('p') ?? ''
     const caller = callerOf(c)
     if (!(await isMember(db, id, caller.person.id))) throw new ApiError(404, 'project_not_found', 'There is no such project.')
-    return { id, files: new GuardedFiles(ws.sqlFiles(id), db, id, caller.writer, 'api') }
+    return { id, files: new ProjectFiles(ws, id, caller.writer, 'api') }
   }
 
   const projectRev = async (id: string): Promise<number> => Number((await db.get<{ rev: number }>('SELECT rev FROM projects WHERE id = ?', [id]))?.rev ?? 0)
@@ -328,6 +281,8 @@ export function apiRoutes(app: Hono, ws: ServerWorkspace): void {
       throw new ApiError(err.status, err.code, `${err.message} Nothing in the batch was applied.`, { ...err.extra, failed: { index: at, path: failed.path } })
     }
   })
+
+  cardRoutes(api, ws, { callerOf, projectOf, projectRev })
 
   api.all('*', () => {
     throw new ApiError(404, 'not_found', 'There is no such route.')

@@ -116,6 +116,19 @@ export interface RegisterFiles {
    * not awaited) is outside the unit. Units guard against other processes only where the store does (SQL).
    */
   exclusive<T>(fn: () => Promise<T>): Promise<T>
+
+  /**
+   * Run `fn` as a consistent read: everything it reads is the register as of one revision, and a reader takes no
+   * write lock, so a slow read never holds up a writer. A store that numbers changes checks the revision before and
+   * after and reads again if a write landed between (and after a few tries falls back to `exclusive`). Optional: a
+   * folder on disk has no revisions and does not offer it. Use `readConsistent`, which falls back to `exclusive`.
+   */
+  consistent?<T>(fn: () => Promise<T>): Promise<T>
+}
+
+/** A consistent read where the store offers one, otherwise a unit of work (which keeps writers apart). */
+export function readConsistent<T>(files: RegisterFiles, fn: () => Promise<T>): Promise<T> {
+  return files.consistent ? files.consistent(fn) : files.exclusive(fn)
 }
 
 /**

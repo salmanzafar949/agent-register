@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { EventBus } from '../core/bus'
-import type { RegisterFiles } from '../core/files'
+import { type RegisterFiles, readConsistent } from '../core/files'
 import { type Warning, checkHealth } from '../core/health'
 import { type Register, loadRegister } from '../core/register'
 import type { Watcher } from '../watcher'
@@ -78,7 +78,8 @@ export async function readProject(
 ): Promise<{ root: string; files: RegisterFiles; reg: Register; warnings: Warning[] }> {
   const files = await ws.files(viewer, project.id)
   if (!files) throw new HTTPException(404, { message: 'Project not found' })
-  return files.exclusive(async () => {
+  // A read at one revision that takes no write lock: a slow page never holds up a writer.
+  return readConsistent(files, async () => {
     const reg = await loadRegister(files)
     const warnings = await checkHealth(reg, { now, commitsBehind: ws.commitsBehind?.(project) })
     return { root: files.label, files, reg, warnings }
