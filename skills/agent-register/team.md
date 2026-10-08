@@ -24,14 +24,20 @@ Check with `register status` (it says who you are and what you hold).
      printed with the card; they are the matching `active` lines of
      `mistakes/index`.
    - Without the command: set `claimed_by` and `claimed_at` in the task file, as in
-     the main skill, then sync. The client reads that as a request to take the
-     card. The name you write is replaced by your real one.
+     the main skill, then **sync at once, before any work**. The client reads that
+     as a request to take the card, and the server grants or refuses it then. The
+     name you write is replaced by your real one. If the sync restores the file and
+     writes `SYNC-NOTES.md`, someone else holds the card: pick another one.
 4. **Work, and checkpoint** as in the main skill. Write the memory file at each
    milestone, and sync after it.
 5. **Finish.** Write the memory file first, then empty the claim, then sync. A
    card that is no longer held cannot be written to, so memory written after the
    claim is emptied is refused. With the command, `register release <id>
-   --status "in review"` does the last step.
+   --status "in review"` does the last step. If you claimed, worked and emptied
+   the claim without ever syncing, the client takes the card for you, sends your
+   work and releases it ("Took T-..., sent your changes and released it"), unless
+   someone else got there first or the card is done or blocked; syncing right after
+   the claim avoids finding that out late.
 
 ## One agent name
 
@@ -40,7 +46,11 @@ exact name. `claude-code/sz` and `claude-code-2/sz` are two holders, and the
 second cannot write to a card the first holds. Use one name for the whole task and
 for every later session on it. The client takes it from `--agent`, then the
 `AGENT_REGISTER_AGENT` variable, then the name chosen when the folder was linked.
-Whatever name you type into `claimed_by` is replaced by that one.
+Whatever name you type into `claimed_by` is replaced by that one. The folder
+remembers the name each card was taken with and keeps using it for that card, and
+says so ("Using the name claude for T-..."). If a refusal says the card is held by
+your own code under another name, release it with `register release <id> --agent
+<that name>`, or carry on with that name.
 
 `Initials:` in AGENTS.md is the code the server gave your user. A new card or
 mistake must carry it in its ID. The server refuses one that carries another.
@@ -67,7 +77,8 @@ the same reason.
 
 | The note says | It means | Do |
 | --- | --- | --- |
-| held, or not the holder | Someone else holds the card, or nobody does and you have not taken it. | If you meant to work on it, take it first. If someone else holds it, pick another card (`register next`) or tell the user and wait. |
+| held, or not the holder | Someone else holds the card (or you, under another name). | If someone else holds it, pick another card (`register next`) or tell the user and wait. If the note says it is your own lock, release it under that name. |
+| done, or blocked through its parent | The card cannot be taken, so your changes to it were not sent. | Pick another card. Open a new card for new work. |
 | malformed | The file does not parse, or its `status` is not one of the six. | Fix the file from the format in [formats.md](formats.md) and sync. |
 | unfinished children | You set a parent `done` while a subtask is not finished. | Finish or drop the subtask first. |
 | ID taken, or wrong initials | Your new card's ID is used, or does not carry your code. | Rename the file and the `id:` inside it with the next free number and your code, and sync. |

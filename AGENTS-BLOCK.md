@@ -4,15 +4,15 @@ A task is any request that changes files or produces something someone will use.
 Questions and discussion need no entry.
 If you have the agent-register skill, load it now and follow it. If not, the
 steps below are complete on their own.
-If .register/SYNC-NOTES.md exists (look again after you sync), read it and act
-on it before anything else, then delete it.
+If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
 
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
 2. Read .register/tasks/index. Find this task by ID or title.
    - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
      and add one index line. <n> is the next number for that date and initials.
-   - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC).
+   - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC), then
+     sync. If it restores the file and writes SYNC-NOTES.md, pick another task.
    - If someone else holds a claim updated in the last 4 hours, stop and ask.
      If the claim is older, you may take it over; say so in the memory file.
 3. Read memory/<task id>.md. Read mistakes/index and follow the rule on every

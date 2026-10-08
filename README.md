@@ -140,7 +140,8 @@ never needs it. What is built:
 - **`register`, a sync client.** `register login`, `link` and `sync` keep a
   project's `.register/` equal to the server's. It reads an agent's edit to
   `claimed_by` as a request to take or release the card, so an agent that only
-  follows the block works unchanged. It also has `next` and `take` (the best free
+  follows the block works unchanged, even when it claims, works and releases before
+  its first sync. It also has `next` and `take` (the best free
   card, with the mistake rules that match it), `inbox`, a `hook` that tells an agent
   what changed, and an MCP server.
 - **Running it.** A `Dockerfile`, a compose file with PostgreSQL, `register-server

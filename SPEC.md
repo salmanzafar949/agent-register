@@ -336,6 +336,10 @@ got there.
   yours. Continue it and refresh `claimed_at`.
 - A claim expires after **4 hours** without an update to the task or its memory.
   Teams MAY set a different limit in the AGENTS.md block.
+- After claiming, the agent syncs at once, if there is a sync command. With a
+  server this grants or refuses the claim before any work is done; a refusal puts
+  the file back and writes `SYNC-NOTES.md`, and the agent picks another task. With
+  no sync command, this does nothing.
 - If the claim is live and held by someone else, the agent MUST stop and ask. With
   a server, the server refuses anyone else's write to the card.
 - A subtask whose parent is `blocked` MUST NOT be claimed (section 5, Subtask).
@@ -355,7 +359,8 @@ will use. A question or a discussion is not a task and needs no register entry.
 1. **Fetch.** Sync `.register/` from shared storage, if used. With a server,
    `SYNC-NOTES.md` is read and acted on first if it exists (section 9).
 2. **Find the task.** Read `tasks/index`. Open the task if it exists; otherwise
-   create it with a new ID and add its index line. Claim it.
+   create it with a new ID and add its index line. Claim it, then sync (section 6).
+   If the sync refuses the claim, pick another task.
 3. **Load context.** Read the task's memory file. Read `mistakes/index` and follow
    the rule on every **active** line whose tags match the task. Open the mistake
    file when the one-line rule is not enough to act on.
@@ -436,6 +441,20 @@ client sends what changed, and reads a change to `claimed_by` as an attempt to
 take or release the card, so an agent that only follows the block works without
 knowing about the server. A mirror is a complete register: it holds every file of
 the project, so it can be used without the server.
+
+An agent that does not sync right after claiming, and only empties the claim and
+syncs at the end, has changed a card the server never saw it take. A sync client
+SHOULD then do what the agent meant, when the card is free (unheld, or its lock
+expired), is not `done`, `dropped` or blocked through its parent, and the task
+file's claim is empty: take the card, send the task and memory files, and release
+the card with the status the file has. If the card cannot be taken, nothing is
+sent and the refusal is explained. A card that someone else holds is never taken.
+
+The server keys a lock on the exact `<agent>/<initials>`. A sync client SHOULD
+remember, for each card it took, the agent name it used, and keep using that name
+for the card from that folder, so an agent that changes its name in one folder does
+not lock itself out. A refusal because the holder is the person's own code under
+another agent name SHOULD say so.
 
 ### Names reserved for a sync client
 

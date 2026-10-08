@@ -45,6 +45,10 @@ If `.register/.link.json` exists, this project is linked to a team server: read
    | someone else, and the task or its memory changed in the last 4 hours | Stop and ask the user. |
    | someone else, older than that | Take it over: set both fields to yours. |
 
+   Then run the Sync command, if there is one. With a server this grants or
+   refuses your claim before you have done any work. If the sync restores the file
+   and writes `SYNC-NOTES.md`, someone else holds the card: pick another task.
+
 5. A start line, added at the end of the memory file's `## Done` section:
 
    ```

@@ -707,6 +707,21 @@ environment variable `AGENT_REGISTER_AGENT`, then the default set at `link` time
 hyphens, up to 40, lower-cased). News (the inbox) is kept per name too, so a hook and the MCP server of one tool must
 use the same name. Whatever name a model writes into `claimed_by` by hand is replaced by the real one.
 
+**One folder, one name per card.** The name is self-declared and is not a security boundary (your token says who you
+are), but the server keys a lock on the exact `<agent>/<code>`. So an agent that uses two names in one folder (it
+linked as `claude-code`, then ran `register take <id> --agent claude`) would lock itself out of its own card. To
+prevent that, the folder's sync state records, for each card this folder has taken (with `take`, with `next`, or by
+writing a claim into the file that the client turned into a take), the name it was taken with. Every later operation
+on that card from this folder (sending its files, `refresh`, `release`, a lock refresh by `sync --watch`) uses that
+recorded name, whatever `--agent`, `AGENT_REGISTER_AGENT` or the folder default say now, and the output says so once:
+`Using the name claude for T-..., because this folder took it under that name.` The record is cleared when the card
+is released, or when a sync sees that the server no longer shows the card as held under that name (it expired, or
+someone released it). `register status` and `refresh` with no ID count the cards held under a recorded name as yours.
+
+If a change is refused because the card is held by **your own code under another name**, taken from this or another
+folder, the answer says that plainly: it is your own lock; release it with `register release <id> --agent <that name>`,
+or carry on with `--agent <that name>`.
+
 ### Commands
 
 | Command | What it does |
@@ -734,7 +749,7 @@ folder is not linked. `hook` always exits 0.
 | --- | --- | --- |
 | Your token | `~/.agent-register/credentials.json`, mode 0600 | It is yours and belongs to the machine, not the project. Never in the project, in output, or in `--json`. |
 | Which server and project a folder mirrors | `.register/.link.json` (server address and project ID only) | In the project, so any tool can find it. A dot file inside `.register/`, which the loader, the health check, search and the board already ignore (a test checks it). |
-| Sync state: the last revision seen, and for each path the revision and hash your copy is based on; open notes; the folder's default agent name | `~/.agent-register/client/<folder id>.json` | It describes this machine. A copy of the project folder must not carry it, and two people must not share it. |
+| Sync state: the last revision seen, and for each path the revision and hash your copy is based on; open notes; the folder's default agent name; the name each held card was taken with | `~/.agent-register/client/<folder id>.json` | It describes this machine. A copy of the project folder must not carry it, and two people must not share it. |
 | What the server refused, as you wrote it | `.register/.conflicts/<path>.<timestamp>` | A dot folder, so nothing treats it as register content, and nothing is sent from it. |
 | A short account of what was refused | `.register/SYNC-NOTES.md` | Not a dot file: an agent that lists `.register/` sees it, and a model that reads the register learns that its change was refused the next time it looks. The loader, health check, search and board only read their own folders, so it does not count as register content (a test checks it). It exists only while there is something to tell. |
 
@@ -768,11 +783,33 @@ knows nothing about that edits `claimed_by` itself. The client reads the edit th
 | Cleared `claimed_by` on a card you hold, and maybe set a `status` | Send the other changes first (the lock is still yours), then `release` with the status the file now has. |
 | Changed only `claimed_at` on a card you hold | `refresh`. |
 | Wrote another spelling of your own name in `claimed_by` | Nothing: the server's claim is put back into the file. |
+| Changed `status`, memory or anything else on a card that is **free** (unheld, or its lock expired) and left `claimed_by` empty, which is what an agent does that claimed, worked and gave the card up before its first sync | `take` the card, send the task and memory with the claim as the server now has it, then `release` with the status the file has. The output says: `Took T-..., sent your changes and released it.` See below. |
 | Changed `status` or anything else on a card you hold | An ordinary send. |
 | Wrote a memory file or artifact for a card you hold | An ordinary send, in the same batch as the task file when that changed too. |
 | Created a task file (a new card) | Create it. If it already carries a claim, it is created open and unheld, then taken, then the rest is sent. If its ID does not carry your code, nothing is sent: see below. |
 | Created a task file for a subtask of a card (`T-...-1.1`) | Create it. |
 | Deleted a card file | Refused (`cannot_delete_card`); the file comes back. Set the status to `dropped`. |
+
+**Honest work on a free card.** A weak model that follows the AGENTS.md block may set the claim in the file, do the whole
+task, empty the claim as the block's last steps say, and only then sync. The server never saw a claim, so to it the
+card is free, and a plain write would be refused (`not_holder`: not held by anyone). The client therefore takes the
+card on the agent's behalf, in the order the server's rules allow: `take`; send the task and memory file (with the
+claim fields as the server now has them, and a takeover note kept if the lock being taken over had expired); then
+`release` with the status the file has (so a card that went from `open` straight to `done` ends `done`, with its memory,
+and the events say claimed, changed, memory, released, all by the real identity). It also covers a change to the
+memory file alone (the card's status is then left as it was). It does this only when **all** of these hold:
+
+- the change is to a card's task file or memory file (never an index file or `history/`, which are not sent at all);
+- the server shows the card unheld, or held by someone else under a lock that has expired, and not held by this folder;
+- the local task file's claim is empty (a file that names a holder is the "take" row above, and that card is kept
+  held by you, with the status the file has);
+- the server accepts `take`: the card is not `done` or `dropped`, and not blocked through its parent.
+
+If the card is done or blocked through its parent, nothing is taken; the file is put back, the attempt is saved, and the
+note says why (`T-... is done, so it cannot be taken`; `blocked because its parent ... is blocked`). If someone else
+holds a live lock, nothing is taken and the refusal is the same as ever (`held by X, so only they may change`). If two
+folders did the same work on the same card, the one that reaches the server first wins; the other gets the server's
+files back, its attempt under `.register/.conflicts/`, and a note that names who holds or finished the card.
 
 Where this is **ambiguous or impossible**:
 
@@ -780,8 +817,10 @@ Where this is **ambiguous or impossible**:
 - If a file changed on the server while you were changing it (a real race: two agents claiming one card, or one person
   editing a card on the board), the client does not try to merge. Your version is saved, the file is the server's, and
   the note says who holds the card now.
-- A memory file you edited when you took over an **expired** lock is refused if the server wrote its takeover note into
-  the same file in the same step. The card is yours; only the memory edit is saved aside, to be added again.
+- A memory file you edited when you took over an **expired** lock by writing the claim into the task file is refused if
+  the server wrote its takeover note into the same file in the same step. The card is yours; only the memory edit is
+  saved aside, to be added again. (When the client takes a free card for you because you emptied the claim, it adds
+  the note to your version of the memory file instead, so this does not happen.)
 - One batch that is refused is retried one file at a time, so a refused memory file does not hold back a good task
   file; the cost is that the group is then not all-or-nothing.
 - Two folders of one person that both create `T-<date>-<code>-<n>` with the same `n` collide: the second gets `id_taken`
