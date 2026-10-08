@@ -23,12 +23,39 @@ Open http://localhost:4747. Set `PORT` to use another port. Node 20 or later.
    **Browse...** to walk through your folders (only folder names are listed;
    folders that already have a `.register/` are marked), then **Use this
    folder**; or paste a path into the field. If the folder has no `.register/`,
-   the app asks before creating one. The picker is plain links and needs no
-   script. It lists folders on the machine the server runs on, reads names only
-   and never changes anything.
+   or has an older `.memory/` folder, or is a Git work tree or has a
+   `.gitignore` that does not yet ignore `.register/`, the app shows one page
+   listing what applies and changes nothing until you confirm it. The picker is
+   plain links and needs no script. It lists folders on the machine the server
+   runs on, reads names only and never changes anything.
 3. Open the project to see its board, sprints, tasks, memory, mistakes,
    artifacts, search and health warnings. Nothing is imported or copied: every
    page reads the files as they are on disk.
+
+### Bringing a project across
+
+On the confirmation page:
+
+- **Add `.register/` to `.gitignore`** is ticked by default. The register is
+  local by default and usually should not be committed; untick it if your team
+  commits its register. The line `.register/` is appended to the project's
+  `.gitignore` (the file is created if there is none). What is already in it is
+  kept exactly, and nothing is added if a line for `.register/` is already there.
+- **Move `.memory/` into `.register/`** is not ticked by default. It moves every
+  file in the project's `.memory/` folder, keeping the folders, to
+  `.register/artifacts/imported-memory/`, and gives each an artifacts index line
+  so the health page does not report it. A name that is already taken keeps both
+  files (`notes (2).md`). Links and anything that is not a plain file are
+  skipped and reported, and `.memory/` is removed only when it is empty
+  afterwards. The files go under artifacts and not under `memory/` because
+  `memory/` holds one file per task in a fixed format, and old session notes
+  would show there as malformed; under artifacts they are kept as they are, show
+  in the artifacts grid and in search, and agents can find them. Moving files
+  means `.memory/` is gone from the project root, so if it was committed to Git
+  the files show there as deleted.
+
+A project already in the list that still has a `.memory/` folder shows a quiet
+link on its Overview page to the same move, on its own confirmation page.
 
 The project list and your identity are saved in `~/.agent-register/projects.json`
 (set `AGENT_REGISTER_HOME` to keep them in another folder). Removing a project
@@ -202,7 +229,11 @@ while a subtask is unfinished.
 
 The server listens on `127.0.0.1` only and refuses requests for any other host
 name. It reads and writes only inside each project's `.register/` (and its own
-folder, `~/.agent-register/`), sanitises rendered markdown, and rejects form
+folder, `~/.agent-register/`), with two exceptions, each made only after you
+confirm it on a page that says what it will do: it can append a `.register/`
+line to the project's `.gitignore`, and it can move the project's `.memory/`
+folder into `.register/artifacts/imported-memory/`. It never follows a link out
+of the project for either. It sanitises rendered markdown, and rejects form
 posts that do not come from its own origin. It has no accounts: anyone who can
 reach the port on your machine can use it.
 

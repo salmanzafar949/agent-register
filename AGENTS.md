@@ -40,7 +40,7 @@ holds the spec and, under `app/`, a local viewer for registers.
 - Write the failing test first, then the code.
 - Run `npm test` in `app/` before saying work is done, and report the result.
 - `app/src/core/` must not import web code; the future CLI reuses it.
-- The app only ever reads and writes inside a project's `.register/`.
+- The app only ever reads and writes inside a project's `.register/`, with two exceptions, each only on an explicit confirmation: appending `.register/` to the project's `.gitignore`, and moving its `.memory/` folder into `.register/artifacts/imported-memory/`.
 
 ## Agent Register (required for every task)
 
