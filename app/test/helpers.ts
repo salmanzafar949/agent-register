@@ -1,8 +1,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { afterAll } from 'vitest'
 import { DiskFiles } from '../src/core/disk-files'
-import type { RegisterFiles } from '../src/core/files'
+import type { AppendOptions, Change, DirEntry, FileStat, RegisterFiles, RemoveOptions, WriteOptions, WriteResult } from '../src/core/files'
+import type { Db } from '../src/sql/db'
+import { openDb } from '../src/sql/open'
+import { createProject } from '../src/sql/projects'
+import { SqlFiles } from '../src/sql/sql-files'
 import { MemoryFiles } from './memory-files'
 
 export const HEADER = '# id | title | status | last updated | path\n'
@@ -26,8 +31,11 @@ export function makeProject(files: Record<string, string> = {}): { project: stri
   return { project, root, files: new DiskFiles(root) }
 }
 
-/** The places a register can be kept, for suites that must give the same answers in each. */
-export const BACKENDS = ['disk', 'memory'] as const
+/** Set to a PostgreSQL connection string to run the shared suites on PostgreSQL too. */
+export const POSTGRES_URL = process.env.TEST_POSTGRES_URL || undefined
+
+/** The places a register can be kept, for suites that must give the same answers in each. PostgreSQL is added when TEST_POSTGRES_URL is set. */
+export const BACKENDS = ['disk', 'memory', 'sqlite', ...(POSTGRES_URL ? (['postgres'] as const) : [])] as ('disk' | 'memory' | 'sqlite' | 'postgres')[]
 export type Backend = (typeof BACKENDS)[number]
 
 /** A register in one of the two places, with ways to look at it and change it that do not go through core. */
@@ -43,7 +51,9 @@ export interface Fx {
   add(rel: string, text: string): Promise<void>
   remove(rel: string): Promise<void>
   /** Set a file's modified time. */
-  age(rel: string, mtimeMs: number): void
+  age(rel: string, mtimeMs: number): Promise<void>
+  /** Make the register go missing, as if its folder were deleted. Returns files that say it is not there. */
+  vanish(): Promise<RegisterFiles>
 }
 
 export function makeFx(backend: Backend, content: Record<string, string> = {}): Fx {
@@ -56,10 +66,13 @@ export function makeFx(backend: Backend, content: Record<string, string> = {}): 
       put: async (rel, text) => { await files.write(rel, text) },
       add: async (rel, text) => { await files.append(rel, text) },
       remove: async (rel) => { fs.rmSync(path.join(root, rel), { recursive: true, force: true }) },
-      age: (rel, ms) => { fs.utimesSync(path.join(root, rel), new Date(ms), new Date(ms)) },
+      age: async (rel, ms) => { fs.utimesSync(path.join(root, rel), new Date(ms), new Date(ms)) },
+      vanish: async () => { fs.rmSync(path.dirname(root), { recursive: true }); return files },
     }
   }
-  const files = new MemoryFiles({ ...Object.fromEntries(['tasks', 'artifacts', 'memory', 'mistakes'].map((d) => [`${d}/index`, HEADER])), ...content })
+  const start = { ...Object.fromEntries(['tasks', 'artifacts', 'memory', 'mistakes'].map((d) => [`${d}/index`, HEADER])), ...content }
+  if (backend === 'sqlite' || backend === 'postgres') return sqlFx(backend, start)
+  const files = new MemoryFiles(start)
   return {
     files,
     read: (rel) => files.readText(rel),
@@ -67,7 +80,92 @@ export function makeFx(backend: Backend, content: Record<string, string> = {}): 
     put: async (rel, text) => { await files.write(rel, text) },
     add: async (rel, text) => { await files.append(rel, text) },
     remove: async (rel) => { await files.remove(rel).catch(() => undefined) },
-    age: (rel, ms) => files.touch(rel, ms),
+    age: async (rel, ms) => files.touch(rel, ms),
+    vanish: async () => new MemoryFiles({}, { rootExists: false }),
+  }
+}
+
+/**
+ * RegisterFiles whose database is opened in the background. It lets makeFx stay synchronous: every call waits for
+ * the database to be ready, and calls made inside a unit of work reach the SqlFiles in the same async flow.
+ */
+class DeferredFiles implements RegisterFiles {
+  readonly label = 'database'
+  readonly revisions = true
+  constructor(private readonly ready: Promise<SqlFiles>) {}
+  private on<T>(f: (files: SqlFiles) => Promise<T>): Promise<T> { return this.ready.then(f) }
+  list(dir: string): Promise<DirEntry[]> { return this.on((f) => f.list(dir)) }
+  readText(p: string): Promise<string> { return this.on((f) => f.readText(p)) }
+  readBytes(p: string): Promise<Uint8Array> { return this.on((f) => f.readBytes(p)) }
+  stat(p: string): Promise<FileStat | undefined> { return this.on((f) => f.stat(p)) }
+  exists(p: string): Promise<boolean> { return this.on((f) => f.exists(p)) }
+  write(p: string, c: string | Uint8Array, o?: WriteOptions): Promise<WriteResult> { return this.on((f) => f.write(p, c, o)) }
+  append(p: string, t: string, o?: AppendOptions): Promise<WriteResult> { return this.on((f) => f.append(p, t, o)) }
+  remove(p: string, o?: RemoveOptions): Promise<WriteResult> { return this.on((f) => f.remove(p, o)) }
+  currentRev(): Promise<number> { return this.on((f) => f.currentRev()) }
+  changedSince(rev: number): Promise<Change[]> { return this.on((f) => f.changedSince(rev)) }
+  exclusive<T>(fn: () => Promise<T>): Promise<T> { return this.on((f) => f.exclusive(fn)) }
+}
+
+const toClose: (() => Promise<void>)[] = []
+afterAll(async () => {
+  for (const close of toClose.splice(0).reverse()) await close().catch(() => undefined)
+})
+
+// One schema for the file on PostgreSQL; each register in it is a project of its own, removed when its test is done.
+let sharedPg: Promise<Db> | undefined
+function postgresDb(): Promise<Db> {
+  sharedPg ??= (async () => {
+    const schema = `t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
+    const admin = await openDb(POSTGRES_URL!, { migrate: false })
+    await admin.run(`CREATE SCHEMA ${schema}`)
+    const db = await openDb(POSTGRES_URL!, { schema })
+    toClose.push(async () => {
+      await db.close()
+      await admin.run(`DROP SCHEMA ${schema} CASCADE`)
+      await admin.close()
+    })
+    return db
+  })()
+  return sharedPg
+}
+
+let counter = 0
+
+/** A register in SQLite (memory or a temp file) or in PostgreSQL, seeded with `content`. */
+export function sqlFx(backend: 'sqlite' | 'sqlite-file' | 'postgres', content: Record<string, string>): Fx {
+  const project = `p${process.pid}x${++counter}`
+  const ready = (async () => {
+    let db: Db
+    if (backend === 'postgres') {
+      db = await postgresDb()
+      toClose.push(async () => { await db.run('DELETE FROM projects WHERE id = ?', [project]) })
+    } else {
+      db = await openDb(backend === 'sqlite-file' ? path.join(tempDir(), 'register.db') : ':memory:')
+      toClose.push(() => db.close())
+    }
+    await createProject(db, project)
+    const files = new SqlFiles(db, project)
+    for (const [rel, text] of Object.entries(content)) await files.write(rel, text)
+    return { db, files }
+  })()
+  const files = new DeferredFiles(ready.then((r) => r.files))
+  return {
+    files,
+    read: (rel) => files.readText(rel),
+    has: (rel) => files.exists(rel),
+    put: async (rel, text) => { await files.write(rel, text) },
+    add: async (rel, text) => { await files.append(rel, text) },
+    remove: async (rel) => { await files.remove(rel).catch(() => undefined) },
+    age: async (rel, ms) => {
+      const { db } = await ready
+      await db.run('UPDATE files SET changed_at = ? WHERE project = ? AND path = ?', [ms, project, rel])
+    },
+    vanish: async () => {
+      const { db } = await ready
+      await db.run('DELETE FROM projects WHERE id = ?', [project])
+      return files
+    },
   }
 }
 

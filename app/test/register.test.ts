@@ -118,7 +118,7 @@ describe.each(BACKENDS)('loadRegister on %s', (backend) => {
     const fx = makeFx(backend)
     await fx.remove('mistakes')
     expect((await loadRegister(fx.files)).mistakes).toEqual([])
-    const gone = backend === 'disk' ? new DiskFiles(path.join(tempDir(), '.register')) : new MemoryFiles({}, { rootExists: false })
+    const gone = await fx.vanish()
     await expect(loadRegister(gone)).rejects.toThrow(RegisterNotFoundError)
   })
 })

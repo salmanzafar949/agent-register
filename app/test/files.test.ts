@@ -7,7 +7,7 @@ import {
 } from '../src/core/files'
 import { hashOf } from '../src/core/parse'
 import { MemoryFiles } from './memory-files'
-import { tempDir } from './helpers'
+import { POSTGRES_URL, sqlFx, tempDir } from './helpers'
 
 // What every RegisterFiles must do. The disk and the in-memory one are held to the same list.
 const makers: [string, (files: Record<string, string>) => RegisterFiles][] = [
@@ -21,6 +21,9 @@ const makers: [string, (files: Record<string, string>) => RegisterFiles][] = [
     return new DiskFiles(root)
   }],
   ['MemoryFiles', (files) => new MemoryFiles(files)],
+  ['SqlFiles on SQLite :memory:', (files) => sqlFx('sqlite', files).files],
+  ['SqlFiles on a SQLite file', (files) => sqlFx('sqlite-file', files).files],
+  ...(POSTGRES_URL ? [['SqlFiles on PostgreSQL', (files: Record<string, string>) => sqlFx('postgres', files).files] as [string, (f: Record<string, string>) => RegisterFiles]] : []),
 ]
 
 describe.each(makers)('%s', (_name, make) => {

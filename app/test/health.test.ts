@@ -19,7 +19,7 @@ const kindsOf = async (files: RegisterFiles, opts: Partial<Parameters<typeof che
   (await checkHealth(await loadRegister(files), { now: new Date(), ...opts })).map((w) => `${w.kind}:${w.where}`)
 
 // Make a file's last change `hours` ago.
-const age = (fx: Fx, rel: string, hours: number): void => fx.age(rel, Date.now() - hours * 3600_000)
+const age = (fx: Fx, rel: string, hours: number): Promise<void> => fx.age(rel, Date.now() - hours * 3600_000)
 
 describe.each(BACKENDS)('health on %s', (backend) => {
 const kinds = kindsOf
@@ -39,9 +39,9 @@ describe('checkHealth', () => {
 
   it('flags a claim with no activity for over 4 hours', async () => {
     const fx = makeFx(backend, fixture())
-    age(fx, TASK_FILE, 6)
+    await age(fx, TASK_FILE, 6)
     expect(await kinds(fx.files)).toEqual([])
-    age(fx, `memory/${TASK_ID}.md`, 5)
+    await age(fx, `memory/${TASK_ID}.md`, 5)
     const reg = await loadRegister(fx.files)
     expect(claimState(reg.tasks[0], reg.memory[0], new Date())).toBe('expired')
     const [w] = await checkHealth(reg, { now: new Date() })
@@ -53,12 +53,12 @@ describe('checkHealth', () => {
     const fx = makeFx(backend, fixtureV2())
     let reg = await loadRegister(fx.files)
     expect(claimState(reg.tasks[0], reg.memory[0], new Date())).toBe('live')
-    age(fx, TASK_FILE, 5)
-    age(fx, `memory/${TASK_ID}.md`, 5)
+    await age(fx, TASK_FILE, 5)
+    await age(fx, `memory/${TASK_ID}.md`, 5)
     reg = await loadRegister(fx.files)
     expect((await checkHealth(reg, { now: new Date() }))[0].detail).toBe('Claimed by codex/sz, no update for 5 hours')
     await fx.put(TASK_FILE, reg.tasks[0].raw.replace('claimed_by: codex/sz', 'claimed_by:'))
-    age(fx, TASK_FILE, 5)
+    await age(fx, TASK_FILE, 5)
     reg = await loadRegister(fx.files)
     expect(claimState(reg.tasks[0], reg.memory[0], new Date())).toBe('none')
   })
@@ -353,10 +353,10 @@ describe('checkHealth, spec v0.3', () => {
       .replace('claimed_by:', 'claimed_by: cursor/ak').replace('claimed_at:', 'claimed_at: 2026-10-01T09:12:00Z')
     files['tasks/index'] = files['tasks/index'].replace('retry wrapper | open', 'retry wrapper | in progress (cursor/ak)')
     const fx = makeFx(backend, files)
-    age(fx, CHILD_FILE, 6)
+    await age(fx, CHILD_FILE, 6)
     expect(await kinds(fx.files)).toEqual([])
-    age(fx, `memory/${TASK_ID}.md`, 5)
-    age(fx, TASK_FILE, 5)
+    await age(fx, `memory/${TASK_ID}.md`, 5)
+    await age(fx, TASK_FILE, 5)
     expect(await kinds(fx.files)).toEqual([`expired-claim:${TASK_ID}`, `expired-claim:${CHILD_ID}`])
   })
 

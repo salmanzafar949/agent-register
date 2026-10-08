@@ -116,8 +116,7 @@ describe('recordOutsideChanges', () => {
   it('throws RegisterNotFoundError when the folder has gone, leaving the state for later', async () => {
     const { fx, files } = setup()
     const { state } = await recordOutsideChanges(files, undefined)
-    // The folder is deleted on disk; a register in memory is made to say it is not there.
-    const gone = fx.root ? (fs.rmSync(path.dirname(fx.root), { recursive: true }), files) : new MemoryFiles({}, { rootExists: false })
+    const gone = await fx.vanish()
     await expect(recordOutsideChanges(gone, state)).rejects.toThrow(RegisterNotFoundError)
   })
 })
