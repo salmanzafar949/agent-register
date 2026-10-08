@@ -57,7 +57,8 @@ describe('sync --watch', () => {
     try {
       await waitFor('the lock to be refreshed', async () => (await at()) !== before, 5000)
       await waitFor('the refreshed file to reach the folder', () => parseDoc(a.read(t1)).data.claimed_at !== before, 3000)
-      expect(w.out.join('\n')).toContain(`Refreshed the lock on ${T1}`)
+      // The line is printed after the refresh lands, so wait for it rather than look once.
+      await waitFor('the watch to say so', () => w.out.join('\n').includes(`Refreshed the lock on ${T1}`), 3000)
     } finally {
       await w.stop()
     }
