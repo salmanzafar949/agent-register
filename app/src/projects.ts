@@ -1,10 +1,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { writeAtomic } from './core/disk-files'
 import { INITIALS, initialsFrom, slugify } from './core/ids'
 import { registerRoot, resolveInside } from './core/paths'
 import { FOLDERS } from './core/register'
-import { INDEX_HEADER, writeAtomic } from './core/write'
+import { INDEX_HEADER } from './core/write'
 
 export interface Project { id: string; name: string; path: string }
 export interface Config { initials: string; name: string; projects: Project[] }

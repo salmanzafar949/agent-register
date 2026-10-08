@@ -1,3 +1,4 @@
+import { type RegisterFiles, withLock } from './files'
 import { type EventType, type HistoryEvent, type Seen, appendEvent, hasHistory, readNewEvents } from './history'
 import { hashOf, list, str } from './parse'
 import { type Entry, type Register, childHeadings, childrenOf, loadRegister } from './register'
@@ -122,8 +123,10 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): Change[] {
 }
 
 /** Append each change to its task's history. `actor`, when given, replaces the guessed one. Returns the events as written. */
-export function recordChanges(root: string, changes: Change[], opts: { actor?: string; at?: Date } = {}): HistoryEvent[] {
-  return changes.map((c) => appendEvent(root, c.task, { type: c.type, actor: opts.actor || c.actor, at: opts.at, data: c.data }))
+export async function recordChanges(files: RegisterFiles, changes: Change[], opts: { actor?: string; at?: Date } = {}): Promise<HistoryEvent[]> {
+  const out: HistoryEvent[] = []
+  for (const c of changes) out.push(await appendEvent(files, c.task, { type: c.type, actor: opts.actor || c.actor, at: opts.at, data: c.data }))
+  return out
 }
 
 /** What a watcher remembers of a register between two looks at it. It is plain data and can be saved as JSON. */
@@ -142,10 +145,14 @@ export interface WatchState { snapshot: Snapshot; seen: Record<string, Seen> }
  * With no state, the register is taken as it is and nothing is recorded. Throws
  * RegisterNotFoundError when the folder is not there.
  */
-export function recordOutsideChanges(root: string, state: WatchState | undefined): { state: WatchState; events: HistoryEvent[] } {
-  const reg = loadRegister(root)
-  if (!state) return { state: { snapshot: takeSnapshot(reg), seen: readNewEvents(root, {}).seen }, events: [] }
-  const found = readNewEvents(root, state.seen)
+export function recordOutsideChanges(files: RegisterFiles, state: WatchState | undefined): Promise<{ state: WatchState; events: HistoryEvent[] }> {
+  return withLock(files, () => recordOutside(files, state))
+}
+
+async function recordOutside(files: RegisterFiles, state: WatchState | undefined): Promise<{ state: WatchState; events: HistoryEvent[] }> {
+  const reg = await loadRegister(files)
+  if (!state) return { state: { snapshot: takeSnapshot(reg), seen: (await readNewEvents(files, {})).seen }, events: [] }
+  const found = await readNewEvents(files, state.seen)
   const snapshot = takeSnapshot(reg, state.snapshot)
   const said = found.events.map((e) => `${e.task}\n${e.type}\n${JSON.stringify(e.data)}`)
   const unsaid = diffSnapshots(state.snapshot, snapshot).filter((c) => {
@@ -153,8 +160,8 @@ export function recordOutsideChanges(root: string, state: WatchState | undefined
     if (at >= 0) said.splice(at, 1)
     return at < 0
   })
-  const written = recordChanges(root, unsaid)
+  const written = await recordChanges(files, unsaid)
   // Read the positions again so that the lines just written are not handed on a second time.
-  const seen = written.length ? readNewEvents(root, found.seen).seen : found.seen
+  const seen = written.length ? (await readNewEvents(files, found.seen)).seen : found.seen
   return { state: { snapshot, seen }, events: [...found.events, ...written] }
 }

@@ -12,11 +12,12 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type HistoryEvent, readHistory } from '../src/core/history'
 import { list, str } from '../src/core/parse'
-import { registerRoot, resolveInside } from '../src/core/paths'
+import { diskFiles } from '../src/core/disk-files'
+import { registerRoot } from '../src/core/paths'
 import { loadRegister } from '../src/core/register'
 import {
   addChild, claimTask, createMistake, createSprint, createTask, saveMemory, setFrontMatter, updateMistake, updateSprint, updateTask,
-  upsertIndexLine, writeAtomic,
+  upsertIndexLine,
 } from '../src/core/write'
 import { hasRegister, initRegister } from '../src/projects'
 
@@ -232,28 +233,29 @@ function memoryBody(m: Memory): string {
 }
 
 /** Writes the demo register into `<folder>/.register`. Returns the register's path. Refuses a folder that already has tasks. */
-export function seedDemo(folder: string, at: Date = new Date()): string {
+export async function seedDemo(folder: string, at: Date = new Date()): Promise<string> {
   fs.mkdirSync(folder, { recursive: true })
-  if (hasRegister(folder) && loadRegister(registerRoot(folder)).tasks.length > 0) {
+  if (hasRegister(folder) && (await loadRegister(diskFiles(registerRoot(folder)))).tasks.length > 0) {
     throw new Error(`${folder} already has a register with tasks. Give the demo an empty folder.`)
   }
   initRegister(folder)
   const root = registerRoot(folder)
+  const files = diskFiles(root)
   const dayOf = (ago: number) => dateOf(new Date(at.getTime() - ago * DAY))
 
   // Two sprints: the old one closed, the current one active.
-  const closed = createSprint(root, {
+  const closed = await createSprint(files, {
     name: 'Auth hardening', start: dayOf(27), end: dayOf(14), today: dayOf(27),
     goal: 'Sessions, tokens and logins survive real traffic.\n\n- No user is logged out by a refresh\n- Sessions live in Redis',
   })
-  const active = createSprint(root, {
+  const active = await createSprint(files, {
     name: 'Search and exports', start: dayOf(6), end: dayOf(-8), today: dayOf(6),
     goal: 'Search answers in under 200 ms and customers can take their data out as CSV.\n\n- Invoice search\n- Usage export\n- Public search is rate limited',
   })
-  const sprintBody = (id: string) => loadRegister(root).sprints.find((s) => s.id === id)!
+  const sprintBody = async (id: string) => (await loadRegister(files)).sprints.find((s) => s.id === id)!
   for (const [id, status, ago] of [[closed, 'closed', 14], [active, 'active', 6]] as const) {
-    const s = sprintBody(id)
-    updateSprint(root, id, {
+    const s = await sprintBody(id)
+    await updateSprint(files, id, {
       name: str(s.data.name), start: str(s.data.start), end: str(s.data.end), status, body: s.body, today: dayOf(ago),
     })
   }
@@ -263,13 +265,13 @@ export function seedDemo(folder: string, at: Date = new Date()): string {
   const created = new Map<string, number>() // task ID -> when it was made
   const ids = new Map<string, string>() // title -> ID
 
-  const setStatus = (id: string, status: Status, today: string, actor: string) => {
-    const e = loadRegister(root).tasks.find((t) => t.id === id)!
-    updateTask(root, id, { title: str(e.data.title), status, tags: list(e.data.tags), body: e.body, today, actor })
+  const setStatus = async (id: string, status: Status, today: string, actor: string) => {
+    const e = (await loadRegister(files)).tasks.find((t) => t.id === id)!
+    await updateTask(files, id, { title: str(e.data.title), status, tags: list(e.data.tags), body: e.body, today, actor })
   }
-  const claim = (id: string, lock: Lock, today: string) => {
+  const claim = async (id: string, lock: Lock, today: string) => {
     const when = new Date(at.getTime() - lock.minutesAgo * 60_000)
-    claimTask(root, id, lock.by, when, today)
+    await claimTask(files, id, lock.by, when, today)
     lockTimes.set(id, when.getTime())
   }
 
@@ -278,59 +280,60 @@ export function seedDemo(folder: string, at: Date = new Date()): string {
   for (const s of ordered) {
     const today = dayOf(s.ago)
     const actor = `viewer/${s.by}`
-    const id = createTask(root, {
+    const id = await createTask(files, {
       title: s.title, tags: s.tags, goal: s.goal, initials: s.by, today, priority: s.priority, sprint: s.sprint ? sprintId[s.sprint] : '', actor,
     })
     ids.set(s.title, id)
     created.set(id, at.getTime() - s.ago * DAY + (9 + (id.length % 6)) * HOUR - (at.getHours() * HOUR + at.getMinutes() * 60_000))
     if (s.memory) {
-      saveMemory(root, id, { agent: s.memory.agent, commit: '', phase: s.memory.phase, body: memoryBody(s.memory), today, actor: `${s.memory.agent}/${s.by}` })
+      await saveMemory(files, id, { agent: s.memory.agent, commit: '', phase: s.memory.phase, body: memoryBody(s.memory), today, actor: `${s.memory.agent}/${s.by}` })
     }
-    const kids = (s.children ?? []).map((c) => ({ c, id: addChild(root, id, c.title, today, actor) }))
+    const kids: { c: Child; id: string }[] = []
+    for (const c of s.children ?? []) kids.push({ c, id: await addChild(files, id, c.title, today, actor) })
     for (const { c, id: childId } of kids) {
-      if (c.lock) claim(childId, c.lock, today)
-      if (c.status !== 'open' && c.status !== 'in progress') setStatus(childId, c.status, today, actor)
-      else if (c.status === 'in progress' && !c.lock) setStatus(childId, 'in progress', today, actor)
+      if (c.lock) await claim(childId, c.lock, today)
+      if (c.status !== 'open' && c.status !== 'in progress') await setStatus(childId, c.status, today, actor)
+      else if (c.status === 'in progress' && !c.lock) await setStatus(childId, 'in progress', today, actor)
     }
-    if (s.lock) claim(id, s.lock, today)
-    if (s.status !== 'open' && !(s.status === 'in progress' && s.lock)) setStatus(id, s.status, today, s.lock?.by ?? actor)
+    if (s.lock) await claim(id, s.lock, today)
+    if (s.status !== 'open' && !(s.status === 'in progress' && s.lock)) await setStatus(id, s.status, today, s.lock?.by ?? actor)
   }
 
   // Mistakes, each linked to its task, and one superseded by another.
   const mistakeIds: string[] = []
   for (const m of MISTAKES) {
     const today = dayOf(m.ago)
-    const id = createMistake(root, {
+    const id = await createMistake(files, {
       taskId: ids.get(m.task)!, summary: m.summary, tags: [...m.tags], body: m.body, initials: m.by, today, actor: `viewer/${m.by}`,
     })
     mistakeIds.push(id)
   }
-  MISTAKES.forEach((m, i) => {
-    if (m.status === 'active') return
-    const e = loadRegister(root).mistakes.find((x) => x.id === mistakeIds[i])!
-    updateMistake(root, e.id, {
+  for (const [i, m] of MISTAKES.entries()) {
+    if (m.status === 'active') continue
+    const e = (await loadRegister(files)).mistakes.find((x) => x.id === mistakeIds[i])!
+    await updateMistake(files, e.id, {
       status: m.status, tags: [...m.tags], supersededBy: m.status === 'superseded' ? mistakeIds[0] : '',
       promotedTo: 'promotedTo' in m ? m.promotedTo : '', body: e.body, today: dayOf(Math.max(0, m.ago - 1)),
     })
-  })
+  }
 
   // Artifacts: a file under artifacts/<task id>/, a line in artifacts/index, and the task's own list.
   for (const s of SPECS) {
     if (!s.artifact) continue
     const id = ids.get(s.title)!
     const rel = `artifacts/${id}/${s.artifact.name}`
-    writeAtomic(resolveInside(root, rel), s.artifact.text)
-    upsertIndexLine(root, 'artifacts', { id, title: s.artifact.title, status: 'report', updated: dayOf(Math.max(0, s.ago - 1)), path: rel })
-    const e = loadRegister(root).tasks.find((t) => t.id === id)!
-    writeAtomic(resolveInside(root, e.path), setFrontMatter(e.raw, { artifacts: [rel] }))
+    await files.write(rel, s.artifact.text)
+    await upsertIndexLine(files, 'artifacts', { id, title: s.artifact.title, status: 'report', updated: dayOf(Math.max(0, s.ago - 1)), path: rel })
+    const e = (await loadRegister(files)).tasks.find((t) => t.id === id)!
+    await files.write(e.path, setFrontMatter(e.raw, { artifacts: [rel] }))
   }
 
   // Spread each card's history over the days since it was made, ending when its claim was last
   // refreshed, or some hours ago when it has no claim.
-  const fresh = loadRegister(root)
-  fresh.tasks.forEach((t, i) => {
-    const events = readHistory(root, t.id)
-    if (events.length === 0) return
+  const fresh = (await loadRegister(files))
+  for (const [i, t] of fresh.tasks.entries()) {
+    const events = await readHistory(files, t.id)
+    if (events.length === 0) continue
     const parent = created.get(str(t.data.parent)) ?? created.get(t.id) ?? at.getTime() - DAY
     const start = created.get(t.id) ?? parent + HOUR
     const end = Math.max(lockTimes.get(t.id) ?? at.getTime() - (2 + ((i * 7) % 30)) * HOUR, start + HOUR)
@@ -345,8 +348,8 @@ export function seedDemo(folder: string, at: Date = new Date()): string {
       at: new Date(claimAt > 0 && n >= claimAt && lock !== undefined ? lock + (n - claimAt) * 2000 : start + n * step)
         .toISOString().replace(/\.\d{3}Z$/, 'Z'),
     }))
-    fs.writeFileSync(resolveInside(root, `history/${t.id}.ndjson`), `${moved.map((e) => JSON.stringify(e)).join('\n')}\n`)
-  })
+    await files.write(`history/${t.id}.ndjson`, `${moved.map((e) => JSON.stringify(e)).join('\n')}\n`)
+  }
 
   // A claim is live for four hours after the latest of claimed_at and the file's own change.
   for (const [id, when] of lockTimes) {
@@ -365,7 +368,7 @@ if (isMain) {
     process.exit(1)
   }
   try {
-    const root = seedDemo(path.resolve(folder))
+    const root = await seedDemo(path.resolve(folder))
     console.log(`Demo register written to ${root}`)
     console.log('Add the folder as a project on the Projects page to look at it.')
   } catch (e) {

@@ -1,7 +1,5 @@
-import fs from 'node:fs'
-import path from 'node:path'
+import { type RegisterFiles, statQuiet } from './files'
 import { type IndexLine, escapeRe, firstSentence, oneLine, parseDoc, parseIndex, sectionOf, str } from './parse'
-import { PathEscapeError, resolveInside } from './paths'
 
 /** The folders that have an index. `history/` is not one of them. */
 export type Folder = 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'sprints'
@@ -42,7 +40,8 @@ export interface ArtifactFile {
 }
 
 export interface Register {
-  root: string
+  /** Where the register's files are; checks that need a file (a link to one) go through it. */
+  files: RegisterFiles
   tasks: Entry[]
   memory: Entry[]
   mistakes: Entry[]
@@ -62,20 +61,9 @@ const REQUIRED: Record<Kind, string[]> = {
 }
 const ID_FIELD: Record<Kind, string> = { task: 'id', memory: 'task', mistake: 'id', sprint: 'id' }
 
-// The absolute path and stat of a file or folder inside the register, or undefined
-// when it is missing, unreadable, a broken link or a link out of the register.
-function statInside(root: string, rel: string): { abs: string; stat: fs.Stats } | undefined {
-  try {
-    const abs = resolveInside(root, rel)
-    return { abs, stat: fs.statSync(abs) }
-  } catch (e) {
-    if (e instanceof PathEscapeError || typeof (e as NodeJS.ErrnoException).code === 'string') return undefined
-    throw e
-  }
-}
-
 const slugOf = (id: string, relPath: string): string => {
-  const stem = path.basename(relPath, '.md')
+  const base = relPath.slice(relPath.lastIndexOf('/') + 1)
+  const stem = base.endsWith('.md') && base !== '.md' ? base.slice(0, -3) : base
   return stem.startsWith(`${id}-`) ? stem.slice(id.length + 1) : ''
 }
 
@@ -93,16 +81,14 @@ export function titleOf(e: Pick<Entry, 'kind' | 'id' | 'path' | 'data' | 'body'>
   return title || slugOf(e.id, e.path).replaceAll('-', ' ') || e.id
 }
 
-function loadEntries(root: string, folder: Folder, kind: Kind): Entry[] {
-  const dir = statInside(root, folder)
-  if (!dir?.stat.isDirectory()) return []
+async function loadEntries(files: RegisterFiles, folder: Folder, kind: Kind): Promise<Entry[]> {
+  if (!(await statQuiet(files, folder))?.isDir) return []
   const out: Entry[] = []
-  for (const name of fs.readdirSync(dir.abs).sort()) {
-    if (!name.endsWith('.md') || name.startsWith('.')) continue
+  for (const file of await files.list(folder)) {
+    const name = file.name
+    if (!name.endsWith('.md') || name.startsWith('.') || file.isDir) continue
     const rel = `${folder}/${name}`
-    const file = statInside(root, rel)
-    if (!file?.stat.isFile()) continue
-    const raw = fs.readFileSync(file.abs, 'utf8')
+    const raw = await files.readText(rel)
     const parsed = parseDoc(raw)
     let error = parsed.error
     if (!error) {
@@ -117,7 +103,7 @@ function loadEntries(root: string, folder: Folder, kind: Kind): Entry[] {
       raw,
       data: parsed.data,
       body: parsed.body,
-      mtimeMs: file.stat.mtimeMs,
+      mtimeMs: file.mtimeMs,
       error,
     }
     entry.title = titleOf(entry)
@@ -127,51 +113,45 @@ function loadEntries(root: string, folder: Folder, kind: Kind): Entry[] {
   return out
 }
 
-function loadArtifacts(root: string): ArtifactFile[] {
+async function loadArtifacts(files: RegisterFiles): Promise<ArtifactFile[]> {
   const out: ArtifactFile[] = []
-  const walk = (rel: string) => {
-    const dir = statInside(root, rel)
-    if (!dir?.stat.isDirectory()) return
-    for (const name of fs.readdirSync(dir.abs).sort()) {
-      const childRel = `${rel}/${name}`
-      if (childRel === 'artifacts/index' || name.startsWith('.')) continue
-      const child = statInside(root, childRel)
-      if (!child) continue
-      if (child.stat.isDirectory()) {
-        // A linked folder could point back up the tree; do not walk it.
-        if (!fs.lstatSync(child.abs).isSymbolicLink()) walk(childRel)
-      } else if (child.stat.isFile()) {
+  const walk = async (rel: string) => {
+    for (const child of await files.list(rel)) {
+      const childRel = `${rel}/${child.name}`
+      if (childRel === 'artifacts/index' || child.name.startsWith('.')) continue
+      if (child.isDir) await walk(childRel)
+      else {
         const parts = childRel.split('/')
-        out.push({ taskId: parts.length > 2 ? parts[1] : '', path: childRel, size: child.stat.size })
+        out.push({ taskId: parts.length > 2 ? parts[1] : '', path: childRel, size: child.size })
       }
     }
   }
-  walk('artifacts')
+  if ((await statQuiet(files, 'artifacts'))?.isDir) await walk('artifacts')
   return out
 }
 
-function loadIndex(root: string, folder: Folder): IndexLine[] {
-  const file = statInside(root, `${folder}/index`)
-  return file?.stat.isFile() ? parseIndex(fs.readFileSync(file.abs, 'utf8')) : []
+async function loadIndex(files: RegisterFiles, folder: Folder): Promise<IndexLine[]> {
+  const rel = `${folder}/index`
+  const st = await statQuiet(files, rel)
+  if (!st || st.isDir) return []
+  return parseIndex(await files.readText(rel))
 }
 
-export function loadRegister(root: string): Register {
-  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
-    throw new RegisterNotFoundError(`No .register/ folder at ${root}`)
-  }
+export async function loadRegister(files: RegisterFiles): Promise<Register> {
+  if (!(await files.stat(''))?.isDir) throw new RegisterNotFoundError(`No .register/ folder at ${files.label}`)
   return {
-    root,
-    tasks: loadEntries(root, 'tasks', 'task'),
-    memory: loadEntries(root, 'memory', 'memory'),
-    mistakes: loadEntries(root, 'mistakes', 'mistake'),
-    sprints: loadEntries(root, 'sprints', 'sprint'),
-    artifacts: loadArtifacts(root),
+    files,
+    tasks: await loadEntries(files, 'tasks', 'task'),
+    memory: await loadEntries(files, 'memory', 'memory'),
+    mistakes: await loadEntries(files, 'mistakes', 'mistake'),
+    sprints: await loadEntries(files, 'sprints', 'sprint'),
+    artifacts: await loadArtifacts(files),
     indexes: {
-      tasks: loadIndex(root, 'tasks'),
-      memory: loadIndex(root, 'memory'),
-      mistakes: loadIndex(root, 'mistakes'),
-      artifacts: loadIndex(root, 'artifacts'),
-      sprints: loadIndex(root, 'sprints'),
+      tasks: await loadIndex(files, 'tasks'),
+      memory: await loadIndex(files, 'memory'),
+      mistakes: await loadIndex(files, 'mistakes'),
+      artifacts: await loadIndex(files, 'artifacts'),
+      sprints: await loadIndex(files, 'sprints'),
     },
   }
 }

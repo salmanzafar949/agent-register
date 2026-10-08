@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
   ConflictError, type DirEntry, FileNotFoundError, type FileStat, PathEscapeError, type RegisterFiles, type WriteOptions,
@@ -20,7 +19,10 @@ const NOT_THERE = new Set(['ENOENT', 'ENOTDIR'])
 const isErrno = (e: unknown): e is NodeJS.ErrnoException => typeof (e as NodeJS.ErrnoException)?.code === 'string'
 
 /**
- * A register in a folder on disk. Every path is confined to the folder: one that goes above it, or
+ * A register in a folder on disk. The methods are async because the interface is, but each runs its file
+ * operations synchronously, as the app always has: one call cannot be interleaved with another in this
+ * process, and a page is not slower than it was.
+ * Every path is confined to the folder: one that goes above it, or
  * reaches outside through a link (the nearest existing part of the path is checked, so a new file under
  * a linked folder is caught too), throws PathEscapeError. Nothing outside this class needs to check.
  */
@@ -36,10 +38,10 @@ export class DiskFiles implements RegisterFiles {
   }
 
   // A read of something that is not there is a FileNotFoundError; anything else (no permission) is the Node error.
-  private async reading<T>(rel: string, read: (abs: string) => Promise<T>): Promise<T> {
+  private reading<T>(rel: string, read: (abs: string) => T): T {
     const abs = this.abs(rel)
     try {
-      return await read(abs)
+      return read(abs)
     } catch (e) {
       if (isErrno(e) && NOT_THERE.has(e.code!)) throw new FileNotFoundError(`${rel} is not in the register`)
       throw e
@@ -48,16 +50,16 @@ export class DiskFiles implements RegisterFiles {
 
   async list(dir: string): Promise<DirEntry[]> {
     const base = normalizePath(dir)
-    const names = await this.reading(base, (abs) => fsp.readdir(abs))
+    const names = this.reading(base, (abs) => fs.readdirSync(abs))
     const out: DirEntry[] = []
     for (const name of names) {
       let abs: string
       let st: fs.Stats
       try {
         abs = this.abs(base ? `${base}/${name}` : name)
-        st = await fsp.stat(abs)
+        st = fs.statSync(abs)
         // A linked folder could point back up the tree, so it is not offered as a folder to walk.
-        if (st.isDirectory() && (await fsp.lstat(abs)).isSymbolicLink()) continue
+        if (st.isDirectory() && fs.lstatSync(abs).isSymbolicLink()) continue
       } catch (e) {
         if (e instanceof PathEscapeError || isErrno(e)) continue
         throw e
@@ -67,18 +69,18 @@ export class DiskFiles implements RegisterFiles {
     return out.sort(byName)
   }
 
-  readText(rel: string): Promise<string> {
-    return this.reading(rel, (abs) => fsp.readFile(abs, 'utf8'))
+  async readText(rel: string): Promise<string> {
+    return this.reading(rel, (abs) => fs.readFileSync(abs, 'utf8'))
   }
 
-  readBytes(rel: string): Promise<Uint8Array> {
-    return this.reading(rel, (abs) => fsp.readFile(abs))
+  async readBytes(rel: string): Promise<Uint8Array> {
+    return this.reading(rel, (abs) => fs.readFileSync(abs))
   }
 
   async stat(rel: string): Promise<FileStat | undefined> {
     const abs = this.abs(rel)
     try {
-      const st = await fsp.stat(abs)
+      const st = fs.statSync(abs)
       return { isDir: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, mtimeMs: st.mtimeMs }
     } catch (e) {
       if (isErrno(e)) return undefined
@@ -101,28 +103,28 @@ export class DiskFiles implements RegisterFiles {
     if (opts.ifHash !== undefined) {
       let current: string
       try {
-        current = await fsp.readFile(abs, 'utf8')
+        current = fs.readFileSync(abs, 'utf8')
       } catch (e) {
         if (isErrno(e) && NOT_THERE.has(e.code!)) throw new ConflictError(`${rel} is gone`)
         throw e
       }
       if (hashOf(current) !== opts.ifHash) throw new ConflictError(`${rel} has changed`)
     }
-    await fsp.mkdir(path.dirname(abs), { recursive: true })
+    fs.mkdirSync(path.dirname(abs), { recursive: true })
     const tmp = `${abs}.${process.pid}.${Date.now()}.tmp`
     try {
-      await fsp.writeFile(tmp, content)
-      await fsp.rename(tmp, abs)
+      fs.writeFileSync(tmp, content)
+      fs.renameSync(tmp, abs)
     } catch (e) {
-      await fsp.rm(tmp, { force: true })
+      fs.rmSync(tmp, { force: true })
       throw e
     }
   }
 
   async append(rel: string, text: string): Promise<void> {
     const abs = this.abs(rel)
-    await fsp.mkdir(path.dirname(abs), { recursive: true })
-    await fsp.appendFile(abs, text)
+    fs.mkdirSync(path.dirname(abs), { recursive: true })
+    fs.appendFileSync(abs, text)
   }
 }
 

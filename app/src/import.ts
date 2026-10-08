@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { diskFiles, writeAtomic } from './core/disk-files'
 import { registerRoot, resolveInside } from './core/paths'
-import { upsertIndexLine, writeAtomic } from './core/write'
+import { upsertIndexLine } from './core/write'
 import { hasRegister, initRegister } from './projects'
 
 // The only code in the app that touches anything outside a project's `.register/`: it
@@ -160,7 +161,7 @@ const tryRmdir = (dir: string): boolean => {
  * skipped and reported. `.memory/` is removed only when nothing is left in it. Throws when
  * `.memory` is not a real folder, and when a destination would leave the register.
  */
-export function importMemory(projectPath: string, today: string): ImportResult {
+export async function importMemory(projectPath: string, today: string): Promise<ImportResult> {
   const project = path.resolve(projectPath)
   const source = path.join(project, '.memory')
   if (!isRealDir(source)) throw new Error('.memory is not a folder in this project root, or it is a link, so it was not moved')
@@ -169,7 +170,8 @@ export function importMemory(projectPath: string, today: string): ImportResult {
   const result: ImportResult = { moved: 0, renamed: 0, skipped: [], removed: false }
   const target = (rel: string) => resolveInside(root, `artifacts/${IMPORT_FOLDER}/${rel}`)
 
-  const walk = (srcDir: string, destRel: string, shown: string) => {
+  const files = diskFiles(root)
+  const walk = async (srcDir: string, destRel: string, shown: string): Promise<void> => {
     for (const name of fs.readdirSync(srcDir).sort()) {
       const from = path.join(srcDir, name)
       const st = lstat(from)
@@ -180,7 +182,7 @@ export function importMemory(projectPath: string, today: string): ImportResult {
         if (chosen !== name) result.renamed++
         const childRel = destRel ? `${destRel}/${chosen}` : chosen
         fs.mkdirSync(target(childRel), { recursive: true })
-        walk(from, childRel, here)
+        await walk(from, childRel, here)
         tryRmdir(from)
       } else if (st?.isFile()) {
         const chosen = freeName(target(destRel), name)
@@ -191,7 +193,7 @@ export function importMemory(projectPath: string, today: string): ImportResult {
         // The artifacts list leaves out names that start with a dot, so an index line for one would point at nothing it shows.
         if (!fileRel.split('/').some((part) => part.startsWith('.'))) {
           const ext = path.extname(chosen).slice(1).toLowerCase()
-          upsertIndexLine(root, 'artifacts', {
+          await upsertIndexLine(files, 'artifacts', {
             id: IMPORT_FOLDER, title: chosen, status: ext || 'file', updated: today, path: `artifacts/${IMPORT_FOLDER}/${fileRel}`,
           })
         }
@@ -202,7 +204,7 @@ export function importMemory(projectPath: string, today: string): ImportResult {
   try {
     // Checked before anything moves: a destination folder that links out of the register stops the whole move.
     fs.mkdirSync(target(''), { recursive: true })
-    walk(source, '', '')
+    await walk(source, '', '')
   } catch (e) {
     const done = result.moved > 0 ? ` ${result.moved} file${result.moved === 1 ? ' was' : 's were'} already moved to .register/artifacts/${IMPORT_FOLDER}/.` : ''
     throw new Error(`${(e as Error).message}.${done}`.replace(/\.\.+/g, '.'))
@@ -226,7 +228,7 @@ export interface Applied {
  * add the .gitignore line, move .memory. A ticked box that no longer applies (the folder changed
  * since the page was shown) is ignored rather than acted on blindly.
  */
-export function applyChoices(projectPath: string, choices: Choices, today: string): Applied {
+export async function applyChoices(projectPath: string, choices: Choices, today: string): Promise<Applied> {
   const found = inspectProject(projectPath)
   const out: Applied = { registerCreated: false, gitignore: null, moved: 0, skipped: 0 }
   if (found.needsRegister) {
@@ -235,7 +237,7 @@ export function applyChoices(projectPath: string, choices: Choices, today: strin
   }
   if (choices.gitignore && found.gitignore) out.gitignore = ignoreRegister(projectPath)
   if (choices.move && found.memory) {
-    const r = importMemory(projectPath, today)
+    const r = await importMemory(projectPath, today)
     out.moved = r.moved
     out.skipped = r.skipped.length
   }

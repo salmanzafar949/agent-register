@@ -3,6 +3,8 @@ import { HTTPException } from 'hono/http-exception'
 import type { Child } from 'hono/jsx'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { EventBus } from '../core/bus'
+import { diskFiles } from '../core/disk-files'
+import { type RegisterFiles, withLock } from '../core/files'
 import { makeCommitsBehind } from '../core/git'
 import { INITIALS } from '../core/ids'
 import { type Warning, checkHealth } from '../core/health'
@@ -10,6 +12,7 @@ import { registerRoot } from '../core/paths'
 import { type Register, loadRegister } from '../core/register'
 import { type Config, type Project, hasRegister, loadConfig } from '../projects'
 import type { Watcher } from '../watcher'
+import { type ProjectRow, projectRows, safeConfig } from './nav'
 
 export interface Deps {
   now: () => Date
@@ -28,32 +31,51 @@ export function localDate(d: Date): string {
 }
 
 let renderingPath = '/'
+let renderingRows: ProjectRow[] = []
 
 /** The address of the page being drawn, for the layout: the project switcher links to the same section elsewhere. */
 export const currentPath = (): string => renderingPath
 
-/** Send a JSX page with the doctype in front. Pages are built from plain, synchronous components. */
-export function page(c: Context, node: Child, status = 200): Response {
-  // Rendering is synchronous, so nothing else can run between setting this and reading it.
+/** What the project switcher shows, read before the page is drawn. */
+export const currentRows = (): ProjectRow[] => renderingRows
+
+/**
+ * Send a JSX page with the doctype in front. Pages are built from plain, synchronous components, so what
+ * they need from the disk is read first: the project the request opened, and the switcher's counts.
+ */
+export async function page(c: Context, node: Child, status = 200): Promise<Response> {
+  const opened = c.get('opened') as Opened | undefined
+  const rows = await projectRows(opened?.config ?? safeConfig(), opened?.now ?? (c.get('now') as Date | undefined) ?? new Date(), opened)
+  // Rendering is synchronous, so nothing else can run between setting these and reading them.
   renderingPath = new URL(c.req.url).pathname
+  renderingRows = rows
   try {
     return c.html(`<!doctype html>${String(node)}`, status as ContentfulStatusCode)
   } finally {
     renderingPath = '/'
+    renderingRows = []
   }
 }
 
-/** A project's register and its health warnings, read from disk for this request. */
-export function readProject(project: Project, now: Date): { root: string; reg: Register; warnings: Warning[] } {
+/**
+ * A project's register and its health warnings, read from disk for this request. It is read between
+ * writes, not during one, so a page never shows a write half done.
+ */
+export async function readProject(project: Project, now: Date): Promise<{ root: string; files: RegisterFiles; reg: Register; warnings: Warning[] }> {
   const root = registerRoot(project.path)
-  const reg = loadRegister(root)
-  const warnings = checkHealth(reg, { now, commitsBehind: makeCommitsBehind(project.path) })
-  return { root, reg, warnings }
+  const files = diskFiles(root)
+  return withLock(files, async () => {
+    const reg = await loadRegister(files)
+    const warnings = await checkHealth(reg, { now, commitsBehind: makeCommitsBehind(project.path) })
+    return { root, files, reg, warnings }
+  })
 }
 
 export interface Opened {
   project: Project
+  /** The register folder, for showing to a person. Core reads and writes through `files`. */
   root: string
+  files: RegisterFiles
   reg: Register
   now: Date
   warnings: Warning[]
@@ -61,13 +83,15 @@ export interface Opened {
 }
 
 /** The project named by the `:p` route parameter. Throws a 404 when it is unknown or has no register. */
-export function open(c: Context, deps: Deps): Opened {
+export async function open(c: Context, deps: Deps): Promise<Opened> {
   const config = loadConfig()
   const project = config.projects.find((p) => p.id === c.req.param('p'))
   if (!project) throw new HTTPException(404, { message: 'Project not found' })
   if (!hasRegister(project.path)) throw new HTTPException(404, { message: `No .register/ folder at ${project.path}` })
   const now = deps.now()
-  return { project, now, config, ...readProject(project, now) }
+  const opened: Opened = { project, now, config, ...(await readProject(project, now)) }
+  c.set('opened', opened)
+  return opened
 }
 
 /** The text of a posted form's fields. A field that was not sent reads as ''; `has` tells the two apart. */

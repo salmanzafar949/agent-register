@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import type { Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
@@ -7,7 +6,7 @@ import { subtaskProgress } from '../core/board'
 import { type Warning, type WarningKind, checkNotes, claimState } from '../core/health'
 import { type HistoryEvent, describeEvent, readHistory } from '../core/history'
 import { list, str } from '../core/parse'
-import { resolveInside } from '../core/paths'
+import { type RegisterFiles, normalizePath } from '../core/files'
 import {
   type ArtifactFile, type Entry, type Register, blockedByParent, childrenOf, withoutChildrenList, effectiveSprint, memoryOf, parentOf, parentTaskOf, priorityOf,
   sprintOf,
@@ -48,22 +47,18 @@ function kindOf(rel: string): 'image' | 'html' | 'markdown' | 'text' | 'file' {
   return TEXT_FILE.test(rel) ? 'text' : 'file'
 }
 
-// The first few lines of a text file, read from its first bytes only. Undefined for a binary file.
-function textPreview(abs: string): string | undefined {
-  const buf = Buffer.alloc(PREVIEW_BYTES)
-  let n = 0
+// The first few lines of a text file, from its first bytes only. Undefined for a binary file. Only a file
+// small enough to be shown is read, so the whole of it is never more than MAX_SHOWN_BYTES.
+async function textPreview(files: RegisterFiles, rel: string): Promise<string | undefined> {
+  let bytes: Uint8Array
   try {
-    const fd = fs.openSync(abs, 'r')
-    try {
-      n = fs.readSync(fd, buf, 0, PREVIEW_BYTES, 0)
-    } finally {
-      fs.closeSync(fd)
-    }
+    bytes = (await files.readBytes(rel)).subarray(0, PREVIEW_BYTES)
   } catch {
     return undefined
   }
-  if (buf.subarray(0, n).includes(0)) return undefined
-  return buf.subarray(0, n).toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).slice(0, PREVIEW_LINES).join('\n')
+  const buf = Buffer.from(bytes)
+  if (buf.includes(0)) return undefined
+  return buf.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).slice(0, PREVIEW_LINES).join('\n')
 }
 const SEARCH_LIMIT = 200
 
@@ -240,9 +235,9 @@ function TaskActions({ o, t, hasMemory }: { o: Opened; t: Entry; hasMemory: bool
 const HISTORY_SHOWN = 200
 
 // A task's events, oldest first. A task whose ID cannot name a history file has none.
-function historyOf(root: string, t: Entry): HistoryEvent[] {
+async function historyOf(files: RegisterFiles, t: Entry): Promise<HistoryEvent[]> {
   try {
-    return readHistory(root, t.id)
+    return await readHistory(files, t.id)
   } catch {
     return []
   }
@@ -385,19 +380,19 @@ export function Stat({ n, label, href, tone, stage }: { n: number; label: string
  * segments. The path is decoded once, confined to the register, and must be a file
  * under artifacts/.
  */
-function artifactFile(c: Context, o: Opened, skip: number): { rel: string; abs: string } {
+async function artifactFile(c: Context, o: Opened, skip: number): Promise<{ rel: string; size: number }> {
   let asked: string
   try {
     asked = decodeURIComponent(new URL(c.req.url).pathname.split('/').slice(skip + 1).join('/'))
   } catch {
     throw new HTTPException(400, { message: 'That path cannot be read' })
   }
-  const abs = resolveInside(o.root, asked)
-  const rel = path.relative(path.resolve(o.root), abs).split(path.sep).join('/')
-  if (!rel.startsWith('artifacts/') || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+  const rel = normalizePath(asked)
+  const st = await o.files.stat(rel)
+  if (!rel.startsWith('artifacts/') || !st || st.isDir) {
     throw new HTTPException(404, { message: 'File not found' })
   }
-  return { rel, abs }
+  return { rel, size: st.size }
 }
 
 // What a task's `artifacts` field and its artifacts folder hold: the files, and the listed paths that match no file.
@@ -411,8 +406,8 @@ function artifactsOf(reg: Register, t: Entry): { files: ArtifactFile[]; missing:
 }
 
 export function readRoutes(app: Hono, deps: Deps): void {
-  app.get('/p/:p', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const statusOf = (t: Entry) => str(t.data.status)
     const other = o.reg.tasks.filter((t) => !TASK_STATUSES.includes(statusOf(t))).length
@@ -465,8 +460,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/tasks', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/tasks', async (c) => {
+    const o = await open(c, deps)
     const status = c.req.query('status') ?? ''
     const tag = c.req.query('tag') ?? ''
     const claimedBy = c.req.query('claimed_by') ?? ''
@@ -493,8 +488,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/tasks/:id', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/tasks/:id', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const memory = o.reg.memory.find((m) => m.id === t.id)
@@ -515,6 +510,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const sprintId = effectiveSprint(o.reg, t)
     const sprint = o.reg.sprints.find((s) => s.id === sprintId)
     const priority = priorityOf(t)
+    const history = await historyOf(o.files, t)
     return page(c, (
       <Shell o={o} title={t.title} section="tasks" live>
         <p class="crumb"><a href={`${base}/tasks`}>Tasks</a> / <span class="mono">{t.id}</span></p>
@@ -549,7 +545,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
             )}
             {!t.error && <Subtasks o={o} t={t} />}
             <h2>History</h2>
-            <Timeline events={historyOf(o.root, t)} />
+            <Timeline events={history} />
           </div>
           <dl class="panel">
             <dt>Claim</dt><dd><Claim o={o} t={t} /></dd>
@@ -595,8 +591,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/memory', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/memory', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     return page(c, (
       <Shell o={o} title="Memory" section="memory">
@@ -632,8 +628,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/memory/:id', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/memory/:id', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const m = find(o.reg.memory, c.req.param('id'), 'Memory for')
     const task = o.reg.tasks.find((t) => t.id === m.id)
@@ -656,8 +652,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/mistakes', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/mistakes', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const status = c.req.query('status') ?? ''
     const tag = c.req.query('tag') ?? ''
@@ -707,8 +703,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/mistakes/:id', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/mistakes/:id', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
     const taskId = str(m.data.task)
@@ -747,8 +743,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/artifacts', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/artifacts', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     // The listed paths that match no file are shown too, as cards that say so.
     const files = new Set(o.reg.artifacts.map((a) => a.path))
@@ -757,6 +753,12 @@ export function readRoutes(app: Hono, deps: Deps): void {
     // Files directly under artifacts/ have no task; they come last.
     const groups = [...new Set([...o.reg.artifacts.map((a) => a.taskId), ...gone.map((l) => taskOf(l.path))])]
       .sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
+    // What the cards show of text files is read first, because the cards are drawn without waiting.
+    const previews = new Map<string, string | undefined>()
+    for (const a of o.reg.artifacts) {
+      const k = kindOf(a.path)
+      if ((k === 'markdown' || k === 'text') && a.size <= MAX_SHOWN_BYTES) previews.set(a.path, await textPreview(o.files, a.path))
+    }
     let live = 0
     const card = (p: string, size: number | undefined, taskId: string) => {
       const line = o.reg.indexes.artifacts.find((l) => l.path === p)
@@ -785,7 +787,7 @@ export function readRoutes(app: Hono, deps: Deps): void {
             <iframe sandbox="allow-scripts" src={`${base}/render/${encPath(p)}`} loading="lazy" tabindex={-1} aria-hidden="true" title="" referrerpolicy="no-referrer" />
           </div>
         )
-      } else if ((kind === 'markdown' || kind === 'text') && size <= MAX_SHOWN_BYTES && (text = textPreview(path.join(o.root, p))) !== undefined) {
+      } else if ((kind === 'markdown' || kind === 'text') && size <= MAX_SHOWN_BYTES && (text = previews.get(p)) !== undefined) {
         preview = <div class="aprev text"><pre>{text}</pre></div>
       } else preview = <div class="aprev missing"><FileIcon /><span class="mono">{ext ? `.${ext}` : 'file'}</span></div>
       return <div class={size === undefined ? 'acard gone' : 'acard'}>{preview}{meta}</div>
@@ -814,26 +816,25 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/artifacts/*', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/artifacts/*', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
-    const { rel, abs } = artifactFile(c, o, 2)
+    const { rel, size } = await artifactFile(c, o, 2)
     const name = path.basename(rel)
     const ext = path.extname(rel).toLowerCase()
     const rawHref = `${base}/raw/${encPath(rel)}`
     const here = `${base}/${encPath(rel)}`
     const parts = rel.split('/')
     const taskId = parts.length > 2 ? parts[1] : ''
-    const size = fs.statSync(abs).size
     const isText = ext === '.md' || TEXT_FILE.test(rel)
     const html = isHtml(rel)
     // An HTML file is shown rendered, in a sandboxed frame, unless the reader asks for the source
     // or the file is very large.
     const asked = c.req.query('view')
     const rendered = html && (asked === 'render' || (asked !== 'source' && size <= MAX_RENDER_BYTES))
-    const source = (): Child => {
+    const source = async (): Promise<Child> => {
       if (size > MAX_SHOWN_BYTES) return <p class="panel muted">This file is too large to show here ({formatSize(size)}). Download it instead.</p>
-      return <pre class="raw file">{fs.readFileSync(abs, 'utf8')}</pre>
+      return <pre class="raw file">{await o.files.readText(rel)}</pre>
     }
     let view: Child
     if (rendered) {
@@ -863,13 +864,13 @@ export function readRoutes(app: Hono, deps: Deps): void {
             {size > MAX_RENDER_BYTES ? <>This file is large ({formatSize(size)}), so the source is shown first. <a href={`${here}?view=render`}>Render it anyway</a>. </> : null}
             Rendered, the page is shown in a sandbox that cannot reach the register or the network.
           </p>
-          {source()}
+          {await source()}
         </>
       )
     } else if (IMAGE_TYPES[ext]) view = <img class="shot" src={rawHref} alt={name} />
     else if (isText && size > MAX_SHOWN_BYTES) view = <p class="panel muted">This file is too large to show here ({formatSize(size)}). Download it instead.</p>
-    else if (ext === '.md') view = <div class="md artifact" dangerouslySetInnerHTML={{ __html: renderMarkdown(fs.readFileSync(abs, 'utf8')) }} />
-    else if (isText) view = <pre class="raw file">{fs.readFileSync(abs, 'utf8')}</pre>
+    else if (ext === '.md') view = <div class="md artifact" dangerouslySetInnerHTML={{ __html: renderMarkdown(await o.files.readText(rel)) }} />
+    else if (isText) view = <pre class="raw file">{await o.files.readText(rel)}</pre>
     else view = <p class="panel muted">This file type is not shown here. Download it instead.</p>
     return page(c, (
       <Shell o={o} title={name} section="artifacts" wide action={<a class="btn ghost" href={rawHref}>{IMAGE_TYPES[ext] ? 'Open image' : 'Download'}</a>}>
@@ -889,9 +890,9 @@ export function readRoutes(app: Hono, deps: Deps): void {
 
   // An HTML artifact as a document, for the frame on the artifact view and nowhere else. Its policy
   // (above) gives it an opaque origin and no way out, so nothing in it can act as this app.
-  app.get('/p/:p/render/*', (c) => {
-    const o = open(c, deps)
-    const { rel, abs } = artifactFile(c, o, 3)
+  app.get('/p/:p/render/*', async (c) => {
+    const o = await open(c, deps)
+    const { rel } = await artifactFile(c, o, 3)
     if (!isHtml(rel)) throw new HTTPException(404, { message: 'File not found' })
     // Only into a frame. A sandboxed page that is the whole tab can still send that tab
     // to another site, so a browser asking for anything but a frame gets the artifact
@@ -903,14 +904,14 @@ export function readRoutes(app: Hono, deps: Deps): void {
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('Referrer-Policy', 'no-referrer')
     c.header('Cache-Control', 'no-store')
-    return c.body(new Uint8Array(fs.readFileSync(abs)), 200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return c.body(new Uint8Array(await o.files.readBytes(rel)), 200, { 'Content-Type': 'text/html; charset=utf-8' })
   })
 
   // The bytes of an artifact. Only images are sent with a type a browser will show;
   // anything else is a download, so an HTML or SVG artifact never runs in the page's origin.
-  app.get('/p/:p/raw/*', (c) => {
-    const o = open(c, deps)
-    const { rel, abs } = artifactFile(c, o, 3)
+  app.get('/p/:p/raw/*', async (c) => {
+    const o = await open(c, deps)
+    const { rel } = await artifactFile(c, o, 3)
     const type = IMAGE_TYPES[path.extname(rel).toLowerCase()]
     const headers: Record<string, string> = type
       ? { 'Content-Type': type }
@@ -918,13 +919,13 @@ export function readRoutes(app: Hono, deps: Deps): void {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${path.basename(rel).replace(/[^\w.-]/g, '_')}"`,
       }
-    return c.body(new Uint8Array(fs.readFileSync(abs)), 200, headers)
+    return c.body(new Uint8Array(await o.files.readBytes(rel)), 200, headers)
   })
 
-  app.get('/p/:p/search', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/search', async (c) => {
+    const o = await open(c, deps)
     const q = c.req.query('q') ?? ''
-    const hits = search(o.reg, q, SEARCH_LIMIT)
+    const hits = await search(o.reg, q, SEARCH_LIMIT)
     return page(c, (
       <Shell o={o} title="Search" section="search" query={q}>
         <h1>Search</h1>
@@ -954,8 +955,8 @@ export function readRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/health', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/health', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const asked = c.req.query('kind') ?? ''
     const kind = WARNING_KINDS.find((k) => k === asked)

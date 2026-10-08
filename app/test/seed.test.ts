@@ -6,30 +6,30 @@ import { buildBoard } from '../src/core/board'
 import { claimState, checkHealth } from '../src/core/health'
 import { readHistory } from '../src/core/history'
 import { loadRegister, memoryOf } from '../src/core/register'
-import { tempDir } from './helpers'
+import { tempDir, disk } from './helpers'
 
 const folders: string[] = []
-const seed = () => {
+const seed = async () => {
   const folder = path.join(tempDir(), 'demo')
   folders.push(folder)
   const now = new Date()
-  const root = seedDemo(folder, now)
-  return { folder, root, now, reg: loadRegister(root) }
+  const root = await seedDemo(folder, now)
+  return { folder, root, now, reg: await loadRegister(disk(root)) }
 }
 afterEach(() => {
   for (const f of folders.splice(0)) fs.rmSync(path.dirname(f), { recursive: true, force: true })
 })
 
 describe('the demo register', () => {
-  it('has no health warnings except the expired claims it is meant to have', () => {
-    const { reg, now } = seed()
-    const kinds = new Set(checkHealth(reg, { now }).map((w) => w.kind))
+  it('has no health warnings except the expired claims it is meant to have', async () => {
+    const { reg, now } = await seed()
+    const kinds = new Set((await checkHealth(reg, { now })).map((w) => w.kind))
     expect([...kinds].filter((k) => !INTENDED_WARNINGS.includes(k))).toEqual([])
     expect(kinds.has('expired-claim')).toBe(true)
   })
 
-  it('has two sprints, one active and one closed, and cards in every stage', () => {
-    const { reg } = seed()
+  it('has two sprints, one active and one closed, and cards in every stage', async () => {
+    const { reg } = await seed()
     expect(reg.sprints.map((s) => s.data.status).sort()).toEqual(['active', 'closed'])
     const board = buildBoard(reg, { dropped: true })
     for (const col of board.columns) expect(col.cards.length, col.stage).toBeGreaterThan(0)
@@ -37,8 +37,8 @@ describe('the demo register', () => {
     expect(board.off).toEqual([])
   })
 
-  it('has live and expired locks held by different agents, and subtasks in mixed states', () => {
-    const { reg, now } = seed()
+  it('has live and expired locks held by different agents, and subtasks in mixed states', async () => {
+    const { reg, now } = await seed()
     const states = reg.tasks.map((t) => [String(t.data.claimed_by ?? ''), claimState(t, memoryOf(reg, t), now)] as const).filter(([who]) => who)
     expect(states.some(([, s]) => s === 'live')).toBe(true)
     expect(states.some(([, s]) => s === 'expired')).toBe(true)
@@ -49,18 +49,19 @@ describe('the demo register', () => {
     expect(blocked.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('has memory, mistakes with rules, a very long title and history across several days', () => {
-    const { reg, root } = seed()
+  it('has memory, mistakes with rules, a very long title and history across several days', async () => {
+    const { reg, root } = await seed()
     expect(reg.memory.length).toBeGreaterThan(10)
     expect(reg.mistakes.length).toBeGreaterThanOrEqual(3)
     expect(reg.mistakes.some((m) => m.data.status === 'active')).toBe(true)
     expect(Math.max(...reg.tasks.map((t) => t.title.length))).toBeGreaterThan(150)
-    const days = new Set(reg.tasks.flatMap((t) => readHistory(root, t.id).map((e) => e.at.slice(0, 10))))
+    const days = new Set<string>()
+    for (const t of reg.tasks) for (const e of await readHistory(disk(root), t.id)) days.add(e.at.slice(0, 10))
     expect(days.size).toBeGreaterThanOrEqual(5)
   })
 
-  it('refuses a folder that already has tasks', () => {
-    const { folder } = seed()
-    expect(() => seedDemo(folder)).toThrow(/already has/)
+  it('refuses a folder that already has tasks', async () => {
+    const { folder } = await seed()
+    await expect(seedDemo(folder)).rejects.toThrow(/already has/)
   })
 })

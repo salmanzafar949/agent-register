@@ -6,7 +6,7 @@ import { str } from '../src/core/parse'
 import { loadRegister } from '../src/core/register'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
-import { CHILD_FILE, CHILD_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV2, fixtureV3, makeProject, tempDir } from './helpers'
+import { CHILD_FILE, CHILD_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV2, fixtureV3, makeProject, tempDir, disk } from './helpers'
 
 let root: string
 let project: string
@@ -25,8 +25,8 @@ const write = (rel: string, text: string) => {
   fs.writeFileSync(path.join(root, rel), text)
 }
 const hashIn = (html: string) => /name="hash" value="([0-9a-f]*)"/.exec(html)![1]
-const sprint = (id: string) => loadRegister(root).sprints.find((s) => s.id === id)!
-const taskOf = (id: string) => loadRegister(root).tasks.find((t) => t.id === id)!
+const sprint = async (id: string) => (await loadRegister(disk(root))).sprints.find((s) => s.id === id)!
+const taskOf = async (id: string) => (await loadRegister(disk(root))).tasks.find((t) => t.id === id)!
 const use = (files: Record<string, string>) => {
   ;({ root, project } = makeProject(files))
   saveConfig({ initials: 'sz', name: 'salman', projects: [{ id: 'demo', name: 'Demo', path: project }] })
@@ -131,15 +131,15 @@ describe('creating a sprint', () => {
     const res = await post('/p/demo/sprints', fields)
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe(`/p/demo/sprints/${SECOND}`)
-    expect(sprint(SECOND).data).toMatchObject({ name: 'Sync client', start: '2026-10-20', end: '2026-11-02', status: 'planned' })
-    expect(sprint(SECOND).body).toBe('## Goal\nMirror the server.\n')
+    expect((await sprint(SECOND)).data).toMatchObject({ name: 'Sync client', start: '2026-10-20', end: '2026-11-02', status: 'planned' })
+    expect((await sprint(SECOND)).body).toBe('## Goal\nMirror the server.\n')
     expect(read('sprints/index')).toContain(`- ${SECOND} | Sync client | planned | 2026-10-02 | sprints/${SECOND}-sync-client.md`)
   })
 
   it('creates the sprints folder in a register that has none', async () => {
     use(fixtureV2())
     expect((await post('/p/demo/sprints', fields)).status).toBe(302)
-    expect(sprint(SECOND).title).toBe('Sync client')
+    expect((await sprint(SECOND)).title).toBe('Sync client')
   })
 
   it('comes back to the form with what was typed when a field is wrong', async () => {
@@ -156,7 +156,7 @@ describe('creating a sprint', () => {
       expect(html).toContain(message)
       expect(html).toContain('Mirror the server.')
     }
-    expect(loadRegister(root).sprints).toHaveLength(1)
+    expect((await loadRegister(disk(root))).sprints).toHaveLength(1)
     expect((await post('/p/demo/sprints', fields, 'http://evil.example')).status).toBe(403)
   })
 })
@@ -164,7 +164,7 @@ describe('creating a sprint', () => {
 describe('editing a sprint', () => {
   const edit = async (id: string, change: Record<string, string>) => {
     const html = (await get(`/p/demo/sprints/${id}/edit`)).html
-    const s = sprint(id)
+    const s = await sprint(id)
     return post(`/p/demo/sprints/${id}/edit`, {
       name: str(s.data.name), start: str(s.data.start), end: str(s.data.end), status: str(s.data.status), body: s.body,
       hash: hashIn(html), ...change,
@@ -184,7 +184,7 @@ describe('editing a sprint', () => {
     const res = await edit(SPRINT_ID, { name: 'Board on files', end: '2026-10-20', status: 'closed', body: '## Goal\nDone.\n' })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe(`/p/demo/sprints/${SPRINT_ID}`)
-    expect(sprint(SPRINT_ID).data).toMatchObject({ name: 'Board on files', end: '2026-10-20', status: 'closed' })
+    expect((await sprint(SPRINT_ID)).data).toMatchObject({ name: 'Board on files', end: '2026-10-20', status: 'closed' })
     expect(read(SPRINT_FILE)).toContain('# planned | active | closed')
     expect(read(SPRINT_FILE)).toContain('## Goal\nDone.\n')
     expect(read('sprints/index')).toContain(`- ${SPRINT_ID} | Board on files | closed | 2026-10-02 | ${SPRINT_FILE}`)
@@ -198,11 +198,11 @@ describe('editing a sprint', () => {
     expect(html).toContain('role="alert"')
     expect(html).toContain(`${SPRINT_ID} is already active. Close it before starting ${SECOND}.`)
     expect(html).toContain('value="Sync client two"')
-    expect(str(sprint(SECOND).data.status)).toBe('planned')
+    expect(str((await sprint(SECOND)).data.status)).toBe('planned')
     // Close the first and the second can start.
     expect((await edit(SPRINT_ID, { status: 'closed' })).status).toBe(302)
     expect((await edit(SECOND, { status: 'active' })).status).toBe(302)
-    expect(str(sprint(SECOND).data.status)).toBe('active')
+    expect(str((await sprint(SECOND)).data.status)).toBe('active')
   })
 
   it('refuses a wrong field, an unknown status and a save over a file that changed', async () => {
@@ -220,7 +220,7 @@ describe('editing a sprint', () => {
     expect(again).toContain('Changed by an agent.')
     expect(again).toContain('My text.')
     expect(read(SPRINT_FILE)).toContain('Changed by an agent.')
-    expect(str(sprint(SPRINT_ID).data.name)).toBe('Board foundations')
+    expect(str((await sprint(SPRINT_ID)).data.name)).toBe('Board foundations')
   })
 })
 
@@ -232,16 +232,16 @@ describe('sprint and priority on the task forms', () => {
     expect(html).toContain('<select name="priority"')
     const res = await post('/p/demo/tasks', { title: 'Planned work', tags: '', goal: '', sprint: SPRINT_ID, priority: 'high' })
     expect(res.status).toBe(302)
-    const t = taskOf('T-20261002-sz-1')
+    const t = await taskOf('T-20261002-sz-1')
     expect(t.data).toMatchObject({ sprint: SPRINT_ID, priority: 'high' })
-    expect(readHistory(root, t.id).map((e) => e.type)).toEqual(['created', 'sprint'])
+    expect((await readHistory(disk(root), t.id)).map((e) => e.type)).toEqual(['created', 'sprint'])
   })
 
   it('refuses a new task in a sprint that does not exist, on the form', async () => {
     const res = await post('/p/demo/tasks', { title: 'Planned work', tags: '', goal: '', sprint: 'S-nope', priority: '' })
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('Sprint S-nope not found')
-    expect(loadRegister(root).tasks).toHaveLength(2)
+    expect((await loadRegister(disk(root))).tasks).toHaveLength(2)
   })
 
   it('shows both on the edit form and saves a change', async () => {
@@ -249,13 +249,13 @@ describe('sprint and priority on the task forms', () => {
     const { html } = await get(`/p/demo/tasks/${TASK_ID}/edit`)
     expect(html).toContain(`<option value="${SPRINT_ID}" selected`)
     expect(html).toContain('<option value="high" selected')
-    const t = taskOf(TASK_ID)
+    const t = await taskOf(TASK_ID)
     const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, {
       title: t.title, status: 'in progress', tags: 'e2e, auth', body: t.body, hash: hashIn(html), confirm: '1', sprint: SECOND, priority: 'low',
     })
     expect(res.status).toBe(302)
-    expect(taskOf(TASK_ID).data).toMatchObject({ sprint: SECOND, priority: 'low' })
-    expect(readHistory(root, TASK_ID).map((e) => [e.type, e.data])).toEqual([
+    expect((await taskOf(TASK_ID)).data).toMatchObject({ sprint: SECOND, priority: 'low' })
+    expect((await readHistory(disk(root), TASK_ID)).map((e) => [e.type, e.data])).toEqual([
       ['changed', { field: 'priority', from: 'high', to: 'low' }],
       ['sprint', { from: SPRINT_ID, to: SECOND }],
     ])
@@ -263,19 +263,19 @@ describe('sprint and priority on the task forms', () => {
 
   it('moves a task to the backlog and clears its priority with empty values', async () => {
     const { html } = await get(`/p/demo/tasks/${TASK_ID}/edit`)
-    const t = taskOf(TASK_ID)
+    const t = await taskOf(TASK_ID)
     await post(`/p/demo/tasks/${TASK_ID}/edit`, {
       title: t.title, status: 'in progress', tags: 'e2e, auth', body: t.body, hash: hashIn(html), confirm: '1', sprint: '', priority: '',
     })
-    expect(str(taskOf(TASK_ID).data.sprint)).toBe('')
-    expect(str(taskOf(TASK_ID).data.priority)).toBe('')
+    expect(str((await taskOf(TASK_ID)).data.sprint)).toBe('')
+    expect(str((await taskOf(TASK_ID)).data.priority)).toBe('')
   })
 
   it('keeps the sprint and priority when the form posts neither field', async () => {
     const { html } = await get(`/p/demo/tasks/${TASK_ID}/edit`)
-    const t = taskOf(TASK_ID)
+    const t = await taskOf(TASK_ID)
     await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Renamed', status: 'in progress', tags: 'e2e', body: t.body, hash: hashIn(html), confirm: '1' })
-    expect(taskOf(TASK_ID).data).toMatchObject({ title: 'Renamed', sprint: SPRINT_ID, priority: 'high' })
+    expect((await taskOf(TASK_ID)).data).toMatchObject({ title: 'Renamed', sprint: SPRINT_ID, priority: 'high' })
   })
 
   it('says on a subtask\'s form that no sprint means its parent\'s', async () => {

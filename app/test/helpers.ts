@@ -1,6 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DiskFiles } from '../src/core/disk-files'
+import type { RegisterFiles } from '../src/core/files'
+import { MemoryFiles } from './memory-files'
 
 export const HEADER = '# id | title | status | last updated | path\n'
 
@@ -8,7 +11,7 @@ export function tempDir(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ar-')))
 }
 
-export function makeProject(files: Record<string, string> = {}): { project: string; root: string } {
+export function makeProject(files: Record<string, string> = {}): { project: string; root: string; files: DiskFiles } {
   const project = tempDir()
   const root = path.join(project, '.register')
   for (const d of ['tasks', 'artifacts', 'memory', 'mistakes']) {
@@ -20,7 +23,52 @@ export function makeProject(files: Record<string, string> = {}): { project: stri
     fs.mkdirSync(path.dirname(abs), { recursive: true })
     fs.writeFileSync(abs, content)
   }
-  return { project, root }
+  return { project, root, files: new DiskFiles(root) }
+}
+
+/** The places a register can be kept, for suites that must give the same answers in each. */
+export const BACKENDS = ['disk', 'memory'] as const
+export type Backend = (typeof BACKENDS)[number]
+
+/** A register in one of the two places, with ways to look at it and change it that do not go through core. */
+export interface Fx {
+  files: RegisterFiles
+  /** The register folder, for the disk only. */
+  root?: string
+  read(rel: string): Promise<string>
+  has(rel: string): Promise<boolean>
+  /** Write a file as an agent would, without core. */
+  put(rel: string, text: string): Promise<void>
+  /** Add text to the end of a file as an agent would. */
+  add(rel: string, text: string): Promise<void>
+  remove(rel: string): Promise<void>
+  /** Set a file's modified time. */
+  age(rel: string, mtimeMs: number): void
+}
+
+export function makeFx(backend: Backend, content: Record<string, string> = {}): Fx {
+  if (backend === 'disk') {
+    const { root, files } = makeProject(content)
+    return {
+      files, root,
+      read: (rel) => files.readText(rel),
+      has: (rel) => files.exists(rel),
+      put: (rel, text) => files.write(rel, text),
+      add: (rel, text) => files.append(rel, text),
+      remove: async (rel) => { fs.rmSync(path.join(root, rel), { recursive: true, force: true }) },
+      age: (rel, ms) => { fs.utimesSync(path.join(root, rel), new Date(ms), new Date(ms)) },
+    }
+  }
+  const files = new MemoryFiles({ ...Object.fromEntries(['tasks', 'artifacts', 'memory', 'mistakes'].map((d) => [`${d}/index`, HEADER])), ...content })
+  return {
+    files,
+    read: (rel) => files.readText(rel),
+    has: (rel) => files.exists(rel),
+    put: (rel, text) => files.write(rel, text),
+    add: (rel, text) => files.append(rel, text),
+    remove: async (rel) => { files.remove(rel) },
+    age: (rel, ms) => files.touch(rel, ms),
+  }
 }
 
 export const TASK_ID = 'T-20261001-sz-1'
@@ -158,3 +206,6 @@ export function scriptProblems(html: string): string[] {
   if (/\s(href|src|action|formaction)\s*=\s*"?\s*javascript:/i.test(html)) problems.push('a javascript: address')
   return problems
 }
+
+/** The disk implementation over a register folder, for tests that check what a server or script left on disk. */
+export const disk = (root: string): DiskFiles => new DiskFiles(root)

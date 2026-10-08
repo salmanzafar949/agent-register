@@ -1,9 +1,7 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { Document, isMap, isNode, isSeq, parseDocument, visit } from 'yaml'
+import { ConflictError, type RegisterFiles, readTextIfExists, withLock } from './files'
 import { INITIALS, nextChildId, nextId, nextSprintId, slugify } from './ids'
 import { FRONT_MATTER, type IndexLine, formatIndexLine, hashOf, list, oneLine, parseDoc, str } from './parse'
-import { resolveInside } from './paths'
 import {
   type Entry, type Folder, PRIORITIES, type Register, SPRINT_STATUSES, TASK_STATUSES, UNFINISHED_STATUSES, blockedByParent,
   fileChildrenOf, loadRegister, memoryOf, parentOf, statusOf, titleOf,
@@ -32,13 +30,6 @@ export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Files touched\n\n## Ne
 const YAML_OUT = { nullStr: '', lineWidth: 0, flowCollectionPadding: false }
 
 const unix = (s: string): string => s.replace(/\r\n?/g, '\n')
-
-export function writeAtomic(abs: string, content: string | Uint8Array): void {
-  fs.mkdirSync(path.dirname(abs), { recursive: true })
-  const tmp = `${abs}.${process.pid}.${Date.now()}.tmp`
-  fs.writeFileSync(tmp, content)
-  fs.renameSync(tmp, abs)
-}
 
 export function renderDoc(data: Record<string, unknown>, body: string): string {
   const doc = new Document(data)
@@ -80,9 +71,9 @@ export function setBody(raw: string, body: string): string {
  * there, otherwise append it. Other lines and their order are not touched.
  * Artifact lines share their task's ID, so they are matched on the path as well.
  */
-export function upsertIndexLine(root: string, folder: Folder, line: IndexLine): void {
-  const abs = resolveInside(root, `${folder}/index`)
-  const raw = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : INDEX_HEADER
+export async function upsertIndexLine(files: RegisterFiles, folder: Folder, line: IndexLine): Promise<void> {
+  const rel = `${folder}/index`
+  const raw = (await readTextIfExists(files, rel)) ?? INDEX_HEADER
   const lines = raw.split('\n')
   if (lines[lines.length - 1] === '') lines.pop()
   const clean: IndexLine = {
@@ -97,7 +88,7 @@ export function upsertIndexLine(root: string, folder: Folder, line: IndexLine): 
   })
   if (at >= 0) lines[at] = formatIndexLine(clean)
   else lines.push(formatIndexLine(clean))
-  writeAtomic(abs, `${lines.join('\n')}\n`)
+  await files.write(rel, `${lines.join('\n')}\n`)
 }
 
 function mustFind(entries: Entry[], id: string, what: string): Entry {
@@ -112,6 +103,16 @@ function checkFresh(e: Entry, expectedHash?: string): void {
   }
 }
 
+// Replace a file; with `ifHash`, only if it is still what the caller read, so an edit made in between is not lost.
+async function writeChecked(files: RegisterFiles, rel: string, raw: string, ifHash?: string): Promise<void> {
+  try {
+    await files.write(rel, raw, ifHash ? { ifHash } : undefined)
+  } catch (e) {
+    if (e instanceof ConflictError) throw new StaleError(`${rel} changed on disk after you opened it`)
+    throw e
+  }
+}
+
 function checkIdParts(initials: string, today: string): string {
   const who = initials.trim().toLowerCase()
   if (!INITIALS.test(who)) throw new Error('initials must be 1 to 8 letters or digits')
@@ -121,11 +122,11 @@ function checkIdParts(initials: string, today: string): string {
 
 // Index lines are always built from the file as written, so the two cannot disagree.
 
-function writeTask(root: string, e: Entry, raw: string): void {
-  writeAtomic(resolveInside(root, e.path), raw)
+async function writeTask(files: RegisterFiles, e: Entry, raw: string, ifHash?: string): Promise<void> {
+  await writeChecked(files, e.path, raw, ifHash)
   const d = parseDoc(raw).data
   const claimedBy = oneLine(str(d.claimed_by))
-  upsertIndexLine(root, 'tasks', {
+  await upsertIndexLine(files, 'tasks', {
     id: e.id,
     title: str(d.title),
     status: claimedBy ? `${str(d.status)} (${claimedBy})` : str(d.status),
@@ -135,10 +136,10 @@ function writeTask(root: string, e: Entry, raw: string): void {
 }
 
 // A mistakes index line carries the rule in one sentence and `<status> [<tags>]`.
-function writeMistake(root: string, id: string, rel: string, raw: string, today: string): void {
-  writeAtomic(resolveInside(root, rel), raw)
+async function writeMistake(files: RegisterFiles, id: string, rel: string, raw: string, today: string, ifHash?: string): Promise<void> {
+  await writeChecked(files, rel, raw, ifHash)
   const { data, body } = parseDoc(raw)
-  upsertIndexLine(root, 'mistakes', {
+  await upsertIndexLine(files, 'mistakes', {
     id,
     title: titleOf({ kind: 'mistake', id, path: rel, data, body }),
     status: `${str(data.status)} [${list(data.tags).join(', ')}]`,
@@ -152,12 +153,15 @@ function writeMistake(root: string, id: string, rel: string, raw: string, today:
  * before and after, and each difference becomes an event by `actor`. A write that
  * throws records nothing.
  */
-function recorded<T>(root: string, actor: string | undefined, write: (reg: Register) => T): T {
-  const reg = loadRegister(root)
-  const before = takeSnapshot(reg)
-  const out = write(reg)
-  recordChanges(root, diffSnapshots(before, takeSnapshot(loadRegister(root))), { actor: oneLine(actor ?? '') || 'unknown' })
-  return out
+function recorded<T>(files: RegisterFiles, actor: string | undefined, write: (reg: Register) => Promise<T>): Promise<T> {
+  // One write at a time per register in this process: each reads the register, then writes it, with awaits between.
+  return withLock(files, async () => {
+    const reg = await loadRegister(files)
+    const before = takeSnapshot(reg)
+    const out = await write(reg)
+    await recordChanges(files, diffSnapshots(before, takeSnapshot(await loadRegister(files))), { actor: oneLine(actor ?? '') || 'unknown' })
+    return out
+  })
 }
 
 function checkPriority(priority: string): void {
@@ -182,9 +186,9 @@ export interface NewTask {
   priority?: string; sprint?: string; actor?: string
 }
 
-export function createTask(root: string, t: NewTask): string {
+export async function createTask(files: RegisterFiles, t: NewTask): Promise<string> {
   const initials = checkIdParts(t.initials, t.today)
-  return recorded(root, t.actor, (reg) => {
+  return recorded(files, t.actor, async (reg) => {
     checkPriority(t.priority ?? '')
     checkSprint(reg, t.sprint ?? '')
     const existing = [...reg.tasks.map((e) => e.id), ...reg.indexes.tasks.map((l) => l.id)]
@@ -196,8 +200,8 @@ export function createTask(root: string, t: NewTask): string {
       ...(t.priority ? { priority: t.priority } : {}), ...(t.sprint ? { sprint: t.sprint } : {}),
       memory: `memory/${id}.md`, artifacts: [], mistakes: [],
     }
-    writeAtomic(resolveInside(root, rel), renderDoc(data, `## Goal\n${unix(t.goal).trim()}\n\n## Children\n`))
-    upsertIndexLine(root, 'tasks', { id, title, status: 'open', updated: t.today, path: rel })
+    await files.write(rel, renderDoc(data, `## Goal\n${unix(t.goal).trim()}\n\n## Children\n`))
+    await upsertIndexLine(files, 'tasks', { id, title, status: 'open', updated: t.today, path: rel })
     return id
   })
 }
@@ -218,8 +222,8 @@ function checkDone(reg: Register, e: Entry): void {
 }
 
 /** Throws UnfinishedChildrenError when the status is `done` and a subtask with a file is not finished. */
-export function updateTask(root: string, id: string, edit: TaskEdit): void {
-  recorded(root, edit.actor, (reg) => {
+export async function updateTask(files: RegisterFiles, id: string, edit: TaskEdit): Promise<void> {
+  await recorded(files, edit.actor, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     checkFresh(e, edit.expectedHash)
     // A status the file already has is let through, so that an edit of something else keeps it.
@@ -232,7 +236,7 @@ export function updateTask(root: string, id: string, edit: TaskEdit): void {
     }
     optional(e, changes, 'priority', edit.priority)
     optional(e, changes, 'sprint', edit.sprint)
-    writeTask(root, e, setBody(setFrontMatter(e.raw, changes), edit.body))
+    await writeTask(files, e, setBody(setFrontMatter(e.raw, changes), edit.body), edit.expectedHash)
   })
 }
 
@@ -242,34 +246,34 @@ export function updateTask(root: string, id: string, edit: TaskEdit): void {
  * it is. Same rules as updateTask: an unknown status, or `done` with an unfinished
  * subtask, is refused. Nothing is written when the status is already the one asked for.
  */
-export function moveTask(root: string, id: string, status: string, today: string, actor?: string): void {
-  recorded(root, actor, (reg) => {
+export async function moveTask(files: RegisterFiles, id: string, status: string, today: string, actor?: string): Promise<void> {
+  await recorded(files, actor, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     if (!TASK_STATUSES.includes(status)) throw new Error(`unknown status: ${status}`)
     if (str(e.data.status) === status) return
     if (status === 'done') checkDone(reg, e)
-    writeTask(root, e, setFrontMatter(e.raw, { status, updated: today }))
+    await writeTask(files, e, setFrontMatter(e.raw, { status, updated: today }))
   })
 }
 
 // Set one optional field. Nothing is written when the file already says the same.
-function setOptional(root: string, id: string, key: string, value: string, today: string, actor: string | undefined, check: (reg: Register) => void): void {
-  recorded(root, actor, (reg) => {
+async function setOptional(files: RegisterFiles, id: string, key: string, value: string, today: string, actor: string | undefined, check: (reg: Register) => void): Promise<void> {
+  await recorded(files, actor, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     check(reg)
     if (str(e.data[key]) === oneLine(value)) return
-    writeTask(root, e, setFrontMatter(e.raw, { [key]: oneLine(value) || null, updated: today }))
+    await writeTask(files, e, setFrontMatter(e.raw, { [key]: oneLine(value) || null, updated: today }))
   })
 }
 
 /** Put a task in a sprint, or in the backlog with ''. Throws NotFoundError for a sprint that does not exist. */
-export function setTaskSprint(root: string, id: string, sprintId: string, today: string, actor?: string): void {
-  setOptional(root, id, 'sprint', sprintId, today, actor, (reg) => checkSprint(reg, oneLine(sprintId)))
+export async function setTaskSprint(files: RegisterFiles, id: string, sprintId: string, today: string, actor?: string): Promise<void> {
+  await setOptional(files, id, 'sprint', sprintId, today, actor, (reg) => checkSprint(reg, oneLine(sprintId)))
 }
 
 /** Set a task's priority: high, normal or low, or '' for none (which reads as normal). */
-export function setTaskPriority(root: string, id: string, priority: string, today: string, actor?: string): void {
-  setOptional(root, id, 'priority', priority, today, actor, () => checkPriority(oneLine(priority)))
+export async function setTaskPriority(files: RegisterFiles, id: string, priority: string, today: string, actor?: string): Promise<void> {
+  await setOptional(files, id, 'priority', priority, today, actor, () => checkPriority(oneLine(priority)))
 }
 
 /**
@@ -278,8 +282,8 @@ export function setTaskPriority(root: string, id: string, priority: string, toda
  * unclaimed, with the parent's tags, and its notes go in the parent's memory file
  * until it has one of its own. Returns the child ID.
  */
-export function addChild(root: string, id: string, title: string, today: string, actor?: string): string {
-  return recorded(root, actor, (reg) => {
+export async function addChild(files: RegisterFiles, id: string, title: string, today: string, actor?: string): Promise<string> {
+  return recorded(files, actor, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     if (parentOf(e)) throw new Error(`${id} is a subtask and cannot have subtasks. Add the work to ${parentOf(e)}.`)
     const childId = nextChildId(id, e.body, [...reg.tasks.map((t) => t.id), ...reg.indexes.tasks.map((l) => l.id)])
@@ -289,8 +293,8 @@ export function addChild(root: string, id: string, title: string, today: string,
       id: childId, title: childTitle, parent: id, status: 'open', claimed_by: null, claimed_at: null,
       tags: list(e.data.tags), updated: today, memory: str(e.data.memory) || `memory/${id}.md`, artifacts: [], mistakes: [],
     }
-    writeAtomic(resolveInside(root, rel), renderDoc(data, '## Goal\n'))
-    upsertIndexLine(root, 'tasks', { id: childId, title: childTitle, status: 'open', updated: today, path: rel })
+    await files.write(rel, renderDoc(data, '## Goal\n'))
+    await upsertIndexLine(files, 'tasks', { id: childId, title: childTitle, status: 'open', updated: today, path: rel })
 
     const text = unix(e.body).trimEnd()
     const lines = text ? text.split('\n') : []
@@ -303,7 +307,7 @@ export function addChild(root: string, id: string, title: string, today: string,
     while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++
     while (end > start + 1 && lines[end - 1].trim() === '') end--
     lines.splice(end, 0, `### ${childId} — ${childTitle}`)
-    writeTask(root, e, setBody(setFrontMatter(e.raw, { updated: today }), `${lines.join('\n')}\n`))
+    await writeTask(files, e, setBody(setFrontMatter(e.raw, { updated: today }), `${lines.join('\n')}\n`))
     return childId
   })
 }
@@ -313,9 +317,9 @@ export function addChild(root: string, id: string, title: string, today: string,
  * open task becomes in progress. `actor` is who made the claim, when that is not
  * `who`. Throws BlockedByParentError for a subtask whose parent is blocked.
  */
-export function claimTask(root: string, id: string, who: string, now: Date, today: string, actor?: string): void {
+export async function claimTask(files: RegisterFiles, id: string, who: string, now: Date, today: string, actor?: string): Promise<void> {
   const claimedBy = oneLine(who)
-  recorded(root, actor ?? claimedBy, (reg) => {
+  await recorded(files, actor ?? claimedBy, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
     if (!claimedBy) throw new Error('claimed_by is required to claim a task')
     if (blockedByParent(reg, e)) throw new BlockedByParentError(`${id} cannot be claimed: its parent ${parentOf(e)} is blocked`)
@@ -323,9 +327,9 @@ export function claimTask(root: string, id: string, who: string, now: Date, toda
     const claimedAt = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
     const previous = str(e.data.claimed_by)
     if (previous && previous !== claimedBy && claimState(e, memoryOf(reg, e), now) === 'expired') {
-      noteTakeover(root, reg, e, claimedBy, previous, str(e.data.claimed_at).slice(0, 10) || str(e.data.updated), today)
+      await noteTakeover(files, reg, e, claimedBy, previous, str(e.data.claimed_at).slice(0, 10) || str(e.data.updated), today)
     }
-    writeTask(root, e, setFrontMatter(e.raw, { status, claimed_by: claimedBy, claimed_at: claimedAt, updated: today }))
+    await writeTask(files, e, setFrontMatter(e.raw, { status, claimed_by: claimedBy, claimed_at: claimedAt, updated: today }))
   })
 }
 
@@ -346,12 +350,12 @@ function addToDone(body: string, line: string): string {
  * memory file. The line goes under Done in the task's own memory file, or in its
  * parent's for a subtask with none; a file is made when there is neither.
  */
-function noteTakeover(root: string, reg: Register, task: Entry, who: string, previous: string, claimDate: string, today: string): void {
+async function noteTakeover(files: RegisterFiles, reg: Register, task: Entry, who: string, previous: string, claimDate: string, today: string): Promise<void> {
   const line = `- ${today} ${who} started. Took over from ${previous}, whose claim of ${claimDate || 'an unknown date'} had expired.`
   const existing = memoryOf(reg, task)
   if (existing && !existing.error) {
-    writeAtomic(resolveInside(root, existing.path), setBody(setFrontMatter(existing.raw, { updated: today }), addToDone(existing.body, line)))
-    upsertIndexLine(root, 'memory', {
+    await files.write(existing.path, setBody(setFrontMatter(existing.raw, { updated: today }), addToDone(existing.body, line)))
+    await upsertIndexLine(files, 'memory', {
       id: existing.id, title: titleOf(reg.tasks.find((t) => t.id === existing.id) ?? task), status: str(existing.data.agent), updated: today, path: existing.path,
     })
     return
@@ -359,14 +363,14 @@ function noteTakeover(root: string, reg: Register, task: Entry, who: string, pre
   if (existing) return // a malformed memory file is not rewritten
   const rel = `memory/${task.id}.md`
   const body = addToDone(MEMORY_BODY, line)
-  writeAtomic(resolveInside(root, rel), renderDoc({ task: task.id, agent: who, updated: today, commit: null }, body))
-  upsertIndexLine(root, 'memory', { id: task.id, title: titleOf(task), status: who, updated: today, path: rel })
+  await files.write(rel, renderDoc({ task: task.id, agent: who, updated: today, commit: null }, body))
+  await upsertIndexLine(files, 'memory', { id: task.id, title: titleOf(task), status: who, updated: today, path: rel })
 }
 
-export function releaseTask(root: string, id: string, today: string, actor?: string): void {
-  recorded(root, actor, (reg) => {
+export async function releaseTask(files: RegisterFiles, id: string, today: string, actor?: string): Promise<void> {
+  await recorded(files, actor, async (reg) => {
     const e = mustFind(reg.tasks, id, 'Task')
-    writeTask(root, e, setFrontMatter(e.raw, { claimed_by: null, claimed_at: null, updated: today }))
+    await writeTask(files, e, setFrontMatter(e.raw, { claimed_by: null, claimed_at: null, updated: today }))
   })
 }
 
@@ -379,17 +383,17 @@ export interface NewMistake {
  * under "Rule for next time" in `body`. The mistake's path is added to its task's
  * `mistakes` list. Returns the new ID.
  */
-export function createMistake(root: string, m: NewMistake): string {
+export async function createMistake(files: RegisterFiles, m: NewMistake): Promise<string> {
   const initials = checkIdParts(m.initials, m.today)
-  return recorded(root, m.actor, (reg) => {
+  return recorded(files, m.actor, async (reg) => {
     const task = mustFind(reg.tasks, m.taskId, 'Task')
     const existing = [...reg.mistakes.map((e) => e.id), ...reg.indexes.mistakes.map((l) => l.id)]
     const id = nextId('M', m.today, initials, existing)
     const rel = `mistakes/${id}-${slugify(oneLine(m.summary))}.md`
     const data = { id, task: m.taskId, tags: m.tags, date: m.today, status: 'active', superseded_by: null, promoted_to: null }
-    writeMistake(root, id, rel, renderDoc(data, unix(m.body).trim() ? unix(m.body) : MISTAKE_BODY), m.today)
+    await writeMistake(files, id, rel, renderDoc(data, unix(m.body).trim() ? unix(m.body) : MISTAKE_BODY), m.today)
     if (!task.error) {
-      writeTask(root, task, setFrontMatter(task.raw, { mistakes: [...list(task.data.mistakes), rel], updated: m.today }))
+      await writeTask(files, task, setFrontMatter(task.raw, { mistakes: [...list(task.data.mistakes), rel], updated: m.today }))
     }
     return id
   })
@@ -400,8 +404,8 @@ export interface MistakeEdit {
   actor?: string
 }
 
-export function updateMistake(root: string, id: string, edit: MistakeEdit): void {
-  recorded(root, edit.actor, (reg) => {
+export async function updateMistake(files: RegisterFiles, id: string, edit: MistakeEdit): Promise<void> {
+  await recorded(files, edit.actor, async (reg) => {
     const e = mustFind(reg.mistakes, id, 'Mistake')
     checkFresh(e, edit.expectedHash)
     if (!MISTAKE_STATUSES.includes(edit.status) && (!edit.status || edit.status !== str(e.data.status))) throw new Error(`unknown status: ${edit.status}`)
@@ -409,7 +413,7 @@ export function updateMistake(root: string, id: string, edit: MistakeEdit): void
       status: edit.status, tags: edit.tags,
       superseded_by: oneLine(edit.supersededBy) || null, promoted_to: oneLine(edit.promotedTo) || null,
     })
-    writeMistake(root, id, e.path, setBody(raw, edit.body), edit.today)
+    await writeMistake(files, id, e.path, setBody(raw, edit.body), edit.today, edit.expectedHash)
   })
 }
 
@@ -422,8 +426,8 @@ export interface MemoryEdit {
  * Write a task's own memory file, `memory/<task id>.md`. A subtask whose notes were
  * in its parent's memory file gets its own, and its `memory` field is pointed at it.
  */
-export function saveMemory(root: string, taskId: string, edit: MemoryEdit): void {
-  recorded(root, edit.actor, (reg) => {
+export async function saveMemory(files: RegisterFiles, taskId: string, edit: MemoryEdit): Promise<void> {
+  await recorded(files, edit.actor, async (reg) => {
     const task = mustFind(reg.tasks, taskId, 'Task')
     const existing = reg.memory.find((m) => m.id === taskId)
     const rel = existing?.path ?? `memory/${taskId}.md`
@@ -439,12 +443,12 @@ export function saveMemory(root: string, taskId: string, edit: MemoryEdit): void
       if (fields.phase === null) delete fields.phase
       raw = renderDoc({ task: taskId, ...fields }, unix(edit.body).trim() ? unix(edit.body) : MEMORY_BODY)
     }
-    writeAtomic(resolveInside(root, rel), raw)
-    upsertIndexLine(root, 'memory', {
+    await writeChecked(files, rel, raw, existing ? edit.expectedHash : undefined)
+    await upsertIndexLine(files, 'memory', {
       id: taskId, title: titleOf(task), status: fields.agent ?? '', updated: edit.today, path: rel,
     })
     if (parentOf(task) && !task.error && str(task.data.memory) !== rel) {
-      writeTask(root, task, setFrontMatter(task.raw, { memory: rel }))
+      await writeTask(files, task, setFrontMatter(task.raw, { memory: rel }))
     }
   })
 }
@@ -464,24 +468,26 @@ function checkSprintFields(name: string, start: string, end: string): void {
 }
 
 // The date in a sprint's index line is the day the file was last written; the file has no date of its own for it.
-function writeSprint(root: string, id: string, rel: string, raw: string, today: string): void {
-  writeAtomic(resolveInside(root, rel), raw)
+async function writeSprint(files: RegisterFiles, id: string, rel: string, raw: string, today: string, ifHash?: string): Promise<void> {
+  await writeChecked(files, rel, raw, ifHash)
   const d = parseDoc(raw).data
-  upsertIndexLine(root, 'sprints', { id, title: str(d.name), status: str(d.status), updated: today, path: rel })
+  await upsertIndexLine(files, 'sprints', { id, title: str(d.name), status: str(d.status), updated: today, path: rel })
 }
 
 export interface NewSprint { name: string; start: string; end: string; goal: string; today: string }
 
 /** A new sprint starts `planned`. Its ID carries the day it starts. Creates sprints/ when the register has none. Returns the ID. */
-export function createSprint(root: string, s: NewSprint): string {
+export async function createSprint(files: RegisterFiles, s: NewSprint): Promise<string> {
   checkSprintFields(s.name, s.start, s.end)
-  const reg = loadRegister(root)
-  const id = nextSprintId(s.start, [...reg.sprints.map((e) => e.id), ...reg.indexes.sprints.map((l) => l.id)])
-  const name = oneLine(s.name)
-  const rel = `sprints/${id}-${slugify(name)}.md`
-  const data = { id, name, start: s.start, end: s.end, status: 'planned' }
-  writeSprint(root, id, rel, renderDoc(data, `## Goal\n${unix(s.goal).trim()}\n`), s.today)
-  return id
+  return withLock(files, async () => {
+    const reg = await loadRegister(files)
+    const id = nextSprintId(s.start, [...reg.sprints.map((e) => e.id), ...reg.indexes.sprints.map((l) => l.id)])
+    const name = oneLine(s.name)
+    const rel = `sprints/${id}-${slugify(name)}.md`
+    const data = { id, name, start: s.start, end: s.end, status: 'planned' }
+    await writeSprint(files, id, rel, renderDoc(data, `## Goal\n${unix(s.goal).trim()}\n`), s.today)
+    return id
+  })
 }
 
 export interface SprintEdit {
@@ -489,16 +495,18 @@ export interface SprintEdit {
 }
 
 /** Throws ActiveSprintError when the status is `active` and another sprint already is. */
-export function updateSprint(root: string, id: string, edit: SprintEdit): void {
-  const reg = loadRegister(root)
-  const e = mustFind(reg.sprints, id, 'Sprint')
-  checkFresh(e, edit.expectedHash)
-  if (!SPRINT_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
-  checkSprintFields(edit.name, edit.start, edit.end)
-  const active = reg.sprints.find((s) => s.id !== id && statusOf(s) === 'active')
-  if (edit.status === 'active' && active) {
-    throw new ActiveSprintError(`${active.id} is already active. Close it before starting ${id}.`)
-  }
-  const raw = setFrontMatter(e.raw, { name: oneLine(edit.name), start: edit.start, end: edit.end, status: edit.status })
-  writeSprint(root, id, e.path, setBody(raw, edit.body), edit.today)
+export async function updateSprint(files: RegisterFiles, id: string, edit: SprintEdit): Promise<void> {
+  await withLock(files, async () => {
+    const reg = await loadRegister(files)
+    const e = mustFind(reg.sprints, id, 'Sprint')
+    checkFresh(e, edit.expectedHash)
+    if (!SPRINT_STATUSES.includes(edit.status)) throw new Error(`unknown status: ${edit.status}`)
+    checkSprintFields(edit.name, edit.start, edit.end)
+    const active = reg.sprints.find((s) => s.id !== id && statusOf(s) === 'active')
+    if (edit.status === 'active' && active) {
+      throw new ActiveSprintError(`${active.id} is already active. Close it before starting ${id}.`)
+    }
+    const raw = setFrontMatter(e.raw, { name: oneLine(edit.name), start: edit.start, end: edit.end, status: edit.status })
+    await writeSprint(files, id, e.path, setBody(raw, edit.body), edit.today, edit.expectedHash)
+  })
 }

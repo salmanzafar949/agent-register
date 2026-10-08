@@ -1,5 +1,3 @@
-import fs from 'node:fs'
-import { resolveInside } from './paths'
 import type { Register } from './register'
 
 export interface Hit { path: string; line: number; snippet: string }
@@ -8,7 +6,7 @@ export const TEXT_FILE = /\.(md|txt|json|ya?ml|csv|log|html?|xml|js|ts|py|sh)$/i
 const MAX_BYTES = 1_000_000
 
 /** Case-insensitive plain-text search over tasks, memory, mistakes, sprints and text artifacts, one hit per matching line. */
-export function search(reg: Register, query: string, limit = 200): Hit[] {
+export async function search(reg: Register, query: string, limit = 200): Promise<Hit[]> {
   const q = query.trim().toLowerCase()
   if (!q) return []
   const hits: Hit[] = []
@@ -28,7 +26,7 @@ export function search(reg: Register, query: string, limit = 200): Hit[] {
     if (!TEXT_FILE.test(a.path) || a.size > MAX_BYTES) continue
     let text: string
     try {
-      text = fs.readFileSync(resolveInside(reg.root, a.path), 'utf8')
+      text = await reg.files.readText(a.path)
     } catch {
       continue // removed, or replaced by a link out of the register, since the register was loaded
     }

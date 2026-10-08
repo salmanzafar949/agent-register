@@ -1,7 +1,5 @@
-import fs from 'node:fs'
-import path from 'node:path'
+import { PathEscapeError, type RegisterFiles, readTextIfExists } from './files'
 import { list, oneLine, str } from './parse'
-import { resolveInside } from './paths'
 import { HISTORY_FOLDER } from './register'
 
 export const EVENT_TYPES = ['created', 'changed', 'claimed', 'released', 'memory', 'mistake', 'child', 'sprint'] as const
@@ -54,11 +52,11 @@ function parse(raw: string): HistoryEvent[] {
   return out
 }
 
-const readRaw = (abs: string): string => (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '')
+const readRaw = async (files: RegisterFiles, rel: string): Promise<string> => (await readTextIfExists(files, rel)) ?? ''
 
 /** A task's events, oldest first. Empty when it has no history. Lines that are not events are skipped. */
-export function readHistory(root: string, taskId: string): HistoryEvent[] {
-  return parse(readRaw(resolveInside(root, historyPath(taskId))))
+export async function readHistory(files: RegisterFiles, taskId: string): Promise<HistoryEvent[]> {
+  return parse(await readRaw(files, historyPath(taskId)))
 }
 
 /**
@@ -66,9 +64,9 @@ export function readHistory(root: string, taskId: string): HistoryEvent[] {
  * when they are missing. The line is written in a single call, so a reader never
  * sees half of it mixed into another line.
  */
-export function appendEvent(root: string, taskId: string, event: NewEvent): HistoryEvent {
-  const abs = resolveInside(root, historyPath(taskId))
-  const raw = readRaw(abs)
+export async function appendEvent(files: RegisterFiles, taskId: string, event: NewEvent): Promise<HistoryEvent> {
+  const rel = historyPath(taskId)
+  const raw = await readRaw(files, rel)
   let last = 0
   for (const e of parse(raw)) {
     const n = Number.parseInt(e.id, 10)
@@ -82,10 +80,9 @@ export function appendEvent(root: string, taskId: string, event: NewEvent): Hist
     task: taskId,
     data: event.data ?? {},
   }
-  fs.mkdirSync(path.dirname(abs), { recursive: true })
   // If the last write was cut short, start on a new line so this event stays readable.
   const lead = raw && !raw.endsWith('\n') ? '\n' : ''
-  fs.appendFileSync(abs, `${lead}${JSON.stringify(full)}\n`)
+  await files.append(rel, `${lead}${JSON.stringify(full)}\n`)
   return full
 }
 
@@ -97,14 +94,14 @@ export interface Seen { last: number; size: number }
  * and then in the order they were written, with the new positions. A file whose
  * size has not changed is not read again.
  */
-export function readNewEvents(root: string, seen: Record<string, Seen>): { events: HistoryEvent[]; seen: Record<string, Seen> } {
-  const dir = resolveInside(root, HISTORY_FOLDER)
+export async function readNewEvents(files: RegisterFiles, seen: Record<string, Seen>): Promise<{ events: HistoryEvent[]; seen: Record<string, Seen> }> {
   const out: HistoryEvent[] = []
   const now: Record<string, Seen> = { ...seen }
   let names: string[] = []
   try {
-    names = fs.readdirSync(dir)
-  } catch {
+    names = (await files.list(HISTORY_FOLDER)).filter((e) => !e.isDir).map((e) => e.name)
+  } catch (e) {
+    if (e instanceof PathEscapeError) throw e
     return { events: out, seen: now }
   }
   const ids = names.filter((n) => n.endsWith('.ndjson')).map((n) => n.slice(0, -'.ndjson'.length)).filter((id) => FILE_NAME.test(id))
@@ -112,10 +109,12 @@ export function readNewEvents(root: string, seen: Record<string, Seen>): { event
     let size: number
     let events: HistoryEvent[]
     try {
-      const abs = resolveInside(root, historyPath(id))
-      size = fs.statSync(abs).size
+      const rel = historyPath(id)
+      const st = await files.stat(rel)
+      if (!st) continue
+      size = st.size
       if (seen[id]?.size === size) continue
-      events = parse(readRaw(abs))
+      events = parse(await readRaw(files, rel))
     } catch {
       continue // removed, or a link out of the register, since the folder was listed
     }

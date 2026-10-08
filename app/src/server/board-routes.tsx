@@ -182,7 +182,7 @@ function FilterSelect({ name, label, value, options, any = 'any' }: { name: stri
   )
 }
 
-function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string, notice?: MoveNotice, status = 200): Response {
+function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string, notice?: MoveNotice, status = 200): Promise<Response> {
   const base = baseOf(o)
   const filter = boardFilter(params)
   const board = buildBoard(o.reg, filter)
@@ -224,8 +224,8 @@ function boardPage(c: Context, o: Opened, params: URLSearchParams, back: string,
 }
 
 export function boardRoutes(app: Hono, deps: Deps): void {
-  app.get('/p/:p/board', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/board', async (c) => {
+    const o = await open(c, deps)
     const url = new URL(c.req.url)
     return boardPage(c, o, url.searchParams, `${baseOf(o)}/board${url.search}`)
   })
@@ -233,7 +233,7 @@ export function boardRoutes(app: Hono, deps: Deps): void {
   // Moving a card is an edit of its status, through the same write and under the same
   // rules. A refusal comes back as the board with the reason above it.
   app.post('/p/:p/tasks/:id/move', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
     const back = backOf(o, f('back'))
@@ -245,7 +245,7 @@ export function boardRoutes(app: Hono, deps: Deps): void {
     const other = liveClaimByOther(o, t)
     if (other && f('confirm') !== '1') return refuse({ confirm: { task: t, status, who: other } }, 409)
     try {
-      moveTask(o.root, t.id, status, localDate(deps.now()), identity(o.config) || 'unknown')
+      await moveTask(o.files, t.id, status, localDate(deps.now()), identity(o.config) || 'unknown')
     } catch (e) {
       return refuse({ error: messageOf(e) }, 400)
     }

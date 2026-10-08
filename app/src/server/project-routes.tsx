@@ -16,10 +16,10 @@ const EXAMPLE_PATH = process.platform === 'win32' ? 'C:\\Users\\you\\project' : 
 interface Summary { tasks: number; inProgress: number; live: number; expired: number; warnings: number }
 
 // What the project list shows for one project: a summary, or why there is none.
-function summarise(p: Project, now: Date): Summary | string {
+async function summarise(p: Project, now: Date): Promise<Summary | string> {
   if (!hasRegister(p.path)) return '.register/ not found'
   try {
-    const { reg, warnings } = readProject(p, now)
+    const { reg, warnings } = await readProject(p, now)
     const states = reg.tasks.map((t) => claimState(t, memoryOf(reg, t), now))
     return {
       tasks: reg.tasks.length,
@@ -33,8 +33,13 @@ function summarise(p: Project, now: Date): Summary | string {
   }
 }
 
-function ProjectCard({ p, now }: { p: Project; now: Date }) {
-  const s = summarise(p, now)
+type Summaries = Map<string, Summary | string>
+
+async function summariseAll(config: Config, now: Date): Promise<Summaries> {
+  return new Map(await Promise.all(config.projects.map(async (p) => [p.id, await summarise(p, now)] as const)))
+}
+
+function ProjectCard({ p, s }: { p: Project; s: Summary | string }) {
   const href = `/p/${encodeURIComponent(p.id)}`
   return (
     <div class={typeof s === 'string' ? 'card bad' : 'card'}>
@@ -62,16 +67,16 @@ function ProjectCard({ p, now }: { p: Project; now: Date }) {
   )
 }
 
-interface PageProps { config: Config; now: Date; error?: string; values?: { name: string; path: string } }
+interface PageProps { config: Config; now: Date; summaries: Summaries; error?: string; values?: { name: string; path: string } }
 
-function ProjectsPage({ config, now, error, values }: PageProps) {
+function ProjectsPage({ config, now, summaries, error, values }: PageProps) {
   return (
     <Layout title="Projects" now={now} onList crumb="Projects" action={<a class="btn" href="#add-project"><PlusIcon />Add a project</a>}>
       <h1>Projects</h1>
       {error && <p class="note bad" role="alert">{error}</p>}
       {config.projects.length === 0
         ? <p class="empty-state"><strong>No projects yet</strong> Add one below: give it a name and the path of the folder that holds its <span class="mono">.register/</span>.</p>
-        : <div class="cards">{config.projects.map((p) => <ProjectCard p={p} now={now} />)}</div>}
+        : <div class="cards">{config.projects.map((p) => <ProjectCard p={p} s={summaries.get(p.id) ?? 'cannot be read'} />)}</div>}
 
       <h2 id="add-project">Add a project</h2>
       <form method="post" action="/projects" class="row end panel">
@@ -99,7 +104,11 @@ function ProjectsPage({ config, now, error, values }: PageProps) {
 
 export function projectRoutes(app: Hono, deps: Deps): void {
   // `path` and `name` fill the Add form; the folder picker sends them back this way.
-  app.get('/', (c) => page(c, <ProjectsPage config={loadConfig()} now={deps.now()} values={{ name: c.req.query('name') ?? '', path: c.req.query('path') ?? '' }} />))
+  app.get('/', async (c) => {
+    const config = loadConfig()
+    const now = deps.now()
+    return page(c, <ProjectsPage config={config} now={now} summaries={await summariseAll(config, now)} values={{ name: c.req.query('name') ?? '', path: c.req.query('path') ?? '' }} />)
+  })
 
   app.post('/projects', async (c) => {
     const f = await formOf(c)
@@ -123,7 +132,7 @@ export function projectRoutes(app: Hono, deps: Deps): void {
       if (needsAsk && !confirmed) return ask()
       let done: Applied
       try {
-        done = applyChoices(abs, ticked, localDate(deps.now()))
+        done = await applyChoices(abs, ticked, localDate(deps.now()))
       } catch (e) {
         return ask((e as Error).message)
       }
@@ -132,11 +141,11 @@ export function projectRoutes(app: Hono, deps: Deps): void {
         reg: done.registerCreated, moved: done.moved, skipped: done.skipped, gitignore: done.gitignore,
       })}`)
     } catch (e) {
-      return page(c, <ProjectsPage config={config} now={deps.now()} error={(e as Error).message} values={values} />, 400)
+      return page(c, <ProjectsPage config={config} now={deps.now()} summaries={await summariseAll(config, deps.now())} error={(e as Error).message} values={values} />, 400)
     }
   })
 
-  app.post('/projects/:id/remove', (c) => {
+  app.post('/projects/:id/remove', async (c) => {
     removeProject(c.req.param('id'))
     return c.redirect('/')
   })
@@ -147,7 +156,8 @@ export function projectRoutes(app: Hono, deps: Deps): void {
       setIdentity(f('initials'), f('name'))
       return c.redirect('/')
     } catch (e) {
-      return page(c, <ProjectsPage config={loadConfig()} now={deps.now()} error={(e as Error).message} />, 400)
+      const config = loadConfig()
+      return page(c, <ProjectsPage config={config} now={deps.now()} summaries={await summariseAll(config, deps.now())} error={(e as Error).message} />, 400)
     }
   })
 }

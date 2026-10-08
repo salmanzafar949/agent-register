@@ -8,7 +8,7 @@ import { MEMORY_BODY, MISTAKE_BODY } from '../src/core/write'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
 import { identity } from '../src/server/context'
-import { MISTAKE_FILE, MISTAKE_ID, SCRIPT_TAG, TASK_FILE, TASK_ID, fixtureV2, makeProject, scriptProblems, tempDir } from './helpers'
+import { MISTAKE_FILE, MISTAKE_ID, SCRIPT_TAG, TASK_FILE, TASK_ID, fixtureV2, makeProject, scriptProblems, tempDir, disk } from './helpers'
 
 let root: string
 let project: string
@@ -31,7 +31,7 @@ const post = (url: string, fields: Record<string, string>, opts: { origin?: stri
 const hashIn = (html: string) => /name="hash" value="([0-9a-f]*)"/.exec(html)![1]
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
 const indexLines = (folder: string) => read(`${folder}/index`).split('\n').filter((l) => l.startsWith('- '))
-const task = () => loadRegister(root).tasks.find((t) => t.id === TASK_ID)!
+const task = async () => (await loadRegister(disk(root))).tasks.find((t) => t.id === TASK_ID)!
 const setIdentity = (initials: string, name: string) =>
   saveConfig({ initials, name, projects: [{ id: 'demo', name: 'Demo', path: project }] })
 const swap = (rel: string, from: string, to: string) => fs.writeFileSync(path.join(root, rel), read(rel).replace(from, to))
@@ -46,7 +46,7 @@ beforeEach(() => {
 })
 
 describe('identity', () => {
-  it('is <name>/<initials>, with viewer when there is no name and nothing when there are no initials', () => {
+  it('is <name>/<initials>, with viewer when there is no name and nothing when there are no initials', async () => {
     expect(identity({ initials: 'sz', name: 'Salman Zafar', projects: [] })).toBe('salman-zafar/sz')
     expect(identity({ initials: 'sz', name: '', projects: [] })).toBe('viewer/sz')
     expect(identity({ initials: '', name: 'salman', projects: [] })).toBe('')
@@ -69,7 +69,7 @@ describe('creating a task', () => {
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/p/demo/tasks/T-20261002-sz-1')
     const rel = 'tasks/T-20261002-sz-1-rate-limit-refunds.md'
-    const made = loadRegister(root).tasks.find((t) => t.id === 'T-20261002-sz-1')!
+    const made = (await loadRegister(disk(root))).tasks.find((t) => t.id === 'T-20261002-sz-1')!
     expect(made.path).toBe(rel)
     expect(str(made.data.status)).toBe('open')
     expect(str(made.data.claimed_by)).toBe('')
@@ -90,14 +90,14 @@ describe('creating a task', () => {
     expect(html).toContain('Set your name')
     expect(html).toContain('value="Typed title"')
     expect(html).toContain('Typed goal')
-    expect(loadRegister(root).tasks).toHaveLength(1)
+    expect((await loadRegister(disk(root))).tasks).toHaveLength(1)
   })
 
   it('needs a title', async () => {
     const res = await post('/p/demo/tasks', { title: '  ', tags: '', goal: 'g' })
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('A task needs a title')
-    expect(loadRegister(root).tasks).toHaveLength(1)
+    expect((await loadRegister(disk(root))).tasks).toHaveLength(1)
   })
 })
 
@@ -124,7 +124,7 @@ describe('editing a task', () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, hash })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe(`/p/demo/tasks/${TASK_ID}`)
-    const t = task()
+    const t = await task()
     expect(str(t.data.title)).toBe('Flaky login')
     expect(str(t.data.status)).toBe('blocked')
     expect(list(t.data.tags)).toEqual(['e2e', 'ci'])
@@ -155,14 +155,14 @@ describe('editing a task', () => {
     expect(html).toContain('An agent wrote this.')
     expect(html).toContain('value="Flaky e2e login test"')
     expect(hashIn(html)).not.toBe(hash)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
     expect(read(TASK_FILE)).toContain('An agent wrote this.')
   })
 
   it('rejects a save that carries no hash', async () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, fields)
     expect(res.status).toBe(409)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
   })
 
   it('refuses a status the spec does not have, keeping the typed text', async () => {
@@ -173,7 +173,7 @@ describe('editing a task', () => {
     expect(html).toContain('unknown status')
     expect(html).toContain('value="Flaky login"')
     expect(hashIn(html)).toBe(hash)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
   })
 
   it('keeps a status the app does not know, so editing the title does not quietly reopen the task', async () => {
@@ -182,8 +182,8 @@ describe('editing a task', () => {
     expect(form).toContain('<option value="wip" selected')
     const hash = hashIn(form)
     expect((await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, status: 'wip', hash })).status).toBe(302)
-    expect(str(task().data.status)).toBe('wip')
-    expect(str(task().data.title)).toBe('Flaky login')
+    expect(str((await task()).data.status)).toBe('wip')
+    expect(str((await task()).data.title)).toBe('Flaky login')
     // Any other status that is not a real one is still refused.
     const again = hashIn((await get(`/p/demo/tasks/${TASK_ID}/edit`)).html)
     expect((await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, status: 'deleted', hash: again })).status).toBe(400)
@@ -216,12 +216,12 @@ describe('the claim warning', () => {
     expect(html).toContain('value="Flaky login"')
     // The hash is still the one the form was opened with, so a later change is still caught.
     expect(hashIn(html)).toBe(hash)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
 
     const saved = await post(`/p/demo/tasks/${TASK_ID}/edit`, { ...fields, hash, confirm: '1' })
     expect(saved.status).toBe(302)
-    expect(str(task().data.status)).toBe('blocked')
-    expect(str(task().data.claimed_by)).toBe('codex/sz')
+    expect(str((await task()).data.status)).toBe('blocked')
+    expect(str((await task()).data.claimed_by)).toBe('codex/sz')
   })
 
   it('still catches a change on disk made while the confirmation was showing', async () => {
@@ -258,19 +258,19 @@ describe('children, claiming and releasing', () => {
   it('adds a child under Children and updates the index line', async () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
     expect(res.status).toBe(302)
-    expect(task().body).toContain(`### ${TASK_ID}.1 — retry wrapper\n### ${TASK_ID}.2 — tune timeouts\n`)
+    expect((await task()).body).toContain(`### ${TASK_ID}.1 — retry wrapper\n### ${TASK_ID}.2 — tune timeouts\n`)
     // The child has its own file and index line, and the change is in the task's history under the person at the viewer.
     const child = `${TASK_ID}.2`
-    const made = loadRegister(root).tasks.find((x) => x.id === child)!
+    const made = (await loadRegister(disk(root))).tasks.find((x) => x.id === child)!
     expect([str(made.data.parent), str(made.data.status)]).toEqual([TASK_ID, 'open'])
     expect(indexLines('tasks')).toEqual([
       `- ${TASK_ID} | Flaky e2e login test | in progress (codex/sz) | ${TODAY} | ${TASK_FILE}`,
       `- ${child} | tune timeouts | open | ${TODAY} | ${made.path}`,
     ])
-    expect(readHistory(root, TASK_ID).map((e) => [e.actor, e.type, e.data])).toEqual([['salman/sz', 'child', { child }]])
+    expect((await readHistory(disk(root), TASK_ID)).map((e) => [e.actor, e.type, e.data])).toEqual([['salman/sz', 'child', { child }]])
     const empty = await post(`/p/demo/tasks/${TASK_ID}/children`, { title: ' ' })
     expect(empty.status).toBe(400)
-    expect(task().body).not.toContain(`${TASK_ID}.3`)
+    expect((await task()).body).not.toContain(`${TASK_ID}.3`)
   })
 
   it('does not add a child to a subtask, or show the form for it', async () => {
@@ -280,7 +280,7 @@ describe('children, claiming and releasing', () => {
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('is a subtask and cannot have subtasks')
     expect((await get(`/p/demo/tasks/${child}`)).html).not.toContain('/children"')
-    expect(loadRegister(root).tasks).toHaveLength(2)
+    expect((await loadRegister(disk(root))).tasks).toHaveLength(2)
   })
 
   it('does not claim a subtask whose parent is blocked', async () => {
@@ -290,27 +290,27 @@ describe('children, claiming and releasing', () => {
     const res = await post(`/p/demo/tasks/${child}/claim`, {})
     expect(res.status).toBe(409)
     expect(await res.text()).toContain(`${child} cannot be claimed: its parent ${TASK_ID} is blocked`)
-    expect(str(loadRegister(root).tasks.find((x) => x.id === child)!.data.claimed_by)).toBe('')
+    expect(str((await loadRegister(disk(root))).tasks.find((x) => x.id === child)!.data.claimed_by)).toBe('')
   })
 
   it('refuses to mark a task done while a subtask is unfinished, and says why', async () => {
     await post(`/p/demo/tasks/${TASK_ID}/children`, { title: 'tune timeouts' })
     setClaim('salman/sz')
     const form = await get(`/p/demo/tasks/${TASK_ID}/edit`)
-    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky', status: 'done', tags: '', body: task().body, hash: hashIn(form.html) })
+    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky', status: 'done', tags: '', body: (await task()).body, hash: hashIn(form.html) })
     expect(res.status).toBe(400)
     expect(await res.text()).toContain(`cannot be done while a subtask is unfinished: ${TASK_ID}.2 is open`)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
   })
 
   it('offers in review as a status and records an edit in the history', async () => {
     setClaim('salman/sz')
     const form = await get(`/p/demo/tasks/${TASK_ID}/edit`)
     expect(form.html).toContain('<option value="in review"')
-    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky e2e login test', status: 'in review', tags: 'e2e, auth', body: task().body, hash: hashIn(form.html) })
+    const res = await post(`/p/demo/tasks/${TASK_ID}/edit`, { title: 'Flaky e2e login test', status: 'in review', tags: 'e2e, auth', body: (await task()).body, hash: hashIn(form.html) })
     expect(res.status).toBe(302)
-    expect(str(task().data.status)).toBe('in review')
-    expect(readHistory(root, TASK_ID).map((e) => [e.actor, e.type, e.data])).toEqual([
+    expect(str((await task()).data.status)).toBe('in review')
+    expect((await readHistory(disk(root), TASK_ID)).map((e) => [e.actor, e.type, e.data])).toEqual([
       ['salman/sz', 'changed', { field: 'status', from: 'in progress', to: 'in review' }],
     ])
     expect((await get('/p/demo/tasks?status=in+review')).html).toContain(TASK_ID)
@@ -323,7 +323,7 @@ describe('children, claiming and releasing', () => {
     const id = made.headers.get('location')!.split('/').pop()!
     const res = await post(`/p/demo/tasks/${id}/claim`, {})
     expect(res.status).toBe(302)
-    const t = loadRegister(root).tasks.find((x) => x.id === id)!
+    const t = (await loadRegister(disk(root))).tasks.find((x) => x.id === id)!
     expect(str(t.data.claimed_by)).toBe('salman-zafar/sz')
     expect(str(t.data.claimed_at)).toBe(NOW.toISOString().replace(/\.\d{3}Z$/, 'Z'))
     expect(str(t.data.status)).toBe('in progress')
@@ -334,7 +334,7 @@ describe('children, claiming and releasing', () => {
     setIdentity('sz', '')
     await post(`/p/demo/tasks/${TASK_ID}/release`, { confirm: '1' })
     await post(`/p/demo/tasks/${TASK_ID}/claim`, {})
-    expect(str(task().data.claimed_by)).toBe('viewer/sz')
+    expect(str((await task()).data.claimed_by)).toBe('viewer/sz')
   })
 
   it('does not claim without initials, and says to set them', async () => {
@@ -344,16 +344,16 @@ describe('children, claiming and releasing', () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/claim`, {})
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('Set your name')
-    expect(str(task().data.claimed_by)).toBe('')
+    expect(str((await task()).data.claimed_by)).toBe('')
   })
 
   it('does not take over a live claim held by someone else, but takes over an expired one', async () => {
     const res = await post(`/p/demo/tasks/${TASK_ID}/claim`, {})
     expect(res.status).toBe(409)
     expect(await res.text()).toContain('codex/sz')
-    expect(str(task().data.claimed_by)).toBe('codex/sz')
+    expect(str((await task()).data.claimed_by)).toBe('codex/sz')
     expect((await post(`/p/demo/tasks/${TASK_ID}/claim`, {}, { now: later })).status).toBe(302)
-    expect(str(task().data.claimed_by)).toBe('salman/sz')
+    expect(str((await task()).data.claimed_by)).toBe('salman/sz')
   })
 
   it('says in the memory file that an expired claim was taken over, as SPEC.md section 6 asks', async () => {
@@ -364,23 +364,23 @@ describe('children, claiming and releasing', () => {
   it('refreshes your own claim', async () => {
     setClaim('salman/sz')
     expect((await post(`/p/demo/tasks/${TASK_ID}/claim`, {})).status).toBe(302)
-    expect(str(task().data.claimed_at)).toBe(NOW.toISOString().replace(/\.\d{3}Z$/, 'Z'))
+    expect(str((await task()).data.claimed_at)).toBe(NOW.toISOString().replace(/\.\d{3}Z$/, 'Z'))
   })
 
   it('releases a claim, keeping the fields, and asks before releasing a live claim held by someone else', async () => {
     const refused = await post(`/p/demo/tasks/${TASK_ID}/release`, {})
     expect(refused.status).toBe(409)
-    expect(str(task().data.claimed_by)).toBe('codex/sz')
+    expect(str((await task()).data.claimed_by)).toBe('codex/sz')
     expect((await post(`/p/demo/tasks/${TASK_ID}/release`, { confirm: '1' })).status).toBe(302)
     expect(read(TASK_FILE)).toMatch(/^claimed_by:\s*$/m)
     expect(read(TASK_FILE)).toMatch(/^claimed_at:\s*$/m)
-    expect(str(task().data.status)).toBe('in progress')
+    expect(str((await task()).data.status)).toBe('in progress')
     expect(indexLines('tasks')).toEqual([`- ${TASK_ID} | Flaky e2e login test | in progress | ${TODAY} | ${TASK_FILE}`])
 
     setClaim('salman/sz')
     await post(`/p/demo/tasks/${TASK_ID}/claim`, {})
     expect((await post(`/p/demo/tasks/${TASK_ID}/release`, {})).status).toBe(302)
-    expect(str(task().data.claimed_by)).toBe('')
+    expect(str((await task()).data.claimed_by)).toBe('')
   })
 })
 
@@ -400,7 +400,7 @@ describe('mistakes', () => {
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/p/demo/mistakes/M-20261002-sz-1')
     const rel = 'mistakes/M-20261002-sz-1-stale-cache.md'
-    const reg = loadRegister(root)
+    const reg = await loadRegister(disk(root))
     const m = reg.mistakes.find((x) => x.id === 'M-20261002-sz-1')!
     expect(m.path).toBe(rel)
     expect(str(m.data.task)).toBe(TASK_ID)
@@ -408,7 +408,7 @@ describe('mistakes', () => {
     expect(str(m.data.date)).toBe(TODAY)
     expect(list(m.data.tags)).toEqual(['e2e', 'cache'])
     expect(m.body).toBe(body)
-    expect(list(task().data.mistakes)).toEqual([MISTAKE_FILE, rel])
+    expect(list((await task()).data.mistakes)).toEqual([MISTAKE_FILE, rel])
     expect(indexLines('mistakes')[1]).toBe(`- M-20261002-sz-1 | Clear the cache before each run. | active [e2e, cache] | ${TODAY} | ${rel}`)
     expect((await get('/p/demo/health')).html).toContain('No warnings')
   })
@@ -425,7 +425,7 @@ describe('mistakes', () => {
     const noInitials = await post('/p/demo/mistakes', { task: TASK_ID, summary: 'Stale cache', tags: '', body })
     expect(noInitials.status).toBe(400)
     expect(await noInitials.text()).toContain('Set your name')
-    expect(loadRegister(root).mistakes).toHaveLength(1)
+    expect((await loadRegister(disk(root))).mistakes).toHaveLength(1)
     expect((await post('/p/demo/mistakes', { task: 'T-nope', summary: 's', tags: '', body })).status).toBe(400)
   })
 
@@ -433,12 +433,12 @@ describe('mistakes', () => {
     const form = (await get(`/p/demo/mistakes/${MISTAKE_ID}/edit`)).html
     expect(form).toContain('<option value="active" selected')
     expect(form).toContain('The token expired mid-test.')
-    const m0 = loadRegister(root).mistakes[0]
+    const m0 = (await loadRegister(disk(root))).mistakes[0]
     const res = await post(`/p/demo/mistakes/${MISTAKE_ID}/edit`, {
       status: 'promoted', tags: 'auth, e2e', superseded_by: '', promoted_to: 'AGENTS.md', body: m0.body, hash: hashIn(form),
     })
     expect(res.status).toBe(302)
-    const m = loadRegister(root).mistakes[0]
+    const m = (await loadRegister(disk(root))).mistakes[0]
     expect(str(m.data.status)).toBe('promoted')
     expect(str(m.data.promoted_to)).toBe('AGENTS.md')
     expect(str(m.data.date)).toBe('2026-09-28')
@@ -451,11 +451,11 @@ describe('mistakes', () => {
     swap(MISTAKE_FILE, 'status: active', 'status: open')
     const form = (await get(`/p/demo/mistakes/${MISTAKE_ID}/edit`)).html
     expect(form).toContain('<option value="open" selected')
-    const m0 = loadRegister(root).mistakes[0]
+    const m0 = (await loadRegister(disk(root))).mistakes[0]
     const res = await post(`/p/demo/mistakes/${MISTAKE_ID}/edit`, { status: 'open', tags: 'auth, new', superseded_by: '', promoted_to: '', body: m0.body, hash: hashIn(form) })
     expect(res.status).toBe(302)
-    expect(str(loadRegister(root).mistakes[0].data.status)).toBe('open')
-    expect(list(loadRegister(root).mistakes[0].data.tags)).toEqual(['auth', 'new'])
+    expect(str((await loadRegister(disk(root))).mistakes[0].data.status)).toBe('open')
+    expect(list((await loadRegister(disk(root))).mistakes[0].data.tags)).toEqual(['auth', 'new'])
   })
 
   it('supersedes a mistake with one that exists, and refuses one that does not', async () => {
@@ -470,7 +470,7 @@ describe('mistakes', () => {
     expect(hashIn(html)).toBe(hash)
     const ok = await post(`/p/demo/mistakes/${MISTAKE_ID}/edit`, { ...fields, superseded_by: 'M-20261002-sz-1' })
     expect(ok.status).toBe(302)
-    expect(str(loadRegister(root).mistakes.find((m) => m.id === MISTAKE_ID)!.data.superseded_by)).toBe('M-20261002-sz-1')
+    expect(str((await loadRegister(disk(root))).mistakes.find((m) => m.id === MISTAKE_ID)!.data.superseded_by)).toBe('M-20261002-sz-1')
     expect(indexLines('mistakes')[0]).toContain('| superseded [auth] |')
   })
 
@@ -483,7 +483,7 @@ describe('mistakes', () => {
     expect(html).toContain('changed on disk')
     expect(html).toContain('my unsaved text')
     expect(html).toContain('An agent wrote this.')
-    expect(str(loadRegister(root).mistakes[0].data.status)).toBe('active')
+    expect(str((await loadRegister(disk(root))).mistakes[0].data.status)).toBe('active')
   })
 })
 
@@ -497,7 +497,7 @@ describe('memory', () => {
     const res = await post(`/p/demo/memory/${TASK_ID}/edit`, { agent: 'salman/sz', commit: '3f2a9c1', phase: 'review', body: '## Done\nMore.\n', hash: hashIn(form) })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe(`/p/demo/memory/${TASK_ID}`)
-    const m = loadRegister(root).memory[0]
+    const m = (await loadRegister(disk(root))).memory[0]
     expect(m.body).toBe('## Done\nMore.\n')
     expect(str(m.data.agent)).toBe('salman/sz')
     expect(str(m.data.commit)).toBe('3f2a9c1')
@@ -511,7 +511,7 @@ describe('memory', () => {
     const form = (await get(`/p/demo/memory/${TASK_ID}/edit`)).html
     expect(form).toContain('<option value="spike" selected')
     await post(`/p/demo/memory/${TASK_ID}/edit`, { agent: 'a', commit: '', phase: '', body: 'b\n', hash: hashIn(form) })
-    expect(loadRegister(root).memory[0].phase).toBeUndefined()
+    expect((await loadRegister(disk(root))).memory[0].phase).toBeUndefined()
   })
 
   it('creates memory for a task that has none, starting from the template', async () => {
@@ -538,7 +538,7 @@ describe('memory', () => {
       expect(html).toContain('my unsaved text')
       expect(html).toContain('An agent wrote this.')
     }
-    expect(str(loadRegister(root).memory[0].data.agent)).toBe('claude-code')
+    expect(str((await loadRegister(disk(root))).memory[0].data.agent)).toBe('claude-code')
   })
 
   it('404s for a task that is not there', async () => {
@@ -582,7 +582,7 @@ describe('safety of the edit routes', () => {
       expect(res.status, url).toBe(404)
       expect((await post(`${url}/delete`, {})).status, url).toBe(404)
     }
-    expect(loadRegister(root).tasks).toHaveLength(1)
+    expect((await loadRegister(disk(root))).tasks).toHaveLength(1)
   })
 
   it('escapes register text in the forms and sends no script but the app\'s own', async () => {

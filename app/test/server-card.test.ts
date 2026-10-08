@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../src/core/history'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
-import { CHILD_FILE, CHILD_ID, MISTAKE_ID, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV2, fixtureV3, makeProject, tempDir } from './helpers'
+import { CHILD_FILE, CHILD_ID, MISTAKE_ID, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV2, fixtureV3, makeProject, tempDir, disk } from './helpers'
 
 let root: string
 let project: string
@@ -132,12 +132,12 @@ describe('the history timeline', () => {
 
   it('lists events newest first, in plain words', async () => {
     const at = (m: number) => new Date(Date.UTC(2026, 9, 6, 10, m, 0))
-    appendEvent(root, TASK_ID, { type: 'created', actor: 'salman/sz', at: at(0), data: { title: 'x' } })
-    appendEvent(root, TASK_ID, { type: 'claimed', actor: 'claude-code/sz', at: at(1), data: { by: 'claude-code/sz' } })
-    appendEvent(root, TASK_ID, { type: 'changed', actor: 'claude-code/sz', at: at(2), data: { field: 'status', from: 'open', to: 'in progress' } })
-    appendEvent(root, TASK_ID, { type: 'memory', actor: 'claude-code/sz', at: at(3), data: { path: 'memory/x.md' } })
-    appendEvent(root, TASK_ID, { type: 'mistake', actor: 'claude-code/sz', at: at(4), data: { mistake: MISTAKE_ID, status: 'active' } })
-    appendEvent(root, TASK_ID, { type: 'child', actor: 'salman/sz', at: at(5), data: { child: `${TASK_ID}.2` } })
+    await appendEvent(disk(root), TASK_ID, { type: 'created', actor: 'salman/sz', at: at(0), data: { title: 'x' } })
+    await appendEvent(disk(root), TASK_ID, { type: 'claimed', actor: 'claude-code/sz', at: at(1), data: { by: 'claude-code/sz' } })
+    await appendEvent(disk(root), TASK_ID, { type: 'changed', actor: 'claude-code/sz', at: at(2), data: { field: 'status', from: 'open', to: 'in progress' } })
+    await appendEvent(disk(root), TASK_ID, { type: 'memory', actor: 'claude-code/sz', at: at(3), data: { path: 'memory/x.md' } })
+    await appendEvent(disk(root), TASK_ID, { type: 'mistake', actor: 'claude-code/sz', at: at(4), data: { mistake: MISTAKE_ID, status: 'active' } })
+    await appendEvent(disk(root), TASK_ID, { type: 'child', actor: 'salman/sz', at: at(5), data: { child: `${TASK_ID}.2` } })
     const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
     expect(events(html)).toEqual([
       ['child', `2026-10-06 10:05:00 UTC subtask ${TASK_ID}.2 added by salman/sz`],
@@ -167,7 +167,7 @@ describe('the history timeline', () => {
   })
 
   it('shows the latest 200 events of a long history and says how many there are', async () => {
-    for (let i = 0; i < 205; i++) appendEvent(root, TASK_ID, { type: 'memory', actor: 'a/sz' })
+    for (let i = 0; i < 205; i++) await appendEvent(disk(root), TASK_ID, { type: 'memory', actor: 'a/sz' })
     const { html } = await get(`/p/demo/tasks/${TASK_ID}`)
     expect(events(html)).toHaveLength(200)
     expect(html).toContain('the latest 200 of 205')

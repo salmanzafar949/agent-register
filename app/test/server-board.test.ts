@@ -6,7 +6,7 @@ import { str } from '../src/core/parse'
 import { loadRegister } from '../src/core/register'
 import { saveConfig } from '../src/projects'
 import { createApp } from '../src/server/app'
-import { CHILD_FILE, CHILD_ID, HEADER, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV3, makeProject, tempDir } from './helpers'
+import { CHILD_FILE, CHILD_ID, HEADER, SPRINT_ID, TASK_FILE, TASK_ID, fixtureV3, makeProject, tempDir, disk } from './helpers'
 
 let root: string
 let project: string
@@ -22,7 +22,7 @@ const post = (url: string, fields: Record<string, string>, origin = 'http://loca
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
 const write = (rel: string, text: string) => fs.writeFileSync(path.join(root, rel), text)
 const swap = (rel: string, from: string, to: string) => write(rel, read(rel).replace(from, to))
-const statusOf = (id: string) => str(loadRegister(root).tasks.find((t) => t.id === id)!.data.status)
+const statusOf = async (id: string) => str((await loadRegister(disk(root))).tasks.find((t) => t.id === id)!.data.status)
 const task = (id: string, fields: string) => `---\nid: ${id}\ntitle: ${id} title\n${fields}\n---\n## Goal\n`
 
 /** The HTML of one column. */
@@ -188,11 +188,11 @@ describe('moving a card', () => {
     const res = await move(CHILD_ID, { status: 'in review' })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/p/demo/board')
-    expect(statusOf(CHILD_ID)).toBe('in review')
+    expect(await statusOf(CHILD_ID)).toBe('in review')
     expect(read(CHILD_FILE)).toContain('updated: 2026-10-02')
     expect(read(CHILD_FILE)).toContain('## Goal\nRetries are wrapped.\n')
     expect(read('tasks/index')).toContain(`- ${CHILD_ID} | retry wrapper | in review | 2026-10-02 | ${CHILD_FILE}`)
-    expect(readHistory(root, CHILD_ID).map((e) => [e.type, e.actor, e.data])).toEqual([
+    expect((await readHistory(disk(root), CHILD_ID)).map((e) => [e.type, e.actor, e.data])).toEqual([
       ['changed', 'salman/sz', { field: 'status', from: 'open', to: 'in review' }],
     ])
     expect(cardIds(column((await get('/p/demo/board')).html, 'in review'))).toEqual([CHILD_ID])
@@ -221,7 +221,7 @@ describe('moving a card', () => {
     const before = read(CHILD_FILE)
     expect((await move(CHILD_ID, { status: 'open' })).status).toBe(302)
     expect(read(CHILD_FILE)).toBe(before)
-    expect(readHistory(root, CHILD_ID)).toEqual([])
+    expect(await readHistory(disk(root), CHILD_ID)).toEqual([])
   })
 
   it('refuses done while a subtask is unfinished, and says so on the board', async () => {
@@ -235,11 +235,11 @@ describe('moving a card', () => {
     expect(cardIds(column(html, 'in progress'))).toEqual([TASK_ID])
     expect(html).toContain('<option value="e2e" selected')
     expect(read(TASK_FILE)).toBe(before)
-    expect(readHistory(root, TASK_ID)).toEqual([])
+    expect(await readHistory(disk(root), TASK_ID)).toEqual([])
     // Once the subtask is finished the same move goes through.
     await move(CHILD_ID, { status: 'done' })
     expect((await move(TASK_ID, { status: 'done' })).status).toBe(302)
-    expect(statusOf(TASK_ID)).toBe('done')
+    expect(await statusOf(TASK_ID)).toBe('done')
   })
 
   it('asks before moving a card someone else holds a live lock on', async () => {
@@ -253,7 +253,7 @@ describe('moving a card', () => {
     expect(read(TASK_FILE)).toBe(before)
     const yes = await move(TASK_ID, { status: 'in review', confirm: '1' })
     expect(yes.status).toBe(302)
-    expect(statusOf(TASK_ID)).toBe('in review')
+    expect(await statusOf(TASK_ID)).toBe('in review')
     expect(read(TASK_FILE)).toContain('claimed_by: codex/sz')
   })
 
@@ -265,7 +265,7 @@ describe('moving a card', () => {
       method: 'POST', body: new URLSearchParams({ status: 'blocked' }), headers: { origin: 'http://localhost' },
     })
     expect(late.status).toBe(302)
-    expect(statusOf(TASK_ID)).toBe('blocked')
+    expect(await statusOf(TASK_ID)).toBe('blocked')
   })
 
   it('answers with the board and a message for a status that does not exist or is missing', async () => {
@@ -274,7 +274,7 @@ describe('moving a card', () => {
       expect(res.status).toBe(400)
       expect(await res.text()).toMatch(/role="alert"[^<]*>[^<]*(unknown status|Choose a stage)/)
     }
-    expect(statusOf(CHILD_ID)).toBe('open')
+    expect(await statusOf(CHILD_ID)).toBe('open')
   })
 
   it('answers 404 for a card that does not exist, 400 for a malformed one and 403 from another origin', async () => {
@@ -283,7 +283,7 @@ describe('moving a card', () => {
     write('tasks/index', `${HEADER}`)
     expect((await move('T-bad', { status: 'done' })).status).toBe(400)
     expect((await post(`/p/demo/tasks/${CHILD_ID}/move`, { status: 'done' }, 'http://evil.example')).status).toBe(403)
-    expect(statusOf(CHILD_ID)).toBe('open')
+    expect(await statusOf(CHILD_ID)).toBe('open')
   })
 
   it('changes only the status and the date: what an agent wrote a moment before survives', async () => {
@@ -308,7 +308,7 @@ describe('moving a card', () => {
     expect(raw).toContain('title: retry wrapper, now with jitter')
     expect(raw).toContain('tags: [e2e, auth, flaky]')
     expect(raw).toContain('Retries are wrapped.\nAnd jittered.')
-    expect(statusOf(CHILD_ID)).toBe('in review')
+    expect(await statusOf(CHILD_ID)).toBe('in review')
   })
 
   it('leaves a title with a pipe, and a body with CRLF line ends, exactly as they were', async () => {
@@ -323,6 +323,6 @@ describe('moving a card', () => {
   it('moves a card with no initials saved, recorded as unknown', async () => {
     saveConfig({ initials: '', name: '', projects: [{ id: 'demo', name: 'Demo', path: project }] })
     expect((await move(CHILD_ID, { status: 'done' })).status).toBe(302)
-    expect(readHistory(root, CHILD_ID)[0].actor).toBe('unknown')
+    expect((await readHistory(disk(root), CHILD_ID))[0].actor).toBe('unknown')
   })
 })

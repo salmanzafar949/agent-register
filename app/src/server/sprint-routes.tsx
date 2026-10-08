@@ -113,8 +113,8 @@ const valuesOf = (s: Entry): SprintValues => ({
 export function sprintRoutes(app: Hono, deps: Deps): void {
   const today = () => localDate(deps.now())
 
-  app.get('/p/:p/sprints', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/sprints', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const known = (s: Entry) => !s.error && SPRINT_STATUSES.includes(statusOf(s))
     const groups: [status: string, heading: string, sprints: Entry[]][] = [
@@ -151,23 +151,23 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     ))
   })
 
-  app.get('/p/:p/sprints/new', (c) => page(c, <NewSprintForm o={open(c, deps)} v={{ name: '', start: '', end: '', goal: '' }} />))
+  app.get('/p/:p/sprints/new', async (c) => page(c, <NewSprintForm o={await open(c, deps)} v={{ name: '', start: '', end: '', goal: '' }} />))
 
   app.post('/p/:p/sprints', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const f = await formOf(c)
     const v = { name: f('name'), start: f('start').trim(), end: f('end').trim(), goal: f('goal') }
     let id: string
     try {
-      id = createSprint(o.root, { ...v, today: today() })
+      id = await createSprint(o.files, { ...v, today: today() })
     } catch (e) {
       return page(c, <NewSprintForm o={o} v={v} error={messageOf(e)} />, 400)
     }
     return c.redirect(`${baseOf(o)}/sprints/${enc(id)}`)
   })
 
-  app.get('/p/:p/sprints/:id/edit', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/sprints/:id/edit', async (c) => {
+    const o = await open(c, deps)
     const s = find(o.reg.sprints, c.req.param('id'), 'Sprint')
     return page(c, <SprintForm o={o} s={s} v={valuesOf(s)} hash={hashOf(s.raw)} />)
   })
@@ -177,17 +177,17 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     page(c, <SprintForm o={o} s={s} v={valuesOf(s)} hash={hashOf(s.raw)} error={STALE} unsaved={unsaved} />, 409)
 
   app.post('/p/:p/sprints/:id/edit', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const s = find(o.reg.sprints, c.req.param('id'), 'Sprint')
     const f = await formOf(c)
     const v: SprintValues = { name: f('name'), start: f('start').trim(), end: f('end').trim(), status: f('status'), body: f('body') }
     const hash = f('hash')
     if (hash !== hashOf(s.raw)) return stale(c, o, s, v.body)
     try {
-      updateSprint(o.root, s.id, { ...v, body: textOf(v.body), expectedHash: hash, today: today() })
+      await updateSprint(o.files, s.id, { ...v, body: textOf(v.body), expectedHash: hash, today: today() })
     } catch (e) {
       if (e instanceof StaleError) {
-        const now = open(c, deps)
+        const now = await open(c, deps)
         return stale(c, now, find(now.reg.sprints, s.id, 'Sprint'), v.body)
       }
       return page(c, <SprintForm o={o} s={s} v={v} hash={hash} error={messageOf(e)} />, 400)
@@ -195,8 +195,8 @@ export function sprintRoutes(app: Hono, deps: Deps): void {
     return c.redirect(`${baseOf(o)}/sprints/${enc(s.id)}`)
   })
 
-  app.get('/p/:p/sprints/:id', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/sprints/:id', async (c) => {
+    const o = await open(c, deps)
     const base = baseOf(o)
     const s = o.reg.sprints.find((x) => x.id === c.req.param('id'))
     if (!s) throw new HTTPException(404, { message: `Sprint ${c.req.param('id')} not found` })

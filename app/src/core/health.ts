@@ -1,6 +1,4 @@
-import fs from 'node:fs'
 import { type IndexLine, list, oneLine, statusWord, str } from './parse'
-import { resolveInside } from './paths'
 import {
   type Entry, FOLDERS, type Folder, type Register, UNFINISHED_STATUSES, fileChildrenOf, memoryOf, parentOf, ruleOf, sprintOf,
   statusOf, titleOf,
@@ -35,13 +33,6 @@ export interface Warning { kind: WarningKind; where: string; detail: string }
 
 export interface HealthOpts { now: Date; commitsBehind?: (commit: string) => number | null }
 
-function exists(root: string, rel: string): boolean {
-  try {
-    return fs.existsSync(resolveInside(root, rel))
-  } catch {
-    return false
-  }
-}
 
 // Keys that occur more than once, in first-seen order, with what carries them.
 function repeated<T>(items: T[], key: (item: T) => string): [string, T[]][] {
@@ -59,7 +50,8 @@ type Diff = [label: string, index: string, file: string]
 const outOfDate = (diffs: Diff[]): string =>
   `Index says ${diffs.map(([label, index]) => `${label} ${index}`).join(', ')}; the file says ${diffs.map(([, , file]) => file).join(', ')}`
 
-export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
+export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warning[]> {
+  const exists = (rel: string) => reg.files.exists(rel)
   const out: Warning[] = []
   const add = (kind: WarningKind, where: string, detail: string) => out.push({ kind, where, detail })
   const taskOf = new Map(reg.tasks.map((t) => [t.id, t]))
@@ -94,14 +86,14 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
     const mem = str(t.data.memory)
     // A new task names its memory file before any agent has written it. It is expected
     // once the task is in review or done; a task that is only started or blocked may lack it.
-    if (mem && MEMORY_EXPECTED.includes(str(t.data.status)) && !exists(reg.root, mem)) {
+    if (mem && MEMORY_EXPECTED.includes(str(t.data.status)) && !(await exists(mem))) {
       add('broken-link', t.id, `memory ${mem} does not exist`)
     }
     for (const a of list(t.data.artifacts)) {
-      if (!exists(reg.root, a)) add('broken-link', t.id, `artifact ${a} does not exist`)
+      if (!(await exists(a))) add('broken-link', t.id, `artifact ${a} does not exist`)
     }
     for (const item of list(t.data.mistakes)) {
-      if (!reg.mistakes.some((m) => names(item, m)) && !exists(reg.root, item)) {
+      if (!reg.mistakes.some((m) => names(item, m)) && !(await exists(item))) {
         add('broken-link', t.id, `mistake ${item} does not exist`)
       }
     }
@@ -158,7 +150,7 @@ export function checkHealth(reg: Register, opts: HealthOpts): Warning[] {
   for (const folder of FOLDERS) {
     const lines = reg.indexes[folder]
     for (const l of lines) {
-      if (!exists(reg.root, l.path)) add('missing-file', `${folder}/index`, `Line for ${l.id} points at ${l.path}, which does not exist`)
+      if (!(await exists(l.path))) add('missing-file', `${folder}/index`, `Line for ${l.id} points at ${l.path}, which does not exist`)
     }
     for (const f of filesIn[folder]) {
       const indexed = lines.some((l) => l.path === f.path || f.path.startsWith(`${l.path.replace(/\/$/, '')}/`))

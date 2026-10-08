@@ -3,12 +3,14 @@
 // the page script only adds closing on Escape or an outside click, and arrow keys.
 import type { Child } from 'hono/jsx'
 import { buildBoard } from '../core/board'
+import { diskFiles } from '../core/disk-files'
+import { withLock } from '../core/files'
 import { checkHealth } from '../core/health'
 import { str } from '../core/parse'
 import { registerRoot } from '../core/paths'
 import { type Entry, loadRegister, statusOf } from '../core/register'
 import { type Config, type Project, hasRegister, loadConfig } from '../projects'
-import { type Opened } from './context'
+import { type Opened, currentRows } from './context'
 import {
   ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon,
 } from './icons'
@@ -45,24 +47,27 @@ export interface ProjectRow { project: Project; unavailable?: string; inProgress
  * The others are read from disk and checked without the stale-memory test, which needs
  * git; one that cannot be read is marked unavailable and nothing else is affected.
  */
-export function projectRows(config: Config, now: Date, open?: Opened): ProjectRow[] {
-  return config.projects.map((project): ProjectRow => {
+export function projectRows(config: Config, now: Date, open?: Opened): Promise<ProjectRow[]> {
+  return Promise.all(config.projects.map(async (project): Promise<ProjectRow> => {
     const gone = (unavailable: string): ProjectRow => ({ project, unavailable, inProgress: 0, warnings: 0 })
     try {
       if (open && open.project.id === project.id) {
         return { project, inProgress: open.reg.tasks.filter((t) => str(t.data.status) === 'in progress').length, warnings: open.warnings.length }
       }
       if (!hasRegister(project.path)) return gone('.register/ not found')
-      const reg = loadRegister(registerRoot(project.path))
-      return {
-        project,
-        inProgress: reg.tasks.filter((t) => str(t.data.status) === 'in progress').length,
-        warnings: checkHealth(reg, { now }).length,
-      }
+      const files = diskFiles(registerRoot(project.path))
+      return await withLock(files, async () => {
+        const reg = await loadRegister(files)
+        return {
+          project,
+          inProgress: reg.tasks.filter((t) => str(t.data.status) === 'in progress').length,
+          warnings: (await checkHealth(reg, { now })).length,
+        }
+      })
     } catch {
       return gone('cannot be read')
     }
-  })
+  }))
 }
 
 const SECTION_PATHS = ['', '/board', '/sprints', '/tasks', '/memory', '/mistakes', '/artifacts', '/health']
@@ -174,7 +179,7 @@ function SideBody({ o, section, config, now, onList }: { o?: Opened; section?: S
 }
 
 export function Sidebar({ o, section, config, now, path, onList }: { o?: Opened; section?: Section; config: Config; now: Date; path: string; onList: boolean }) {
-  const rows = projectRows(config, now, o)
+  const rows = currentRows()
   return (
     <aside class="side" aria-label="Navigation">
       <div class="side-top">

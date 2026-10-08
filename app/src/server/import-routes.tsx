@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { importMemory, inspectProject } from '../import'
-import { type Deps, localDate, open, page } from './context'
+import { type Deps, type Opened, localDate, open, page } from './context'
 import { MemoryDetails, noticeQuery } from './import-parts'
 import { Shell } from './read-routes'
 
@@ -8,7 +8,7 @@ const baseOf = (id: string) => `/p/${encodeURIComponent(id)}`
 
 /** Moving `.memory/` for a project that is already in the list. A visit changes nothing; only the POST moves files. */
 export function importRoutes(app: Hono, deps: Deps): void {
-  const view = (o: ReturnType<typeof open>, error?: string) => {
+  const view = (o: Opened, error?: string) => {
     const found = inspectProject(o.project.path).memory
     return (
       <Shell o={o} title="Move .memory/" section="overview">
@@ -35,13 +35,13 @@ export function importRoutes(app: Hono, deps: Deps): void {
     )
   }
 
-  app.get('/p/:p/import-memory', (c) => page(c, view(open(c, deps))))
+  app.get('/p/:p/import-memory', async (c) => page(c, view(await open(c, deps))))
 
-  app.post('/p/:p/import-memory', (c) => {
-    const o = open(c, deps)
+  app.post('/p/:p/import-memory', async (c) => {
+    const o = await open(c, deps)
     if (!inspectProject(o.project.path).memory) return c.redirect(baseOf(o.project.id))
     try {
-      const r = importMemory(o.project.path, localDate(deps.now()))
+      const r = await importMemory(o.project.path, localDate(deps.now()))
       return c.redirect(`${baseOf(o.project.id)}${noticeQuery({ moved: r.moved, skipped: r.skipped.length })}`)
     } catch (e) {
       return page(c, view(o, (e as Error).message), 400)

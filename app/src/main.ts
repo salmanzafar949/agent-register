@@ -17,7 +17,7 @@ const watcher = process.env.AGENT_REGISTER_WATCH === '0' ? undefined : createWat
 // Loopback only: the viewer reads and writes local files and has no accounts.
 const server = serve({ fetch: createApp({ now: () => new Date(), bus, watcher }).fetch, port, hostname: '127.0.0.1' }, () => {
   console.log(`Agent Register viewer: http://localhost:${port}`)
-  watcher?.start()
+  void watcher?.start()
 })
 
 // Open event streams would keep the server from closing, so the process is ended once the watcher has stopped.

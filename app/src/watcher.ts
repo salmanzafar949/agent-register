@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { EventBus } from './core/bus'
+import { diskFiles, writeAtomic } from './core/disk-files'
+import type { RegisterFiles } from './core/files'
 import type { HistoryEvent } from './core/history'
 import { registerRoot } from './core/paths'
 import { FOLDERS, HISTORY_FOLDER, RegisterNotFoundError } from './core/register'
 import { type WatchState, recordOutsideChanges } from './core/snapshot'
-import { writeAtomic } from './core/write'
 import { type Project, configFile, loadConfig } from './projects'
 
 /**
@@ -17,12 +18,15 @@ import { type Project, configFile, loadConfig } from './projects'
  * module only decides when to look, and keeps each project's state between runs.
  */
 export interface Watcher {
-  /** Look at every project once and begin watching. A project seen for the first time is taken as it is, with no events. */
-  start(): void
-  /** Look at one project now. Returns the events published. Never throws. */
-  check(projectId: string): HistoryEvent[]
-  /** Read the project list again: watch what was added, let go of what was taken off. Never throws. */
-  refresh(): void
+  /**
+   * Look at every project once and begin watching. A project seen for the first time is taken as it is, with no events.
+   * Resolves when each project has had its first look; changes made before that are part of what is taken as it is.
+   */
+  start(): Promise<void>
+  /** Look at one project now, after any look already under way. Resolves with the events published. Never rejects. */
+  check(projectId: string): Promise<HistoryEvent[]>
+  /** Read the project list again: watch what was added, let go of what was taken off. Resolves when the new ones have had a first look. Never rejects. */
+  refresh(): Promise<void>
   /** Stop every timer and folder watcher. Nothing is recorded or published afterwards. */
   stop(): void
 }
@@ -63,24 +67,17 @@ function loadState(projectId: string, root: string): WatchState | undefined {
 
 // The names, sizes and times of the files a change would touch. Cheap to take, so the
 // poll reads the register itself only when this differs from the last one.
-function signatureOf(root: string): string {
+async function signatureOf(files: RegisterFiles): Promise<string> {
   const parts: string[] = []
   for (const folder of [...FOLDERS.filter((f) => f !== 'artifacts'), HISTORY_FOLDER]) {
-    const dir = path.join(root, folder)
-    let names: string[]
+    let entries: Awaited<ReturnType<RegisterFiles['list']>>
     try {
-      names = fs.readdirSync(dir).sort()
+      entries = await files.list(folder)
     } catch {
       continue
     }
-    for (const name of names) {
-      try {
-        const stat = fs.statSync(path.join(dir, name))
-        parts.push(`${folder}/${name}:${stat.size}:${stat.mtimeMs}`)
-      } catch {
-        // Gone between the listing and the stat: the next look sees it.
-      }
-    }
+    // An entry that is gone between the listing and the stat is already left out: the next look sees it.
+    for (const e of entries) parts.push(`${folder}/${e.name}:${e.size}:${e.mtimeMs}`)
   }
   return parts.join('\n')
 }
@@ -88,6 +85,9 @@ function signatureOf(root: string): string {
 interface Watched {
   project: Project
   root: string
+  files: RegisterFiles
+  /** The look in progress or queued last; the next one starts after it. */
+  last: Promise<unknown>
   state?: WatchState
   /** The state as last written to disk, so an unchanged one is not written again. */
   saved?: string
@@ -117,16 +117,23 @@ export function createWatcher(opts: WatcherOptions): Watcher {
     w.timer = undefined
   }
 
-  // One look at a project. Whatever goes wrong, the state is kept for the next look.
-  function look(w: Watched): HistoryEvent[] {
+  // One look at a project, after any look already under way on it. Never rejects.
+  function look(w: Watched): Promise<HistoryEvent[]> {
+    const run = w.last.then(() => lookNow(w))
+    w.last = run
+    return run
+  }
+
+  // Whatever goes wrong, the state is kept for the next look.
+  async function lookNow(w: Watched): Promise<HistoryEvent[]> {
     if (stopped) return []
-    let result: ReturnType<typeof recordOutsideChanges>
+    let result: Awaited<ReturnType<typeof recordOutsideChanges>>
     // Taken before the look: a write that lands during it leaves the signature stale, and the poll looks again.
-    const signature = signatureOf(w.root)
+    const signature = await signatureOf(w.files)
     try {
-      result = recordOutsideChanges(w.root, w.state ?? loadState(w.project.id, w.root))
+      result = await recordOutsideChanges(w.files, w.state ?? loadState(w.project.id, w.root))
       // Recording adds to history, so the signature is taken again when anything was written.
-      w.signature = result.events.length ? signatureOf(w.root) : signature
+      w.signature = result.events.length ? await signatureOf(w.files) : signature
     } catch (e) {
       // Not looked at again until something changes, so one fault is one line in the log.
       w.signature = signature
@@ -154,7 +161,7 @@ export function createWatcher(opts: WatcherOptions): Watcher {
     if (stopped || w.timer) return
     w.timer = setTimeout(() => {
       w.timer = undefined
-      if (watched.get(w.project.id) === w) look(w)
+      if (watched.get(w.project.id) === w) void look(w)
     }, debounceMs)
     w.timer.unref()
   }
@@ -177,7 +184,7 @@ export function createWatcher(opts: WatcherOptions): Watcher {
     }
   }
 
-  function refresh(): void {
+  async function refresh(): Promise<void> {
     if (stopped) return
     let projects: Project[]
     try {
@@ -185,6 +192,7 @@ export function createWatcher(opts: WatcherOptions): Watcher {
     } catch {
       return // The list cannot be read just now; keep watching what is already watched.
     }
+    const added: Promise<unknown>[] = []
     const roots = new Map(projects.map((p) => [p.id, registerRoot(p.path)]))
     for (const [id, w] of watched) {
       if (roots.get(id) === w.root) continue
@@ -193,44 +201,57 @@ export function createWatcher(opts: WatcherOptions): Watcher {
     }
     for (const project of projects) {
       if (watched.has(project.id)) continue
-      const w: Watched = { project, root: roots.get(project.id)! }
+      const root = roots.get(project.id)!
+      const w: Watched = { project, root, files: diskFiles(root), last: Promise.resolve() }
       watched.set(project.id, w)
       if (started) {
-        look(w)
+        added.push(look(w))
         watchFolder(w)
       }
     }
+    await Promise.all(added)
   }
 
-  function tick(): void {
-    refresh()
-    for (const w of watched.values()) {
-      if (!fs.existsSync(w.root)) {
-        unwatchFolder(w)
-        continue
+  let ticking = false
+  async function tick(): Promise<void> {
+    // A slow look is not started a second time by the next tick.
+    if (ticking) return
+    ticking = true
+    try {
+      await refresh()
+      for (const w of [...watched.values()]) {
+        if (!fs.existsSync(w.root)) {
+          unwatchFolder(w)
+          continue
+        }
+        watchFolder(w)
+        if ((await signatureOf(w.files)) !== w.signature) await look(w)
       }
-      watchFolder(w)
-      if (signatureOf(w.root) !== w.signature) look(w)
+    } finally {
+      ticking = false
     }
   }
 
   return {
-    start() {
+    async start() {
       if (stopped || started) return
       started = true
-      refresh()
+      await refresh()
+      const first: Promise<unknown>[] = []
       for (const w of watched.values()) {
-        if (!w.state) look(w)
+        if (!w.state) first.push(look(w))
         watchFolder(w)
       }
+      await Promise.all(first)
+      if (stopped) return
       if (pollMs > 0) {
-        poll = setInterval(tick, pollMs)
+        poll = setInterval(() => void tick(), pollMs)
         poll.unref()
       }
     },
-    check(projectId) {
+    async check(projectId) {
       if (stopped || !started) return []
-      if (!watched.has(projectId)) refresh()
+      if (!watched.has(projectId)) await refresh()
       const w = watched.get(projectId)
       return w ? look(w) : []
     },

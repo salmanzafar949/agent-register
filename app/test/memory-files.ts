@@ -35,9 +35,10 @@ export class MemoryFiles implements RegisterFiles {
     f.mtimeMs = mtimeMs
   }
 
-  /** Delete a file, as an agent might. */
+  /** Delete a file, or every file under a folder, as an agent might. */
   remove(rel: string): void {
-    this.store.delete(normalizePath(rel))
+    const path = normalizePath(rel)
+    for (const key of [...this.store.keys()]) if (key === path || key.startsWith(`${path}/`)) this.store.delete(key)
   }
 
   /** The paths of all the files, sorted. */

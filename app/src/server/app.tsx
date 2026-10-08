@@ -47,6 +47,8 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
   const app = new Hono()
 
   app.use('*', async (c, next) => {
+    // The time of this request, for the pages that have no project to take it from.
+    ;(c as Context<any>).set('now', deps.now())
     c.header('Content-Security-Policy', CSP)
     c.header('X-Content-Type-Options', 'nosniff')
     // Not `no-referrer`: under it a browser sends `Origin: null` with a form post, and the
@@ -67,7 +69,7 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
     const project = isWrite ? /^\/p\/([^/]+)\//.exec(url.pathname) : null
     if (project) {
       try {
-        deps.watcher!.check(decodeURIComponent(project[1]))
+        await deps.watcher!.check(decodeURIComponent(project[1]))
       } catch (e) {
         console.error(e)
       }
@@ -77,8 +79,8 @@ export function createApp(deps: Deps = { now: () => new Date() }): Hono {
     // reach open boards at once and not when it next looks at the folder.
     if (deps.watcher && isWrite) {
       try {
-        if (project) deps.watcher.check(decodeURIComponent(project[1]))
-        else deps.watcher.refresh()
+        if (project) await deps.watcher.check(decodeURIComponent(project[1]))
+        else await deps.watcher.refresh()
       } catch (e) {
         console.error(e)
       }

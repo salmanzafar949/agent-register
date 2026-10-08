@@ -274,10 +274,10 @@ export function editRoutes(app: Hono, deps: Deps): void {
 
   const confirmNote = (who: string) => `This task is claimed by ${who} and the claim is live. Saving may overwrite work in progress.`
 
-  app.get('/p/:p/tasks/new', (c) => page(c, <NewTaskForm o={open(c, deps)} v={{ title: '', tags: '', goal: '', sprint: c.req.query('sprint') ?? '', priority: '' }} />))
+  app.get('/p/:p/tasks/new', async (c) => page(c, <NewTaskForm o={await open(c, deps)} v={{ title: '', tags: '', goal: '', sprint: c.req.query('sprint') ?? '', priority: '' }} />))
 
   app.post('/p/:p/tasks', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const f = await formOf(c)
     const v = { title: f('title'), tags: f('tags'), goal: f('goal'), sprint: f('sprint').trim(), priority: f('priority').trim() }
     const refuse = (error: string) => page(c, <NewTaskForm o={o} v={v} error={error} />, 400)
@@ -286,7 +286,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return refuse(`Sprint ${v.sprint} not found. Choose one from the list.`)
     let id: string
     try {
-      id = createTask(o.root, {
+      id = await createTask(o.files, {
         title: v.title, tags: tagList(v.tags), goal: v.goal, initials: o.config.initials, today: today(), actor: actorOf(o),
         sprint: v.sprint, priority: v.priority,
       })
@@ -303,15 +303,15 @@ export function editRoutes(app: Hono, deps: Deps): void {
     return page(c, <TaskForm o={o} t={t} v={taskValues(t)} hash={hashOf(t.raw)} s={s} />, 409)
   }
 
-  app.get('/p/:p/tasks/:id/edit', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/tasks/:id/edit', async (c) => {
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const other = liveClaimByOther(o, t)
     return page(c, <TaskForm o={o} t={t} v={taskValues(t)} hash={hashOf(t.raw)} s={{ needsConfirm: other && confirmNote(other) }} />)
   })
 
   app.post('/p/:p/tasks/:id/edit', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
     // A form that sends no sprint or priority field leaves the file's own alone.
@@ -330,13 +330,13 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!v.title.trim()) return again({ error: 'A task needs a title.' }, 400)
     if (v.sprint && !o.reg.sprints.some((x) => x.id === v.sprint)) return again({ error: `Sprint ${v.sprint} not found. Choose one from the list.` }, 400)
     try {
-      updateTask(o.root, t.id, {
+      await updateTask(o.files, t.id, {
         title: v.title, status: v.status, tags: tagList(v.tags), body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o),
         sprint: v.sprint, priority: v.priority,
       })
     } catch (e) {
       if (e instanceof StaleError) {
-        const now = open(c, deps)
+        const now = await open(c, deps)
         return staleTask(c, now, find(now.reg.tasks, t.id, 'Task'), v.body)
       }
       return again({ error: messageOf(e) }, 400)
@@ -345,24 +345,24 @@ export function editRoutes(app: Hono, deps: Deps): void {
   })
 
   app.post('/p/:p/tasks/:id/children', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
     if (!f('title').trim()) throw new HTTPException(400, { message: 'A child task needs a title' })
     if (parentOf(t)) throw new HTTPException(400, { message: `${t.id} is a subtask and cannot have subtasks. Add the work to ${parentOf(t)}.` })
-    addChild(o.root, t.id, f('title'), today(), actorOf(o))
+    await addChild(o.files, t.id, f('title'), today(), actorOf(o))
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
 
-  app.post('/p/:p/tasks/:id/claim', (c) => {
-    const o = open(c, deps)
+  app.post('/p/:p/tasks/:id/claim', async (c) => {
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const who = identity(o.config)
     if (!who) throw new HTTPException(400, { message: `${NEED_INITIALS} A claim is written as <name>/<initials>.` })
     const other = liveClaimByOther(o, t)
     if (other) throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live` })
     try {
-      claimTask(o.root, t.id, who, o.now, today())
+      await claimTask(o.files, t.id, who, o.now, today())
     } catch (e) {
       if (e instanceof BlockedByParentError) throw new HTTPException(409, { message: e.message })
       throw e
@@ -371,24 +371,24 @@ export function editRoutes(app: Hono, deps: Deps): void {
   })
 
   app.post('/p/:p/tasks/:id/release', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const t = find(o.reg.tasks, c.req.param('id'), 'Task')
     const f = await formOf(c)
     const other = liveClaimByOther(o, t)
     if (other && f('confirm') !== '1') {
       throw new HTTPException(409, { message: `${t.id} is claimed by ${other} and the claim is still live. Tick the box on the task page to release it.` })
     }
-    releaseTask(o.root, t.id, today(), actorOf(o))
+    await releaseTask(o.files, t.id, today(), actorOf(o))
     return c.redirect(`${baseOf(o)}/tasks/${enc(t.id)}`)
   })
 
-  app.get('/p/:p/mistakes/new', (c) => {
+  app.get('/p/:p/mistakes/new', async (c) => {
     const v = { task: c.req.query('task') ?? '', summary: '', tags: '', body: MISTAKE_BODY }
-    return page(c, <NewMistakeForm o={open(c, deps)} v={v} />)
+    return page(c, <NewMistakeForm o={await open(c, deps)} v={v} />)
   })
 
   app.post('/p/:p/mistakes', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const f = await formOf(c)
     const v = { task: f('task'), summary: f('summary'), tags: f('tags'), body: f('body') }
     const refuse = (error: string) => page(c, <NewMistakeForm o={o} v={v} error={error} />, 400)
@@ -398,7 +398,7 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (!ruleOf({ body: v.body })) return refuse(`Write the rule under “${RULE_HEADING}”. Its first sentence becomes the index line.`)
     let id: string
     try {
-      id = createMistake(o.root, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today(), actor: actorOf(o) })
+      id = await createMistake(o.files, { taskId: v.task, summary: v.summary, tags: tagList(v.tags), body: textOf(v.body), initials: o.config.initials, today: today(), actor: actorOf(o) })
     } catch (e) {
       return refuse(messageOf(e))
     }
@@ -408,14 +408,14 @@ export function editRoutes(app: Hono, deps: Deps): void {
   const staleMistake = (c: Context, o: Opened, m: Entry, unsaved: string) =>
     page(c, <MistakeForm o={o} m={m} v={mistakeValues(m)} hash={hashOf(m.raw)} s={{ error: STALE, unsaved }} />, 409)
 
-  app.get('/p/:p/mistakes/:id/edit', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/mistakes/:id/edit', async (c) => {
+    const o = await open(c, deps)
     const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
     return page(c, <MistakeForm o={o} m={m} v={mistakeValues(m)} hash={hashOf(m.raw)} s={{}} />)
   })
 
   app.post('/p/:p/mistakes/:id/edit', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const m = find(o.reg.mistakes, c.req.param('id'), 'Mistake')
     const f = await formOf(c)
     const v = { status: f('status'), tags: f('tags'), supersededBy: f('superseded_by').trim(), promotedTo: f('promoted_to'), body: f('body') }
@@ -425,13 +425,13 @@ export function editRoutes(app: Hono, deps: Deps): void {
     if (v.supersededBy === m.id) return again('A mistake cannot be superseded by itself.')
     if (v.supersededBy && !o.reg.mistakes.some((x) => x.id === v.supersededBy)) return again(`There is no mistake with the ID ${v.supersededBy}.`)
     try {
-      updateMistake(o.root, m.id, {
+      await updateMistake(o.files, m.id, {
         status: v.status, tags: tagList(v.tags), supersededBy: v.supersededBy, promotedTo: v.promotedTo,
         body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o),
       })
     } catch (e) {
       if (e instanceof StaleError) {
-        const now = open(c, deps)
+        const now = await open(c, deps)
         return staleMistake(c, now, find(now.reg.mistakes, m.id, 'Mistake'), v.body)
       }
       return again(messageOf(e))
@@ -459,14 +459,14 @@ export function editRoutes(app: Hono, deps: Deps): void {
     return page(c, <MemoryForm o={o} task={task} existing={existing} v={memoryValues(o, existing)} hash={hashOfMemory(existing)} s={s} />, 409)
   }
 
-  app.get('/p/:p/memory/:id/edit', (c) => {
-    const o = open(c, deps)
+  app.get('/p/:p/memory/:id/edit', async (c) => {
+    const o = await open(c, deps)
     const { task, existing } = memoryOf(o, c.req.param('id'))
     return page(c, <MemoryForm o={o} task={task} existing={existing} v={memoryValues(o, existing)} hash={hashOfMemory(existing)} s={{}} />)
   })
 
   app.post('/p/:p/memory/:id/edit', async (c) => {
-    const o = open(c, deps)
+    const o = await open(c, deps)
     const { task, existing } = memoryOf(o, c.req.param('id'))
     const f = await formOf(c)
     const v = { agent: f('agent'), commit: f('commit'), phase: f('phase'), body: f('body') }
@@ -474,9 +474,9 @@ export function editRoutes(app: Hono, deps: Deps): void {
     // An empty hash means the form was opened when there was no file: if one has been written since, the save is stale too.
     if (hash !== hashOfMemory(existing)) return staleMemory(c, o, task.id, v.body)
     try {
-      saveMemory(o.root, task.id, { agent: v.agent, commit: v.commit, phase: v.phase, body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o) })
+      await saveMemory(o.files, task.id, { agent: v.agent, commit: v.commit, phase: v.phase, body: textOf(v.body), expectedHash: hash, today: today(), actor: actorOf(o) })
     } catch (e) {
-      if (e instanceof StaleError) return staleMemory(c, open(c, deps), task.id, v.body)
+      if (e instanceof StaleError) return staleMemory(c, await open(c, deps), task.id, v.body)
       return page(c, <MemoryForm o={o} task={task} existing={existing} v={v} hash={hash} s={{ error: messageOf(e) }} />, 400)
     }
     return c.redirect(`${baseOf(o)}/memory/${enc(task.id)}`)
