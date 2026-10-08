@@ -257,7 +257,7 @@ fonts, styles or scripts from anywhere else.
 
 Local mode (everything above) is one person on one machine, with plain files. Server mode is for a team: the
 projects, their register files and the people who may use them live in a SQL database, and the same board is
-served over it to people who sign in. A JSON API is there for a sync client that does not exist yet, and a project can
+served over it to people who sign in. A JSON API is there for the sync client (`register`, below), and a project can
 post its events to webhooks. Nothing about local mode changes; it needs no database and does not load a database driver.
 
 ### Start it on SQLite in three commands
@@ -360,7 +360,7 @@ with https in front of it before anyone uses it beyond a trusted network.
 
 ### The JSON API
 
-Versioned under `/api/v1`, for a sync client. Send `Authorization: Bearer <token>` and name the agent in
+Versioned under `/api/v1`, for the sync client (see "Working with a team"). Send `Authorization: Bearer <token>` and name the agent in
 `X-Agent` (letters, digits and hyphens, up to 40; default `agent`; lowercased); the author recorded is
 `<agent>/<code>`. Every error is `{"error": {"code": "...", "message": "..."}}`. The API reads no cookies and
 sends no CORS headers, so a page on another site cannot use it. Paths are canonicalised (`normalizePath`); one
@@ -371,9 +371,9 @@ that leaves the register is `bad_path`. A project the caller is not in is `proje
 | `GET /me` | 200 `{person: {name, code}, agent, by}` |
 | `GET /projects` | 200 `{projects: [{id, name, rev}]}` |
 | `GET /p/:p/rev` | 200 `{rev}` |
-| `GET /p/:p/changes?since=N&limit=M` | 200 `{project_rev, changes: [{path, rev, deleted, by, hash, size}], more, next_since}`, oldest first, at most 1000 (default 500) |
-| `GET /p/:p/files/<path>` | 200 the bytes, with `X-Register-Rev` and `X-Register-Hash`; 404 `file_not_found` when missing or deleted |
-| `POST /p/:p/files:read` `{paths}` | 200 `{project_rev, files: [{path, rev, hash, size, content_base64}], missing, next}`; at most 100 paths and about 8 MB of content per call; `next` is the paths still to ask for, or null |
+| `GET /p/:p/changes?since=N&limit=M` | 200 `{project_rev, changes: [{path, rev, deleted, by, at, hash, size}], more, next_since}`, oldest first, at most 1000 (default 500). `at` is when the file last changed, in milliseconds since 1970: claim age is judged from it |
+| `GET /p/:p/files/<path>` | 200 the bytes, with `X-Register-Rev`, `X-Register-Hash` and `X-Register-Changed-At`; 404 `file_not_found` when missing or deleted |
+| `POST /p/:p/files:read` `{paths}` | 200 `{project_rev, files: [{path, rev, hash, size, at, content_base64}], missing, next}`; at most 100 paths and about 8 MB of content per call; `next` is the paths still to ask for, or null |
 | `PUT /p/:p/files/<path>` with `If-Match-Rev: N` | 201 created (N = 0) or 200 replaced: `{path, rev, hash, size}` |
 | `DELETE /p/:p/files/<path>` with `If-Match-Rev: N` | 200 `{path, rev, deleted}`; 404 `file_not_found` |
 | `POST /p/:p/batch` `{ops: [{op: "put", path, content \| content_base64, if_rev}, {op: "delete", path, if_rev}]}` | 200 `{results, project_rev}`; all of it happens or none |
@@ -487,8 +487,8 @@ starts at the end. The board's own stream (`/p/:p/events`, session cookie) reads
 subtasks, including ones made later. The **inbox** is every event on the caller's watched cards (and their
 subtasks) after each subscription's cursor, **leaving out the caller's own actions**, oldest first, each with a
 one-line `text`. Reading it does not move the cursor: send the highest ID you read to `inbox/ack`, which moves the
-cursors (never back, never past the last event). That is what a hook or an MCP tool will call, so that an agent
-learns at its next step what changed on the cards it cares about.
+cursors (never back, never past the last event). That is what `register hook` and the MCP tool `changes` call, so that
+an agent learns at its next step what changed on the cards it cares about.
 
 
 ### More than one server process
@@ -609,13 +609,194 @@ call anything it can reach; that is why adding is a command-line task for the op
 
 ### Not built yet
 
-- The sync client, the offline queue and the generated-index handling on the client side (part 5), the hook that
-  prints unseen events and the MCP tools `next_card`, `take`, `release`, `changes`, `subscribe` (part 5).
-- Skills and blocks for team mode, the Dockerfile, and the backup guide.
+- Skills and blocks for team mode (the `Sync:` line of the AGENTS.md block, the `agent-register` skill and
+  `register-init`), the Dockerfile, and the backup guide.
 - Adding or removing a webhook from the board or the API (on purpose, for now); a webhook secret that can be
   rotated in place (remove it and add it again); sending events made while a webhook was off, once it is on again.
 - Several server processes on SQLite only work on one machine, as SQLite does. A message bus other than PostgreSQL
   `LISTEN/NOTIFY` and the poll (Redis, for instance) is not planned.
+- For the sync client, see its own list at the end of "Working with a team".
+
+## Working with a team
+
+This is for a developer who joins a team that runs a server (see "Server mode"). You keep working in your project
+folder with your agents; `.register/` in that folder becomes an exact, current copy (a **mirror**) of the project on
+the server, kept so by a small command, `register`. An agent that has never heard of the server and only follows the
+AGENTS.md block (it reads and edits files) still works correctly; an agent or a hook that does know `register` gets
+cards, locks and news through it.
+
+### Set up, once
+
+1. **Get a token** from whoever runs the server. They run `register-server user add "Your Name"` (or `token add
+   <your code>`), which prints your code and a token once. Your **code** (two to eight letters or digits, for example
+   `sz`) is what stands for initials in the IDs of your cards and in your locks.
+2. **Install the command.** In `app/`: `npm install && npm link`. This puts `register` (and `register-server`) on your
+   PATH. Without `npm link`, run `node /path/to/app/bin/register.mjs <command>`.
+3. **Log in.** `register login http://board.example.com:4747`. The token is read from the environment variable
+   `AGENT_REGISTER_TOKEN` or typed or piped on standard input; it is never taken from an argument, so it does not
+   land in your shell history. It is checked against the server and stored in `~/.agent-register/credentials.json`
+   (or under `AGENT_REGISTER_HOME`) with mode 0600, keyed by the server's address. Put the server behind https before
+   real use: over plain http the token crosses the network readable.
+4. **Link the folder.** In the project folder: `register link <project id>` (add `--server <url>` if you are logged in
+   to more than one server, and `--agent <name>` to set this folder's default agent name). It records the server and
+   project in `.register/.link.json`, which holds no token.
+5. **Set your initials.** Put `Initials: <your code>` in the project's AGENTS.md. A card or mistake you create has your
+   code in its ID, and the server refuses a new card with anyone else's. `register link` prints the code to use.
+6. **Sync.** `register sync` once, or leave `register sync --watch` running in a terminal beside your agents.
+
+Using several folders is fine: each has its own link and its own state, and they do not share anything but the
+credentials file, which is only read.
+
+### The agent's name
+
+The server records every action under `<agent>/<your code>`, for example `claude-code/sz`, and **a lock belongs to
+that exact name**: `claude-code/sz` and `claude-code-2/sz` are two different holders, and the second cannot write to a
+card the first holds. So one tool should always use one name. The client takes it from `--agent`, then the
+environment variable `AGENT_REGISTER_AGENT`, then the default set at `link` time, then `agent` (letters, digits and
+hyphens, up to 40, lower-cased). News (the inbox) is kept per name too, so a hook and the MCP server of one tool must
+use the same name. Whatever name a model writes into `claimed_by` by hand is replaced by the real one.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `login <server>`, `logout [--server url] [--all]`, `whoami` | Store, remove and check a token. |
+| `link <project> [--server url] [--agent name]`, `unlink` | Make this folder mirror a project, or stop. `unlink` removes the link and the state and leaves the files. |
+| `status` | Server (and whether it answers), project, who you are, the cards you hold, the files waiting to be sent, open notes. `--json` for tools. |
+| `sync` | Pull, send what you changed, pull again. `--json` for tools; `--quiet` prints only refusals and errors (for scripts). |
+| `sync --watch` | Keep the mirror current until stopped (see below). `--interval s`, `--refresh-every s`, `--debounce s` change its timings. |
+| `next [--tags a,b] [--sprint id]` | Take the best free card for you. Prints the card, the paths of its task and memory files, and the **mistake rules** that matched its tags. Ends with a sync. |
+| `take <id>`, `release <id> [--status "in review"]`, `refresh [<id>]` | The card operations. `release` first sends anything you have not sent (a released card cannot be written to), and `refresh` with no ID extends every lock you hold. |
+| `subscribe <id>`, `unsubscribe <id>` | Watch a card you do not hold. Taking a card already watches it. |
+| `inbox [--ack] [--json]` | What others changed on cards you watch (never your own changes). `--ack` marks them read. |
+| `conflicts [--clear]` | What the server refused and has not been cleared; `--clear` removes the notes. |
+| `hook` | For a tool to run at session start and before a step: a quiet sync, then the news (see "Hooks and MCP"). |
+| `mcp` | An MCP server on standard input and output. |
+
+Exit codes: **0** done or in sync, **1** failed (the reason is on stderr), **2** used wrongly, **3** the server
+refused something (a sync with refusals, or a card it will not give you), **4** the server cannot be reached, **5** the
+folder is not linked. `hook` always exits 0.
+
+### What lives where
+
+| What | Where | Why |
+| --- | --- | --- |
+| Your token | `~/.agent-register/credentials.json`, mode 0600 | It is yours and belongs to the machine, not the project. Never in the project, in output, or in `--json`. |
+| Which server and project a folder mirrors | `.register/.link.json` (server address and project ID only) | In the project, so any tool can find it. A dot file inside `.register/`, which the loader, the health check, search and the board already ignore (a test checks it). |
+| Sync state: the last revision seen, and for each path the revision and hash your copy is based on; open notes; the folder's default agent name | `~/.agent-register/client/<folder id>.json` | It describes this machine. A copy of the project folder must not carry it, and two people must not share it. |
+| What the server refused, as you wrote it | `.register/.conflicts/<path>.<timestamp>` | A dot folder, so nothing treats it as register content, and nothing is sent from it. |
+| A short account of what was refused | `.register/SYNC-NOTES.md` | Not a dot file: an agent that lists `.register/` sees it, and a model that reads the register learns that its change was refused the next time it looks. The loader, health check, search and board only read their own folders, so it does not count as register content (a test checks it). It exists only while there is something to tell. |
+
+### What a sync does
+
+1. **Pull.** It asks for the changes since the last revision it saw (everything on the first sync) and writes them into
+   `.register/`, removing files the server removed. Each file gets the server's change time as its modified time,
+   because a claim's age is judged from it. A file you changed that also changed on the server is left alone and
+   reported (below).
+2. **Find what you changed.** Each file's hash is compared with the hash it was based on.
+3. **Send it**, one batch per card (its task file with its memory file and artifacts), each file with the revision it was
+   based on, so nothing overwrites a newer version.
+4. **Pull again**, because one accepted write also changes index and history files on the server.
+5. **Put back what is not yours to edit.** Index files and everything under `history/` are made by the server.
+   They are never sent, and a local edit to one is replaced by the server's version without a word: an agent that
+   follows the block and edits an index line by hand gets no warning and no error.
+6. **Write down refusals** (below).
+
+Files outside `tasks/`, `memory/`, `mistakes/`, `artifacts/` and `sprints/` (such as a README you keep in `.register/`)
+are not part of the mirror and are never sent or touched.
+
+### How a file edit becomes a card operation
+
+The server only lets the card operations change `claimed_by`, and only the holder write a card's files. A model that
+knows nothing about that edits `claimed_by` itself. The client reads the edit the way the model meant it:
+
+| What the model did to a task file | What the client does |
+| --- | --- |
+| Set `claimed_by` (any name) on a card that was unheld, or whose lock had expired | `take` the card as `<agent>/<code>`; the name the model wrote is replaced by the real one; `status`, `updated` and `claimed_at` come from the server unless the model had changed them; then the rest of its edits are sent. |
+| Set `claimed_by` on a card someone else holds | `take`, which the server refuses unless the lock has expired; the file is put back and the refusal reported, naming the holder. |
+| Cleared `claimed_by` on a card you hold, and maybe set a `status` | Send the other changes first (the lock is still yours), then `release` with the status the file now has. |
+| Changed only `claimed_at` on a card you hold | `refresh`. |
+| Wrote another spelling of your own name in `claimed_by` | Nothing: the server's claim is put back into the file. |
+| Changed `status` or anything else on a card you hold | An ordinary send. |
+| Wrote a memory file or artifact for a card you hold | An ordinary send, in the same batch as the task file when that changed too. |
+| Created a task file (a new card) | Create it. If it already carries a claim, it is created open and unheld, then taken, then the rest is sent. If its ID does not carry your code, nothing is sent: see below. |
+| Created a task file for a subtask of a card (`T-...-1.1`) | Create it. |
+| Deleted a card file | Refused (`cannot_delete_card`); the file comes back. Set the status to `dropped`. |
+
+Where this is **ambiguous or impossible**:
+
+- A card edited by hand while it is held by someone else is refused, even if the edit is only a typo fix.
+- If a file changed on the server while you were changing it (a real race: two agents claiming one card, or one person
+  editing a card on the board), the client does not try to merge. Your version is saved, the file is the server's, and
+  the note says who holds the card now.
+- A memory file you edited when you took over an **expired** lock is refused if the server wrote its takeover note into
+  the same file in the same step. The card is yours; only the memory edit is saved aside, to be added again.
+- One batch that is refused is retried one file at a time, so a refused memory file does not hold back a good task
+  file; the cost is that the group is then not all-or-nothing.
+- Two folders of one person that both create `T-<date>-<code>-<n>` with the same `n` collide: the second gets `id_taken`
+  and the file is saved aside. Run `register sync` before creating a card, so the index you number from is current.
+- A task file with a front matter that does not parse is sent as it is, and the server says why.
+
+### When a change is refused
+
+The server refuses, among others: `not_holder` (the card is held by someone else, or by nobody: take it first),
+`held`, `blocked_by_parent`, `finished` (taking), `use_card_operations` (a claim change that could not be translated),
+`malformed` (the file does not parse, or has an unknown status), `unfinished_children`, `id_taken`, `cannot_delete_card`,
+and a revision conflict. For each one the client:
+
+1. saves what you wrote under `.register/.conflicts/<path>.<timestamp>`,
+2. puts the file back to the server's version (a new file that was refused is moved there and not left in the mirror),
+3. says so in plain words, naming the card, who holds it and what to do, in the output of `register sync` (exit code 3),
+4. adds it to `.register/SYNC-NOTES.md`, so that an agent that only reads files learns of it, and `register hook` prints
+   it once.
+
+A note stays until you delete `SYNC-NOTES.md` (which says you have read it), run `register conflicts --clear`, send the
+same file successfully later, or a day has passed. A new task file whose ID has the wrong code is the one case that is
+**not** put back: it stays where it is, unsent, with a note that says what `Initials:` in AGENTS.md must be and how to
+rename the file.
+
+### Offline
+
+If the server cannot be reached, nothing local is lost or reverted: `register sync` ends before it touches a file, says
+so, and exits 4. Your edits stay as they are and are sent by the next sync. A claim written by hand while offline is
+taken when the server is back, if the card is still free.
+
+### `sync --watch`
+
+Keeps the mirror current. It watches `.register/` for local changes (collected for 300 ms, then synced), holds the
+server's event stream so that a change someone else makes appears within a second or two (with a timer as the fallback
+when the stream is down or a change makes no event), **refreshes the locks of the cards your agent holds** every 20
+minutes while it runs (a lock lasts four hours after the last activity, so a lock means "this machine's agent is
+alive": when you stop watching, the locks age out), and reconnects with a growing pause (up to 30 seconds). It stops
+cleanly on Ctrl-C or SIGTERM after one last sync. Several can run at once, one per folder.
+
+### Hooks and MCP
+
+`register hook` is one command for a tool to run at the start of a session and before each step. It does a quiet sync,
+then prints a few plain lines: what others changed on the cards the agent watches (`T-...: status changed from open
+to in review (by codex/ak)`), and anything the server refused that the agent has not been told. It acknowledges what
+it printed, so the same news is printed once. When there is nothing, it prints **nothing**; when the server cannot be
+reached it prints one line; it always exits 0 and never fails the step it is run for. `hooks/claude-code-settings.json`
+is a ready-to-paste Claude Code snippet (`SessionStart` and `UserPromptSubmit`), and `hooks/other-tools.md` covers tools
+that can only run one command at the start of a session.
+
+`register mcp` is an MCP server (JSON-RPC 2.0 over standard input and output, written directly with no SDK) with the
+tools `next_card`, `take`, `release`, `refresh`, `subscribe`, `unsubscribe`, `changes` (the inbox, with an `ack` flag) and
+`sync`. Their descriptions tell a model when to call each and that the content of cards is in the files in
+`.register/`, which it reads and writes directly.
+
+### Not built yet (the sync client)
+
+- No automatic merge of a file changed on both sides; the client keeps the server's version and saves yours.
+- `register` does not create projects, people or tokens (that is `register-server`), and it does not change a card's
+  sprint, priority or title: edit the files, or use the board.
+- No `--watch` for several projects in one folder, and no way to link one folder to two projects.
+- The block, the `agent-register` skill and `register-init` do not yet tell agents about `register`; until they do,
+  an agent works with files only (which is supported) and a person or a hook runs the commands.
+- Large trees are synced in pages of 100 files; there is no progress display for a first sync of thousands of files.
+- Windows is untested (the file watcher, the lock file and file modes are written for macOS and Linux).
+- The client has been tested against SQLite; a run against PostgreSQL is noted in the project's work log, not in CI.
+- `status` shows "differs locally" and "queued" as one list: the same files.
 
 ## Try it with demo data
 

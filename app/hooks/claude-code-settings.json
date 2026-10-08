@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "register hook --agent claude-code", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "register hook --agent claude-code", "timeout": 10 }
+        ]
+      }
+    ]
+  },
+  "mcpServers": {
+    "agent-register": { "command": "register", "args": ["mcp", "--agent", "claude-code"] }
+  }
+}
