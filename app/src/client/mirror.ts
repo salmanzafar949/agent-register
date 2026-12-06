@@ -20,7 +20,7 @@ export function isLocalOnly(rel: string): boolean {
 export const isGenerated = (rel: string): boolean => ['index', 'history'].includes(classifyPath(rel).kind)
 
 /** The kinds the server accepts writes to. */
-export const isPushable = (rel: string): boolean => ['task', 'memory', 'mistake', 'sprint', 'artifact'].includes(classifyPath(rel).kind)
+export const isPushable = (rel: string): boolean => ['task', 'memory', 'mistake', 'sprint', 'learning', 'artifact'].includes(classifyPath(rel).kind)
 
 /** The same hash the server stores. */
 export const hashBytes = (bytes: Uint8Array): string => hashOf(Buffer.from(bytes).toString('utf8'))
