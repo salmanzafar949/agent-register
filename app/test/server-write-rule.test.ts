@@ -1,6 +1,7 @@
 // The write rule on the API: who may change which file, what is refused and why, and that a refusal changes nothing.
 import { describe, expect, it, vi } from 'vitest'
-import { P, SQL_BACKENDS, mistakeFile, sprintFile, taskPath, world } from './cards-helpers'
+import { P, SQL_BACKENDS, learningFile, mistakeFile, sprintFile, taskPath, world } from './cards-helpers'
+import { CONTENTS_HEADER, INDEX_HEADER } from '../src/core/write'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -282,6 +283,121 @@ describe.each(SQL_BACKENDS)('the write rule (%s)', (backend) => {
       expect((await second.json()).error.code).toBe('active_sprint')
       expect((await put(w, w.t.ak, 'sprints/S-2-b.md', sprintFile('S-2', 'planned'), 0)).status).toBe(201)
       expect(await w.read('sprints/index')).toContain('S-2 | Sprint S-2 | planned')
+    })
+  })
+
+  describe('a learning', () => {
+    const [A, B] = ['L-20261206-sz-1', 'L-20261210-ak-1']
+    const mine = `learnings/${A}-tokens.md`, theirs = `learnings/${B}-tokens.md`
+    const del = (w: Awaited<ReturnType<typeof world>>, who: { token: string }, path: string, rev: number) =>
+      w.api(who as never, `${P}/files/${path}`, { method: 'DELETE', agent: 'a', headers: { 'if-match-rev': String(rev) } })
+    const textA = learningFile(A, id(1), ['auth'], 'Tokens rotate hourly.')
+
+    it('lets a member add, change and delete a learning that carries their own code, with the indexes following', async () => {
+      const w = await held()
+      expect((await put(w, w.t.sz, mine, textA, 0)).status).toBe(201)
+      expect(await w.read('learnings/index')).toBe(`${INDEX_HEADER}- ${A} | Tokens rotate hourly. | active [auth] | 2026-12-06 | ${mine}\n`)
+      expect(await w.read('index')).toBe(`${CONTENTS_HEADER}- auth\n`)
+      const changed = await put(w, w.t.sz, mine, learningFile(A, id(1), ['deploy'], 'Tokens rotate daily.'), await revOf(w, mine))
+      expect(changed.status).toBe(200)
+      expect(await w.read('learnings/index')).toContain(`${A} | Tokens rotate daily. | active [deploy] |`)
+      expect(await w.read('index')).toBe(`${CONTENTS_HEADER}- deploy\n`)
+      expect((await del(w, w.t.sz, mine, await revOf(w, mine))).status).toBe(200)
+      expect(await w.read('learnings/index')).toBe(INDEX_HEADER)
+      expect(await w.read('index')).toBe(CONTENTS_HEADER)
+    })
+
+    it('refuses anyone else: creating under another code, changing it, deleting it, by PUT, DELETE or batch', async () => {
+      const w = await held()
+      await put(w, w.t.sz, mine, textA, 0)
+      const before = await state(w)
+      const rev = await revOf(w, mine)
+      const other = `learnings/L-20261206-sz-2-other.md`
+      const attempts = [
+        await put(w, w.t.ak, other, learningFile('L-20261206-sz-2', id(1), ['auth']), 0),
+        await put(w, w.t.ak, mine, textA.replace('hourly', 'never'), rev),
+        await del(w, w.t.ak, mine, rev),
+        await w.api(w.t.ak, `${P}/batch`, { method: 'POST', agent: 'a', json: { ops: [{ op: 'put', path: mine, content: 'x', if_rev: rev }] } }),
+        await w.api(w.t.ak, `${P}/batch`, { method: 'POST', agent: 'a', json: { ops: [{ op: 'delete', path: mine, if_rev: rev }] } }),
+      ]
+      for (const res of attempts) {
+        expect(res.status).toBe(403)
+        const body = await res.json()
+        expect(body.error.code).toBe('not_author')
+        expect(body.error.message).toMatch(/Only its author changes or deletes a learning/)
+        expect(body.error.message).toMatch(/supersedes: \[L-20261206-sz-\d\]/)
+      }
+      expect(await state(w)).toEqual(before)
+    })
+
+    it('lets someone else supersede it: the old file is untouched and both index lines say so', async () => {
+      const w = await held()
+      await put(w, w.t.sz, mine, textA, 0)
+      const res = await put(w, w.t.ak, theirs, learningFile(B, id(1), ['auth'], 'Tokens rotate every 15 minutes.', [A], '2026-12-10'), 0)
+      expect(res.status).toBe(201)
+      expect(await w.read(mine)).toBe(textA)
+      const index = await w.read('learnings/index')
+      expect(index).toContain(`- ${A} | Tokens rotate hourly. | superseded [auth] | 2026-12-06 | ${mine}\n`)
+      expect(index).toContain(`- ${B} | Tokens rotate every 15 minutes. | active [auth] supersedes ${A} | 2026-12-10 | ${theirs}\n`)
+    })
+
+    it('refuses a learning whose name and id disagree, that names no card, or that does not parse, and changes nothing', async () => {
+      const w = await held()
+      await put(w, w.t.sz, mine, textA, 0)
+      const before = await state(w)
+      const cases: [string, string, number, string][] = [
+        // The name carries my code, the content carries someone else's ID.
+        ['learnings/L-20261206-sz-3-x.md', learningFile('L-20261206-ak-9', id(1), ['auth']), 422, 'malformed'],
+        ['learnings/L-20261206-sz-3-x.md', learningFile('L-20261206-sz-4', id(1), ['auth']), 422, 'malformed'],
+        ['learnings/tokens.md', textA, 422, 'bad_learning_id'],
+        ['learnings/L-20261206-sz-3-x.md', learningFile('L-20261206-sz-3', 'T-20200101-sz-9', ['auth']), 404, 'card_not_found'],
+        // A second file with an ID already in use.
+        [`learnings/${A}-again.md`, textA, 409, 'id_taken'],
+        ['learnings/L-20261206-sz-3-x.md', 'no front matter', 422, 'malformed'],
+        ['learnings/L-20261206-sz-3-x.md', `---\nid: L-20261206-sz-3\n---\n`, 422, 'malformed'],
+      ]
+      for (const [path, content, status, code] of cases) {
+        const res = await put(w, w.t.sz, path, content, 0)
+        expect(res.status, `${path} ${code}`).toBe(status)
+        expect((await res.json()).error.code).toBe(code)
+      }
+      expect(await state(w)).toEqual(before)
+    })
+
+    it('refuses a write to learnings/index and to the contents page, which the server keeps', async () => {
+      const w = await held()
+      await put(w, w.t.sz, mine, textA, 0)
+      const before = await state(w)
+      for (const path of ['learnings/index', 'index']) {
+        const p = await put(w, w.t.sz, path, 'mine now\n', await revOf(w, path))
+        expect(p.status, path).toBe(403)
+        expect((await p.json()).error.code).toBe('generated_file')
+        const d = await del(w, w.t.sz, path, await revOf(w, path))
+        expect((await d.json()).error.code).toBe('generated_file')
+      }
+      expect(await state(w)).toEqual(before)
+    })
+
+    it('still refuses a path under learnings/ that is not a learning', async () => {
+      const w = await held()
+      for (const path of ['learnings/sub/x.md', 'learnings/notes.txt', 'learnings/.hidden.md']) {
+        const r = await put(w, w.t.sz, path, 'x', 0)
+        expect(r.status, path).toBe(403)
+        const body = await r.json()
+        expect(body.error.code).toBe('not_a_register_path')
+        expect(body.error.message).toMatch(/sprints\/ or learnings\/\./)
+      }
+    })
+
+    it('a batch with one refused learning writes nothing', async () => {
+      const w = await held()
+      const before = await state(w)
+      const res = await w.api(w.t.ak, `${P}/batch`, { method: 'POST', agent: 'a', json: { ops: [
+        { op: 'put', path: theirs, content: learningFile(B, id(1), ['auth']), if_rev: 0 },
+        { op: 'put', path: mine, content: textA, if_rev: 0 },
+      ] } })
+      expect(res.status).toBe(403)
+      expect(await state(w)).toEqual(before)
     })
   })
 

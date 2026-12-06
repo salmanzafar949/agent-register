@@ -8,10 +8,12 @@
 // - `claimed_by` and `claimed_at` change only through the card operations (take, release, refresh).
 // - Any member may create a task file, if the ID is free and well formed for them, the file parses, and it is
 //   open and unheld. Any member may add or change a mistake, a sprint or an artifact.
-// - Index files and everything under history/ are made by the server and cannot be written.
-// - A task, memory, mistake or sprint file whose front matter does not parse, or lacks a required field, is refused.
+// - A learning is added, changed and deleted only by the person whose code is in its ID. Anyone else
+//   writes a new learning that supersedes it.
+// - Index files, the contents page and everything under history/ are made by the server and cannot be written.
+// - A task, memory, mistake, sprint or learning file whose front matter does not parse, or lacks a required field, is refused.
 // The board keeps its own rule (confirm before changing a card someone else holds); `via: 'board'` allows the write.
-import { CardRefusal, checkEntryText, classifyPath, taskNameParts } from '../core/cards'
+import { CardRefusal, checkEntryText, classifyPath, learningNameParts, taskNameParts } from '../core/cards'
 import { type RegisterFiles, readTextIfExists } from '../core/files'
 import { parseDoc, str } from '../core/parse'
 import { type Entry, UNFINISHED_STATUSES, fileChildrenOf, loadRegister, memoryOf, parentOf, statusOf } from '../core/register'
@@ -73,7 +75,7 @@ async function apiRules(req: WriteRequest): Promise<WriteDecision> {
     case 'history':
       return refuse('generated_file', `${req.path} is kept by the server and cannot be written. Change the cards and the server updates it.`)
     case 'other':
-      return refuse('not_a_register_path', `${req.path} is not a file the register keeps. Use tasks/, memory/, mistakes/, artifacts/ or sprints/.`)
+      return refuse('not_a_register_path', `${req.path} is not a file the register keeps. Use tasks/, memory/, mistakes/, artifacts/, sprints/ or learnings/.`)
     case 'artifact':
       return ALLOWED
     case 'task':
@@ -85,8 +87,7 @@ async function apiRules(req: WriteRequest): Promise<WriteDecision> {
     case 'sprint':
       return sprintRules(req)
     case 'learning':
-      // Replaced by the learning rules in the next step of this work.
-      return refuse('not_a_register_path', `${req.path} is not a file the register keeps. Use tasks/, memory/, mistakes/, artifacts/ or sprints/.`)
+      return learningRules(req, k.name!)
   }
 }
 
@@ -169,6 +170,31 @@ async function memoryRules(req: WriteRequest, id: string): Promise<WriteDecision
   const viaChild = fileChildrenOf(reg, task).some((c) => str(c.data.claimed_by) === req.writer.by && memoryOf(reg, c)?.path === req.path)
   if (viaChild) return ALLOWED
   return notHolder(id, holder)
+}
+
+/**
+ * A learning belongs to the person whose code is in its ID, and only that person adds, changes or
+ * deletes it. Anyone else who finds it wrong writes a new learning that supersedes it. Who may write
+ * is decided from the file name, before the content is looked at, so a delete is judged the same way.
+ */
+async function learningRules(req: WriteRequest, name: string): Promise<WriteDecision> {
+  const parts = learningNameParts(name)
+  if (!parts) {
+    return refuse('bad_learning_id', `${req.path}: the file name must start with a learning ID, L-<YYYYMMDD>-${req.writer.code}-<n>, for example L-20261206-${req.writer.code}-1-what-is-true.md.`, 422)
+  }
+  if (parts.code !== req.writer.code) {
+    return refuse('not_author', `${parts.id} belongs to ${parts.code}. Only its author changes or deletes a learning. If it is wrong or out of date, write a new learning of your own with supersedes: [${parts.id}].`)
+  }
+  if (req.op === 'delete') return ALLOWED
+  const l = checkEntryText('learning', text(req.content))
+  if (!l.ok) return malformed(req.path, l.reason)
+  const id = str(l.data.id)
+  if (id !== parts.id) return malformed(req.path, `the file name starts with ${parts.id} but the file says id: ${id}`)
+  const reg = await loadRegister(req.files)
+  const task = str(l.data.task)
+  if (!reg.tasks.some((t) => t.id === task)) return refuse('card_not_found', `${req.path}: the learning's task ${task} does not exist.`, 404)
+  if (reg.learnings.some((e) => e.id === id && e.path !== req.path)) return refuse('id_taken', `${id} is already used by another learning.`, 409)
+  return ALLOWED
 }
 
 async function mistakeRules(req: WriteRequest): Promise<WriteDecision> {
