@@ -1,0 +1,54 @@
+// Turns command-line arguments into options, and checks the answers a person gives.
+
+export class UsageError extends Error {}
+
+const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools'])
+const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes' }
+
+/** Initials as they go into IDs: a lowercase letter, then letters or digits, 2 to 8 characters. */
+export function checkInitials(text) {
+  const initials = String(text ?? '').trim().toLowerCase()
+  if (!/^[a-z][a-z0-9]{1,7}$/.test(initials)) {
+    throw new UsageError(`Initials must be 2 to 8 lowercase letters or digits, starting with a letter (for example sz). Got "${String(text ?? '').trim()}".`)
+  }
+  return initials
+}
+
+/** The sync text a person gave, checked: one line, not empty. */
+export function checkSync(text) {
+  const sync = String(text ?? '').trim()
+  if (!sync) throw new UsageError('--sync needs a value: none, a command, or a sentence saying which tool to use.')
+  if (/[\r\n]/.test(sync)) throw new UsageError('The sync text must be one line.')
+  return sync
+}
+
+/** What follows "Sync: " in the block. */
+export function syncLine({ sync, commit }) {
+  if (commit) return 'none. The register is committed to Git.'
+  if (!sync || sync === 'none') return 'none. The register is local to this machine and git-ignored.'
+  return sync
+}
+
+export function parseArgs(argv) {
+  if (argv.includes('--help') || argv.includes('-h')) return { command: 'help' }
+  if (argv.includes('--version') || argv.includes('-v')) return { command: 'version' }
+  if (argv.length === 0) return { command: 'help' }
+  const [command, ...rest] = argv
+  if (command !== 'init') throw new UsageError(`Unknown command: ${command}`)
+
+  const opts = { command: 'init', commit: false, workflow: false, yes: false }
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i]
+    if (SWITCHES[flag]) { opts[SWITCHES[flag]] = true; continue }
+    if (!VALUE_FLAGS.has(flag)) throw new UsageError(`Unknown option: ${flag}`)
+    const value = rest[++i]
+    if (value === undefined) throw new UsageError(`${flag} needs a value.`)
+    if (flag === '--initials') opts.initials = checkInitials(value)
+    if (flag === '--sync') opts.sync = checkSync(value)
+    if (flag === '--tools') opts.tools = value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+  }
+  if (opts.commit && opts.sync && opts.sync !== 'none') {
+    throw new UsageError('--commit means the register is committed to Git, so it cannot be combined with a --sync command.')
+  }
+  return opts
+}
