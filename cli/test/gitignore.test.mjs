@@ -69,3 +69,13 @@ test('git is not installed: behaves as outside a repository', async (t) => {
   assert.equal((await ensureIgnored(p.dir, { commit: false, env: { PATH: p.at('emptybin') } })).action, 'added')
   assert.equal(await p.read('.gitignore'), '.register/\n')
 })
+
+test('.gitignore that links outside the project is left alone', async (t) => {
+  const { symlink } = await import('node:fs/promises')
+  const p = await project(t)
+  const out = await project(t)
+  await out.write('gi', 'node_modules\n')
+  await symlink(out.at('gi'), p.at('.gitignore'))
+  assert.deepEqual(await ensureIgnored(p.dir, { commit: false }), { action: 'outside' })
+  assert.equal(await out.read('gi'), 'node_modules\n')
+})

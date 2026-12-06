@@ -24,7 +24,7 @@ these checks find. Change nothing unless the user asks you to fix it.
 | 10 | Empty rule | An `active` mistake has nothing under "Rule for next time". |
 | 11 | Two active sprints | More than one sprint file has `status: active`. |
 | 12 | Parent done early | A task is `done` while a task whose `parent` names it is `open`, `in progress`, `in review` or `blocked`. |
-| 13 | Supersede not in the index | A learning with IDs in `supersedes` has an index line that does not end its status with `supersedes <those ids>`. Or a learning named in another learning's `supersedes` has an index line whose status says `active`. |
+| 13 | Supersede not in the index | A learning with IDs in `supersedes` has an index line that does not end its status with `supersedes <those ids>`. |
 | 14 | One-way learning link | A learning names a task whose `learnings` list does not include it. |
 | 15 | Topic not listed | A learning's first tag has no line under `## Topics` in `.register/index`, or a topic line there matches no learning's first tag. Skip this check when there is no `.register/index`. |
 
@@ -46,8 +46,11 @@ Do not report any of these:
 - No `sprints/` folder, or no `history/` folder. Both are optional.
 - No `learnings/` folder, no `.register/index`, a task with no `learnings` field,
   or a learning with no `status` field. All four are the format.
-- A superseded learning whose file does not say so. Only the newer learning's
-  `supersedes` records it.
+- A superseded learning whose file does not say so, or whose index line still says
+  `active`. Only the newer learning's `supersedes`, and the `supersedes <id>` on
+  its index line, record it; changing the old line is allowed, not required.
+- A learning's `supersedes` naming a learning its author has since deleted is a
+  broken link (check 7): report it, and leave both files alone.
 - Names that belong to a sync client: files and folders whose name starts with a
   dot, at any depth (`.link.json`, `.conflicts/`), and the root file
   `SYNC-NOTES.md`. They are not register content, so they are not unindexed,
@@ -89,8 +92,8 @@ Name the checks that found nothing, so the reader knows they were run.
 ## Fixing, when asked
 
 - Fix an index line from its file; the file is the source of truth. This includes
-  a missing learnings line, a superseded learning's status in the index, and the
-  topic lines in `.register/index`.
+  a missing learnings line, a missing `supersedes <id>` on a learning's own index
+  line, and the topic lines in `.register/index`.
 - Never edit a learning to mark it superseded, and never edit a learning whose
   initials are not the user's.
 - Never delete a file. A task that should not exist becomes `dropped`; a mistake

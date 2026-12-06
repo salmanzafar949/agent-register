@@ -82,8 +82,12 @@ initials in the name, listed in one line in `learnings/index` and grouped by top
 on the contents page. Files link to each other with plain markdown links.
 
 Only its author edits a learning. Anyone else who finds one wrong writes a new one
-that says which it replaces. Because no two people ever write the same file, a
-learning cannot be overwritten by someone else, whatever a team syncs with.
+that says which it replaces. Because no two people ever write the same learning
+file, one person's learning cannot be overwritten by another's, whatever a team
+syncs with. Two people must not use the same initials for this to hold.
+`learnings/index` and the contents page are shared files, like every index: a line
+can be lost when two agents write at once, and it is rebuilt from the learning
+files, so nothing that was learned goes with it.
 A fact is written in one place: a task's memory links to a learning and does not
 repeat it.
 

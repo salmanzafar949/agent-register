@@ -1,5 +1,6 @@
 // Creates the parts of .register/ that are missing. Never replaces a file that exists.
 import { mkdir, writeFile, stat } from 'node:fs/promises'
+import { linksOutside, realTarget } from './inside.mjs'
 import path from 'node:path'
 import { readSource } from './source.mjs'
 
@@ -17,7 +18,10 @@ export async function writeIfMissing(file, text) {
   }
 }
 
-/** Returns the paths it created and the ones it left alone, relative to `projectDir`. */
+/**
+ * Returns the paths it created and the ones it left alone, relative to
+ * `projectDir`, and `linkedTo` when `.register` is a link to a folder elsewhere.
+ */
 export async function ensureRegister(projectDir) {
   const root = path.join(projectDir, '.register')
   const info = await stat(root).catch(() => undefined)
@@ -35,5 +39,8 @@ export async function ensureRegister(projectDir) {
     if (await writeIfMissing(file, text)) created.push(rel)
     else kept.push(rel)
   }
-  return { created, kept }
+  // A linked .register is someone's own choice (a synced folder, say), so it is
+  // used, and the caller is told where the files went.
+  const linkedTo = (await linksOutside(projectDir, root)) ? await realTarget(root) : undefined
+  return linkedTo ? { created, kept, linkedTo } : { created, kept }
 }

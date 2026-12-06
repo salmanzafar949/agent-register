@@ -30,7 +30,7 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 51, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 52, `block is ${lines.length} lines`)
   assert.match(lines.at(-2), /^Initials:/)
   assert.match(lines.at(-1), /^Sync:/)
 })
@@ -98,4 +98,15 @@ test('README', async () => {
   assert.doesNotMatch(readme, /Nothing\s+to install/)
   const { TOOLS } = await import('../tools.mjs')
   for (const t of TOOLS) assert.ok(readme.includes(t.name) && readme.includes(t.docs), `README lists ${t.name} with its documentation link`)
+})
+
+test('review fixes: the texts agree on superseding, topics and what is shared', () => {
+  const check = read('skills/register-check/SKILL.md')
+  assert.doesNotMatch(check, /whose status says `active`/)
+  assert.match(read('AGENTS-BLOCK.md'), /Topics in \.register\/index/)
+  assert.doesNotMatch(read('README.md'), /no two people ever write the same file/)
+  for (const f of ['README.md', 'SPEC.md']) {
+    assert.match(read(f), /learnings\/index` and the contents page are shared files/, f)
+    assert.match(read(f), /two people (must not|do not) use the same initials/i, f)
+  }
 })

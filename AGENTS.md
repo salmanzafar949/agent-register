@@ -92,6 +92,7 @@ When finished:
    index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
    learning with other initials: write a new one with supersedes: [<its id>], and
    put "supersedes <its id>" after the tags on the new index line.
+   If its first tag is new, add it under Topics in .register/index.
 8. Update only this task's lines in each index.
 9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
    every linked path exists, the claim is empty, commit is the current HEAD.

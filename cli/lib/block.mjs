@@ -2,6 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { readSource } from './source.mjs'
+import { linksOutside } from './inside.mjs'
 
 /**
  * Replaces the block's `Initials:` and `Sync:` lines. Done by line, not with
@@ -30,6 +31,7 @@ async function blockText({ initials, sync, workflow }) {
 /** Adds the block to the end of AGENTS.md, or creates the file. An existing block is never touched. */
 export async function ensureBlock(projectDir, opts) {
   const file = path.join(projectDir, 'AGENTS.md')
+  if (await linksOutside(projectDir, file)) return { file: 'AGENTS.md', action: 'outside' }
   const existing = await readFile(file, 'utf8').catch((err) => {
     if (err.code === 'ENOENT') return undefined
     throw err

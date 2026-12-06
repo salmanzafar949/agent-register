@@ -2,6 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
+import { linksOutside } from './inside.mjs'
 
 const IGNORES_REGISTER = /^\/?\.register(\/\*?)?$/
 
@@ -17,13 +18,15 @@ function tracked(projectDir, env) {
 /**
  * `committed`: the user said the register is committed. `tracked`: Git already
  * has it, so it is treated as committed. `kept`: already ignored. `added`: the
- * line was written.
+ * line was written. `outside`: .gitignore is a link to a file outside the
+ * project, which is not written through.
  */
 export async function ensureIgnored(projectDir, { commit, env } = {}) {
   if (commit) return { action: 'committed' }
   if (await tracked(projectDir, env)) return { action: 'tracked' }
 
   const file = path.join(projectDir, '.gitignore')
+  if (await linksOutside(projectDir, file)) return { action: 'outside' }
   const existing = await readFile(file, 'utf8').catch((err) => {
     if (err.code === 'ENOENT') return ''
     throw err

@@ -21,7 +21,7 @@ test('the tool table is well formed', () => {
 
 test('empty project: CLAUDE.md only', async (t) => {
   const p = await project(t)
-  assert.deepEqual(await ensurePointers(p.dir, {}), { written: ['CLAUDE.md'], kept: [] })
+  assert.deepEqual(await ensurePointers(p.dir, {}), { written: ['CLAUDE.md'], kept: [], skipped: [] })
   assert.equal(await p.read('CLAUDE.md'), '@AGENTS.md\n')
   assert.equal(await p.exists('GEMINI.md'), false)
 })
@@ -37,7 +37,7 @@ test('a file that already imports AGENTS.md is kept as it is', async (t) => {
   const p = await project(t)
   for (const text of ['@AGENTS.md\n', '@./AGENTS.md\n', '# Notes\nSee @AGENTS.md for the rules.\n', '@AGENTS.md']) {
     await p.write('CLAUDE.md', text)
-    assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'] }, text)
+    assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'], skipped: [] }, text)
     assert.equal(await p.read('CLAUDE.md'), text)
   }
 })
@@ -52,14 +52,14 @@ test('CLAUDE.md is a symlink to AGENTS.md: kept, and AGENTS.md is not written th
   const p = await project(t)
   await p.write('AGENTS.md', 'X\n')
   await symlink('AGENTS.md', p.at('CLAUDE.md'))
-  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'] })
+  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'], skipped: [] })
   assert.equal(await p.read('AGENTS.md'), 'X\n')
 })
 
 test('CLAUDE.md is a symlink to a file that does not exist yet: kept', async (t) => {
   const p = await project(t)
   await symlink('AGENTS.md', p.at('CLAUDE.md'))
-  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'] })
+  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'], skipped: [] })
   assert.equal(await p.exists('AGENTS.md'), false)
 })
 
@@ -88,4 +88,21 @@ test('an unknown tool is refused before anything is written', async (t) => {
 test('a tool that reads AGENTS.md itself is accepted and writes nothing extra', async (t) => {
   const p = await project(t)
   assert.deepEqual((await ensurePointers(p.dir, { tools: ['cursor', 'codex'] })).written, ['CLAUDE.md'])
+})
+
+test('AGENTS.md is a symlink to CLAUDE.md: CLAUDE.md is not made to import itself', async (t) => {
+  const p = await project(t)
+  await p.write('CLAUDE.md', '# Rules\n')
+  await symlink('CLAUDE.md', p.at('AGENTS.md'))
+  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: ['CLAUDE.md'], skipped: [] })
+  assert.equal(await p.read('CLAUDE.md'), '# Rules\n')
+})
+
+test('a pointer file that links outside the project is skipped, and the outside file is untouched', async (t) => {
+  const p = await project(t)
+  const out = await project(t)
+  await out.write('shared.md', '# Shared\n')
+  await symlink(out.at('shared.md'), p.at('CLAUDE.md'))
+  assert.deepEqual(await ensurePointers(p.dir, {}), { written: [], kept: [], skipped: ['CLAUDE.md'] })
+  assert.equal(await out.read('shared.md'), '# Shared\n')
 })

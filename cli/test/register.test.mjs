@@ -41,3 +41,15 @@ test('.register that is a file is refused', async (t) => {
   await p.write('.register', 'not a folder')
   await assert.rejects(ensureRegister(p.dir), /\.register exists and is not a folder/)
 })
+
+test('.register that links to a folder elsewhere is used, and the result says where', async (t) => {
+  const { symlink } = await import('node:fs/promises')
+  const p = await project(t)
+  const out = await project(t)
+  await symlink(out.dir, p.at('.register'))
+  const r = await ensureRegister(p.dir)
+  assert.equal(r.created.length, 7)
+  assert.equal(r.linkedTo, out.dir)
+  assert.equal(await out.exists('learnings/index'), true)
+  assert.equal((await ensureRegister((await project(t)).dir)).linkedTo, undefined)
+})

@@ -76,3 +76,22 @@ test('workflow: both blocks, the work loop second', async (t) => {
   assert.ok(text.indexOf('## Work loop') > text.indexOf('Sync: '))
   assert.ok(text.endsWith('\n') && !text.endsWith('\n\n'))
 })
+
+test('AGENTS.md that links outside the project is left alone', async (t) => {
+  const { symlink } = await import('node:fs/promises')
+  const p = await project(t)
+  const out = await project(t)
+  await out.write('shared-agents.md', '# Shared\n')
+  await symlink(out.at('shared-agents.md'), p.at('AGENTS.md'))
+  assert.deepEqual(await ensureBlock(p.dir, o), { file: 'AGENTS.md', action: 'outside' })
+  assert.equal(await out.read('shared-agents.md'), '# Shared\n')
+})
+
+test('AGENTS.md that links to a file inside the project gets the block there', async (t) => {
+  const { symlink } = await import('node:fs/promises')
+  const p = await project(t)
+  await p.write('docs/agents.md', '# Mine\n')
+  await symlink('docs/agents.md', p.at('AGENTS.md'))
+  assert.equal((await ensureBlock(p.dir, o)).action, 'appended')
+  assert.match(await p.read('docs/agents.md'), /^## Agent Register/m)
+})

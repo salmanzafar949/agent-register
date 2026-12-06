@@ -332,9 +332,15 @@ writes a new learning with `supersedes: [<old id>]`.
 A learning is **superseded** when another learning names it in `supersedes`. That
 is the only place it is recorded. The old file is never edited to say so: a
 second writer on someone else's file is what loses an edit when a register is
-copied to shared storage. Because no two people write the same learnings file,
-and every ID carries its author's initials, a learning that was written cannot be
-overwritten by someone else under any way of syncing.
+copied to shared storage. Because no two people write the same learning file,
+and every ID carries its author's initials, a learning file that was written
+cannot be overwritten by someone else under any way of syncing. This holds only
+if two people do not use the same initials.
+
+`learnings/index` and the contents page are shared files, as every index is
+(section 10): a line in them can be lost when two agents write at the same
+moment. Nothing that was learned is lost with it, because both are rebuilt from
+the learning files.
 
 ### Contents page — `.register/index`
 
