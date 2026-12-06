@@ -145,7 +145,7 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
   }
 
   const filesIn: Record<Folder, { path: string }[]> = {
-    tasks: reg.tasks, memory: reg.memory, mistakes: reg.mistakes, artifacts: reg.artifacts, sprints: reg.sprints,
+    tasks: reg.tasks, memory: reg.memory, mistakes: reg.mistakes, artifacts: reg.artifacts, sprints: reg.sprints, learnings: reg.learnings,
   }
   for (const folder of FOLDERS) {
     const lines = reg.indexes[folder]

@@ -84,6 +84,9 @@ async function apiRules(req: WriteRequest): Promise<WriteDecision> {
       return mistakeRules(req)
     case 'sprint':
       return sprintRules(req)
+    case 'learning':
+      // Replaced by the learning rules in the next step of this work.
+      return refuse('not_a_register_path', `${req.path} is not a file the register keeps. Use tasks/, memory/, mistakes/, artifacts/ or sprints/.`)
   }
 }
 

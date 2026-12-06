@@ -38,6 +38,10 @@ export const sprintFile = (id: string, status = 'active'): string => `---\nid: $
 export const mistakeFile = (id: string, task: string, tags: string[], status = 'active', rule = 'Always check the lock first.'): string =>
   `---\nid: ${id}\ntask: ${task}\ntags: [${tags.join(', ')}]\ndate: 2026-09-28\nstatus: ${status}\nsuperseded_by:\npromoted_to:\n---\n## What happened\nIt went wrong.\n\n## Rule for next time\n${rule}\n`
 
+/** A learning file. `supersedes` may be a list of IDs, or a string to write the field exactly as given. */
+export const learningFile = (id: string, task: string, tags: string[], sentence = 'Tokens rotate hourly.', supersedes: string[] | string = [], date = '2026-12-06'): string =>
+  `---\nid: ${id}\ntask: ${task}\ntags: [${tags.join(', ')}]\ndate: ${date}\nsupersedes: ${typeof supersedes === 'string' ? supersedes : `[${supersedes.join(', ')}]`}\nrelated: []\n---\n## What is true\n${sentence} More detail follows.\n\n## How we know\nMeasured.\n\n## See also\n`
+
 /** The files of a register with these cards, their memory files and indexes. */
 export function register(cards: CardSpec[], extra: Record<string, string> = {}): Record<string, string> {
   const f: Record<string, string> = {

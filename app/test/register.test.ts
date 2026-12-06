@@ -5,8 +5,9 @@ import { str } from '../src/core/parse'
 import { PathEscapeError, registerRoot, resolveInside } from '../src/core/paths'
 import {
   FOLDERS, RegisterNotFoundError, blockedByParent, blockedChildCount, childrenOf, effectiveStatus, fileChildrenOf,
-  loadRegister, memoryOf, parentOf, priorityOf, ruleOf, sprintOf, titleOf,
+  learningStatus, loadRegister, memoryOf, parentOf, priorityOf, ruleOf, sprintOf, supersededIds, titleOf, topicsOf,
 } from '../src/core/register'
+import { learningFile, register } from './cards-helpers'
 import {
   CHILD_FILE, CHILD_ID, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3,
   BACKENDS, makeFx, makeProject, tempDir,
@@ -187,8 +188,8 @@ describe('spec v0.3', () => {
   const load = (files: Record<string, string>) => loadRegister(makeFx(backend, files).files)
   const byId = (reg: Awaited<ReturnType<typeof loadRegister>>, id: string) => reg.tasks.find((t) => t.id === id)!
 
-  it('has a fifth folder, sprints', async () => {
-    expect(FOLDERS).toEqual(['tasks', 'memory', 'mistakes', 'artifacts', 'sprints'])
+  it('has a fifth folder, sprints, and a sixth, learnings', async () => {
+    expect(FOLDERS).toEqual(['tasks', 'memory', 'mistakes', 'artifacts', 'sprints', 'learnings'])
   })
 
   it('loads a register with no sprints or history folder as before', async () => {
@@ -331,4 +332,52 @@ describe('blocked parents', () => {
     expect(await count(fixtureV2())).toBe(0)
   })
 })
+})
+
+describe.each(BACKENDS)('learnings (%s)', (backend) => {
+  const [A, B, C, D, E] = ['L-20261201-sz-1', 'L-20261202-ak-1', 'L-20261203-sz-1', 'L-20261204-zr-1', 'L-20261205-zr-1']
+  const files = () => register([{ id: 'T-20261001-sz-1' }], {
+    'learnings/index': '# One line per entry\n',
+    [`learnings/${A}-tokens.md`]: learningFile(A, 'T-20261001-sz-1', ['auth', 'tokens'], 'Tokens rotate hourly.'),
+    [`learnings/${B}-tokens.md`]: learningFile(B, 'T-20261001-sz-1', ['auth'], 'Tokens rotate every 15 minutes.', [A]),
+    [`learnings/${C}-untagged.md`]: learningFile(C, 'T-20261001-sz-1', [], 'The build needs Node 20.'),
+    // `supersedes` written as one plain value, not a list.
+    [`learnings/${D}-deploy.md`]: learningFile(D, 'T-20261001-sz-1', ['deploy'], 'Deploys go out on merge.', C),
+    // Does not parse as a learning (no task): it supersedes nothing and adds no topic.
+    [`learnings/${E}-broken.md`]: `---\nid: ${E}\ntags: [zzz]\nsupersedes: [${B}]\n---\n## What is true\nBroken.\n`,
+    'learnings/.hidden.md': 'ignored',
+    'learnings/notes.txt': 'ignored',
+  })
+
+  it('loads each learning with its first sentence as its title', async () => {
+    const reg = await loadRegister(makeFx(backend, files()).files)
+    expect(reg.learnings.map((l) => l.id)).toEqual([A, B, C, D, E])
+    expect(reg.learnings[0]).toMatchObject({ kind: 'learning', path: `learnings/${A}-tokens.md`, title: 'Tokens rotate hourly.' })
+    expect(reg.learnings[4].error).toBe('missing required field: task')
+    expect(reg.indexes.learnings).toEqual([])
+  })
+
+  it('works out which are superseded from the others, never from the file itself', async () => {
+    const reg = await loadRegister(makeFx(backend, files()).files)
+    expect([...supersededIds(reg)].sort()).toEqual([A, C])
+    expect(reg.learnings.map((l) => learningStatus(reg, l))).toEqual(['superseded', 'active', 'superseded', 'active', 'active'])
+  })
+
+  it('lists the topics: the first tag of each learning that parses, once, sorted', async () => {
+    const reg = await loadRegister(makeFx(backend, files()).files)
+    expect(topicsOf(reg)).toEqual(['auth', 'deploy'])
+  })
+
+  it('a register with no learnings folder has none, and is not an error', async () => {
+    const reg = await loadRegister(makeFx(backend, register([{ id: 'T-20261001-sz-1' }])).files)
+    expect(reg.learnings).toEqual([])
+    expect(reg.indexes.learnings).toEqual([])
+    expect([...supersededIds(reg)]).toEqual([])
+    expect(topicsOf(reg)).toEqual([])
+  })
+
+  it('falls back to the slug, then the ID, when nothing is under "What is true"', () => {
+    expect(titleOf({ kind: 'learning', id: A, path: `learnings/${A}-tokens-rotate.md`, data: {}, body: '## What is true\n\n## How we know\nx\n' })).toBe('tokens rotate')
+    expect(titleOf({ kind: 'learning', id: A, path: `learnings/${A}.md`, data: {}, body: '' })).toBe(A)
+  })
 })

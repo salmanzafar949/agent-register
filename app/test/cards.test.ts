@@ -2,11 +2,11 @@
 // keeping index lines in step with files. The ones that read or write a register run on every place one can be kept.
 import { describe, expect, it } from 'vitest'
 import {
-  CardRefusal, checkEntryText, checkTake, classifyPath, pickNext, refreshIndexFor, rulesFor, taskNameParts,
+  CardRefusal, checkEntryText, checkTake, classifyPath, learningNameParts, pickNext, refreshIndexFor, rulesFor, taskNameParts,
 } from '../src/core/cards'
 import { loadRegister } from '../src/core/register'
 import { BACKENDS, HEADER, makeFx } from './helpers'
-import { memoryFile, mistakeFile, register, sprintFile, taskPath } from './cards-helpers'
+import { learningFile, memoryFile, mistakeFile, register, sprintFile, taskPath } from './cards-helpers'
 
 const id = (n: number | string) => `T-20261001-sz-${n}`
 const NOW = new Date('2026-10-08T10:00:00Z')
@@ -20,10 +20,21 @@ describe('classifyPath', () => {
     expect(k('sprints/S-1-x.md')).toBe('sprint')
     expect(k('artifacts/T-1/report.md')).toBe('artifact')
     expect(k('artifacts/loose.bin')).toBe('artifact')
-    for (const f of ['tasks', 'memory', 'mistakes', 'artifacts', 'sprints']) expect(k(`${f}/index`)).toBe('index')
+    for (const f of ['tasks', 'memory', 'mistakes', 'artifacts', 'sprints', 'learnings']) expect(k(`${f}/index`)).toBe('index')
+    expect(k('learnings/L-20261206-sz-1-tokens.md')).toBe('learning')
+    expect(classifyPath('learnings/L-20261206-sz-1-tokens.md').name).toBe('L-20261206-sz-1-tokens')
+    // The contents page: generated, and in no folder.
+    expect(classifyPath('index')).toEqual({ kind: 'index' })
+    for (const p of ['learnings/sub/x.md', 'learnings/x.txt', 'learnings/.hidden.md', 'learnings', 'index/x', 'notes.md', 'index.md']) expect(k(p), p).toBe('other')
     expect(k('history/T-1.ndjson')).toBe('history')
     for (const p of ['README.md', 'tasks/x.txt', 'tasks/.md', 'tasks/sub/x.md', 'artifacts', 'tasks', 'other/x.md', 'tasks/.hidden.md', 'artifacts/.x']) expect(k(p), p).toBe('other')
     expect(classifyPath('memory/T-1.md').name).toBe('T-1')
+  })
+
+  it('reads a learning ID from a file name', () => {
+    expect(learningNameParts('L-20261206-sz-1-tokens')).toEqual({ id: 'L-20261206-sz-1', code: 'sz' })
+    expect(learningNameParts('L-20261206-ab12-34')).toEqual({ id: 'L-20261206-ab12-34', code: 'ab12' })
+    for (const bad of ['M-20261206-sz-1-x', 'L-2026-sz-1', 'L-20261206-SZ-1', 'L-20261206-sz', 'L-20261206-sz-1x', 'tokens']) expect(learningNameParts(bad), bad).toBeUndefined()
   })
 
   it('reads a task ID from a file name', () => {
@@ -47,6 +58,10 @@ describe('checkEntryText', () => {
     expect(bad('mistake', '---\nid: m\ntask: t\nstatus: odd\n---\n')).toMatch(/unknown status/)
     expect(bad('sprint', '---\nid: s\nname: n\nstatus: odd\n---\n')).toMatch(/unknown status/)
     expect(checkEntryText('mistake', '---\nid: m\ntask: t\n---\n').ok).toBe(true)
+    expect(checkEntryText('learning', learningFile('L-20261206-sz-1', 'T-1', ['auth'])).ok).toBe(true)
+    expect(checkEntryText('learning', '---\nid: L-1\n---\n')).toEqual({ ok: false, reason: 'missing required field: task' })
+    // A learning has no status, and one that is there is not judged.
+    expect(checkEntryText('learning', '---\nid: L-1\ntask: t\nstatus: odd\n---\n').ok).toBe(true)
   })
 })
 

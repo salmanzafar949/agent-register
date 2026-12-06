@@ -55,13 +55,13 @@ describe('projects', () => {
     expect(() => addProject('X', project)).toThrow('already exists')
   })
 
-  it('creates a register with five indexed folders and no history folder', () => {
+  it('creates a register with six indexed folders and no history folder', () => {
     const dir = tempDir()
     expect(hasRegister(dir)).toBe(false)
     initRegister(dir)
     expect(hasRegister(dir)).toBe(true)
-    expect(fs.readdirSync(path.join(dir, '.register')).sort()).toEqual(['artifacts', 'memory', 'mistakes', 'sprints', 'tasks'])
-    for (const f of ['tasks', 'artifacts', 'memory', 'mistakes', 'sprints']) {
+    expect(fs.readdirSync(path.join(dir, '.register')).filter((n) => n !== 'index').sort()).toEqual(['artifacts', 'learnings', 'memory', 'mistakes', 'sprints', 'tasks'])
+    for (const f of ['tasks', 'artifacts', 'memory', 'mistakes', 'sprints', 'learnings']) {
       expect(fs.readFileSync(path.join(dir, '.register', f, 'index'), 'utf8')).toContain('# id | title | status | last updated | path')
     }
   })

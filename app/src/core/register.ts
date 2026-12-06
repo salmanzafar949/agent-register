@@ -1,11 +1,11 @@
 import { type RegisterFiles, statQuiet } from './files'
-import { type IndexLine, escapeRe, firstSentence, oneLine, parseDoc, parseIndex, sectionOf, str } from './parse'
+import { type IndexLine, escapeRe, firstSentence, list, oneLine, parseDoc, parseIndex, sectionOf, str } from './parse'
 
 /** The folders that have an index. `history/` is not one of them. */
-export type Folder = 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'sprints'
-export const FOLDERS: Folder[] = ['tasks', 'memory', 'mistakes', 'artifacts', 'sprints']
+export type Folder = 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'sprints' | 'learnings'
+export const FOLDERS: Folder[] = ['tasks', 'memory', 'mistakes', 'artifacts', 'sprints', 'learnings']
 export const HISTORY_FOLDER = 'history'
-export type Kind = 'task' | 'memory' | 'mistake' | 'sprint'
+export type Kind = 'task' | 'memory' | 'mistake' | 'sprint' | 'learning'
 
 export const TASK_STATUSES = ['open', 'in progress', 'in review', 'blocked', 'done', 'dropped']
 /** The statuses that keep a parent from being done. */
@@ -15,6 +15,8 @@ export const PRIORITIES = ['high', 'normal', 'low'] as const
 export type Priority = (typeof PRIORITIES)[number]
 
 export const RULE_HEADING = 'Rule for next time'
+/** The section of a learning whose first sentence is its index line. */
+export const TRUE_HEADING = 'What is true'
 
 export interface Entry {
   kind: Kind
@@ -47,6 +49,8 @@ export interface Register {
   mistakes: Entry[]
   /** Empty for a register with no sprints/ folder. */
   sprints: Entry[]
+  /** Empty for a register with no learnings/ folder. */
+  learnings: Entry[]
   artifacts: ArtifactFile[]
   indexes: Record<Folder, IndexLine[]>
 }
@@ -59,8 +63,9 @@ export const REQUIRED: Record<Kind, string[]> = {
   memory: ['task'],
   mistake: ['id', 'task'],
   sprint: ['id', 'name', 'status'],
+  learning: ['id', 'task'],
 }
-const ID_FIELD: Record<Kind, string> = { task: 'id', memory: 'task', mistake: 'id', sprint: 'id' }
+const ID_FIELD: Record<Kind, string> = { task: 'id', memory: 'task', mistake: 'id', sprint: 'id', learning: 'id' }
 
 const slugOf = (id: string, relPath: string): string => {
   const base = relPath.slice(relPath.lastIndexOf('/') + 1)
@@ -75,10 +80,12 @@ export function ruleOf(e: Pick<Entry, 'body'>): string {
 
 /**
  * What to show for an entry. Task: its title. Sprint: its name. Mistake: its rule in
- * one sentence. Each falls back to the slug in the file name (hyphens as spaces), then to the ID.
+ * one sentence. Learning: the first sentence under "What is true". Each falls back to the slug in the file name (hyphens as spaces), then to the ID.
  */
 export function titleOf(e: Pick<Entry, 'kind' | 'id' | 'path' | 'data' | 'body'>): string {
-  const title = e.kind === 'mistake' ? ruleOf(e) : oneLine(str(e.kind === 'sprint' ? e.data.name : e.data.title))
+  const title = e.kind === 'mistake' ? ruleOf(e)
+    : e.kind === 'learning' ? firstSentence(sectionOf(e.body, TRUE_HEADING))
+    : oneLine(str(e.kind === 'sprint' ? e.data.name : e.data.title))
   return title || slugOf(e.id, e.path).replaceAll('-', ' ') || e.id
 }
 
@@ -146,6 +153,7 @@ export async function loadRegister(files: RegisterFiles): Promise<Register> {
     memory: await loadEntries(files, 'memory', 'memory'),
     mistakes: await loadEntries(files, 'mistakes', 'mistake'),
     sprints: await loadEntries(files, 'sprints', 'sprint'),
+    learnings: await loadEntries(files, 'learnings', 'learning'),
     artifacts: await loadArtifacts(files),
     indexes: {
       tasks: await loadIndex(files, 'tasks'),
@@ -153,8 +161,28 @@ export async function loadRegister(files: RegisterFiles): Promise<Register> {
       mistakes: await loadIndex(files, 'mistakes'),
       artifacts: await loadIndex(files, 'artifacts'),
       sprints: await loadIndex(files, 'sprints'),
+      learnings: await loadIndex(files, 'learnings'),
     },
   }
+}
+
+// Learnings ---------------------------------------------------------------------------------------------------
+// A learning has no status of its own. It is superseded when another learning names it in `supersedes`,
+// and that is the only place it is recorded: the old file is never edited to say so.
+
+/** The IDs that some learning supersedes. A learning that does not parse supersedes nothing. */
+export function supersededIds(reg: Pick<Register, 'learnings'>): Set<string> {
+  return new Set(reg.learnings.filter((l) => !l.error).flatMap((l) => list(l.data.supersedes)))
+}
+
+export function learningStatus(reg: Pick<Register, 'learnings'>, e: Pick<Entry, 'id'>): 'active' | 'superseded' {
+  return supersededIds(reg).has(e.id) ? 'superseded' : 'active'
+}
+
+/** The topics of a register: the first tag of each learning that parses, once each, sorted. */
+export function topicsOf(reg: Pick<Register, 'learnings'>): string[] {
+  const first = reg.learnings.filter((l) => !l.error).map((l) => list(l.data.tags)[0]).filter((t): t is string => Boolean(t))
+  return [...new Set(first)].sort()
 }
 
 type Fields = Pick<Entry, 'data'>

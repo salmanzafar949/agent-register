@@ -18,7 +18,7 @@ export class CardRefusal extends Error {
   }
 }
 
-export type PathKind = 'task' | 'memory' | 'mistake' | 'sprint' | 'artifact' | 'index' | 'history' | 'other'
+export type PathKind = 'task' | 'memory' | 'mistake' | 'sprint' | 'learning' | 'artifact' | 'index' | 'history' | 'other'
 
 /**
  * What a register path is. `tasks/<name>.md`, `memory/<name>.md`, `mistakes/<name>.md` and `sprints/<name>.md` are
@@ -26,6 +26,8 @@ export type PathKind = 'task' | 'memory' | 'mistake' | 'sprint' | 'artifact' | '
  * `history/...` is history; every other path is `other`, which is not part of a register.
  */
 export function classifyPath(path: string): { kind: PathKind; folder?: Folder; name?: string } {
+  // The contents page: the one index that is in no folder.
+  if (path === 'index') return { kind: 'index' }
   const parts = path.split('/')
   if (parts[0] === 'history') return { kind: 'history' }
   const folder = FOLDERS.find((f) => f === parts[0])
@@ -34,7 +36,7 @@ export function classifyPath(path: string): { kind: PathKind; folder?: Folder; n
   if (parts.some((p) => p === '' || p.startsWith('.'))) return { kind: 'other' }
   if (folder === 'artifacts') return parts.length >= 2 ? { kind: 'artifact', folder } : { kind: 'other' }
   if (parts.length !== 2 || !parts[1].endsWith('.md') || parts[1].length <= 3) return { kind: 'other' }
-  const kind: Record<string, PathKind> = { tasks: 'task', memory: 'memory', mistakes: 'mistake', sprints: 'sprint' }
+  const kind: Record<string, PathKind> = { tasks: 'task', memory: 'memory', mistakes: 'mistake', sprints: 'sprint', learnings: 'learning' }
   return { kind: kind[folder]!, folder, name: parts[1].slice(0, -3) }
 }
 
@@ -154,6 +156,15 @@ export function rulesFor(reg: Register, t: Entry): Rule[] {
     .filter((m) => !m.error && str(m.data.status) === 'active' && list(m.data.tags).some((x) => tags.includes(x.toLowerCase())))
     .map((m) => ({ id: m.id, rule: ruleOf(m), tags: list(m.data.tags), path: m.path }))
     .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+// L-<YYYYMMDD>-<code>-<n>, then an optional -<slug>.
+const LEARNING_NAME = /^(L-\d{8}-([a-z0-9]{1,8})-(\d+))(?:-.+)?$/
+
+/** The ID a learning file's name starts with, and the code of the person it belongs to. Undefined when the name is not a learning ID. */
+export function learningNameParts(name: string): { id: string; code: string } | undefined {
+  const m = LEARNING_NAME.exec(name)
+  return m ? { id: m[1]!, code: m[2]! } : undefined
 }
 
 // Index lines ------------------------------------------------------------------------------------------------
