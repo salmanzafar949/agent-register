@@ -16,6 +16,10 @@ holds the spec and, under `app/`, a local viewer for registers.
 - `examples/AGENTS.md`: a trimmed real-world AGENTS.md.
 - `docs/superpowers/specs/`: design specs for work in this repo.
 - `app/`: the register viewer (TypeScript, Hono on Node, server-rendered JSX).
+- `cli/`: the installer behind `npx agent-register init` (plain JavaScript, no
+  dependencies). The repo root is the npm package and reads the block and
+  templates from the files above, so nothing is copied.
+- `.claude-plugin/`: makes this repo a Claude Code plugin that ships `skills/`.
 
 ## Rules
 
@@ -27,6 +31,8 @@ holds the spec and, under `app/`, a local viewer for registers.
   `skills/register-init/workflow.md` is a copy of `WORKFLOW-BLOCK.md`.
 - Nothing in the spec, the block or the skills may require a tool, package or
   script. The convention works with folders and markdown alone.
+- Run `npm test` at the root before saying spec, block, skill or installer work
+  is done.
 - Test a skill before changing it: run a fresh agent on a scenario without the
   change, then with it.
 - Commits are authored by the repo owner. Do not add co-author, session or

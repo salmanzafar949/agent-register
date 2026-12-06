@@ -88,3 +88,14 @@ test('plugin manifests', () => {
   assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [['agent-register', './']])
   for (const s of ['agent-register', 'register-init', 'register-check']) assert.ok(exists(`skills/${s}/SKILL.md`), s)
 })
+
+test('README', async () => {
+  const readme = read('README.md')
+  assert.match(readme, /npx agent-register init/)
+  assert.match(readme, /npx github:salmanzafar949\/agent-register init/)
+  assert.match(readme, /claude plugin marketplace add salmanzafar949\/agent-register/)
+  assert.match(readme, /learnings\//)
+  assert.doesNotMatch(readme, /Nothing\s+to install/)
+  const { TOOLS } = await import('../tools.mjs')
+  for (const t of TOOLS) assert.ok(readme.includes(t.name) && readme.includes(t.docs), `README lists ${t.name} with its documentation link`)
+})
