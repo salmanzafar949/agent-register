@@ -22,6 +22,46 @@ export class ActiveSprintError extends Error {}
 
 export const INDEX_HEADER =
   "# One line per entry, never details. Edit only your own task's lines.\n# id | title | status | last updated | path\n"
+/**
+ * The contents page `.register/index`, up to and including its "## Topics" heading. The same text as
+ * `templates/contents.md` at the repository root; a test keeps the two in step.
+ */
+export const CONTENTS_HEADER = `# Register contents
+
+- [Tasks](tasks/index): what is being done, and by whom
+- [Learnings](learnings/index): what is known about this project
+- [Mistakes](mistakes/index): what went wrong, and the rule that prevents it
+- [Memory](memory/index): what happened on each task
+- [Artifacts](artifacts/index): what each task produced
+- [Sprints](sprints/index): which tasks are planned for when
+
+## Topics
+`
+const TOPICS_HEADING = '## Topics'
+
+/**
+ * The contents page for these topics. Every line of `existing` above its "## Topics" heading is
+ * kept, so what a person wrote there stays; the topic lines are replaced. With no page, or an empty
+ * one, the fixed part is `CONTENTS_HEADER`.
+ */
+export function contentsText(existing: string | undefined, topics: string[]): string {
+  const lines = (existing ?? '').replace(/\r\n/g, '\n').split('\n')
+  const at = lines.findIndex((l) => l.trim() === TOPICS_HEADING)
+  let head: string
+  if (!existing?.trim()) head = CONTENTS_HEADER
+  else if (at >= 0) head = `${lines.slice(0, at).join('\n')}\n${TOPICS_HEADING}\n`
+  else head = `${existing.replace(/\r\n/g, '\n').replace(/\n*$/, '')}\n\n${TOPICS_HEADING}\n`
+  return head + topics.map((t) => `- ${oneLine(t)}\n`).join('')
+}
+
+/** The topics a contents page lists: the "- " lines under its "## Topics" heading. */
+export function topicsIn(contents: string): string[] {
+  const lines = contents.replace(/\r\n/g, '\n').split('\n')
+  const at = lines.findIndex((l) => l.trim() === TOPICS_HEADING)
+  if (at < 0) return []
+  return lines.slice(at + 1).filter((l) => l.startsWith('- ')).map((l) => l.slice(2).trim()).filter(Boolean)
+}
+
 export const MISTAKE_STATUSES = ['active', 'superseded', 'promoted']
 export const MISTAKE_BODY =
   '## What happened\n\n## How it was caught\n\n## Root cause\n\n## Fix\n\n## Rule for next time\n'

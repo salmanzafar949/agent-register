@@ -146,6 +146,13 @@ describe('diffSnapshots', () => {
     ])
   })
 
+  it('says nothing when a task starts listing a learning', async () => {
+    const added = await after((_fx, read, write) => {
+      write(TASK_FILE, read(TASK_FILE).replace(/\n---\n/, '\nlearnings: [learnings/L-20261206-sz-1-x.md]\n---\n'))
+    })
+    expect(added).toEqual([])
+  })
+
   it('explains an edit to a mistake the task already had', async () => {
     expect(await swap(MISTAKE_FILE, 'status: active', 'status: promoted')).toEqual([
       { task: TASK_ID, type: 'mistake', actor: 'codex/sz', data: { mistake: MISTAKE_ID, status: 'promoted', edited: true } },

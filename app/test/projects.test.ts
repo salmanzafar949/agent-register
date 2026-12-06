@@ -6,6 +6,7 @@ import {
   addProject, configFile, expandPath, hasRegister, initRegister, loadConfig, removeProject, setIdentity,
 } from '../src/projects'
 import { makeProject, tempDir } from './helpers'
+import { CONTENTS_HEADER } from '../src/core/write'
 
 beforeEach(() => {
   process.env.AGENT_REGISTER_HOME = tempDir()
@@ -64,6 +65,15 @@ describe('projects', () => {
     for (const f of ['tasks', 'artifacts', 'memory', 'mistakes', 'sprints', 'learnings']) {
       expect(fs.readFileSync(path.join(dir, '.register', f, 'index'), 'utf8')).toContain('# id | title | status | last updated | path')
     }
+  })
+
+  it('writes the contents page, and leaves one that is there alone', () => {
+    const dir = tempDir()
+    initRegister(dir)
+    expect(fs.readFileSync(path.join(dir, '.register', 'index'), 'utf8')).toBe(CONTENTS_HEADER)
+    fs.writeFileSync(path.join(dir, '.register', 'index'), '# Mine\n')
+    initRegister(dir)
+    expect(fs.readFileSync(path.join(dir, '.register', 'index'), 'utf8')).toBe('# Mine\n')
   })
 
   it('does not overwrite an existing index', () => {

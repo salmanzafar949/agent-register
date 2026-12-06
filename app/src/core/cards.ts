@@ -7,9 +7,9 @@ import { CLAIM_TTL_MS, claimState, lastActivity } from './health'
 import { type IndexLine, list, oneLine, parseDoc, parseIndex, str } from './parse'
 import {
   type Entry, FOLDERS, type Folder, type Kind, REQUIRED, type Register, SPRINT_STATUSES, TASK_STATUSES, blockedByParent, effectiveSprint,
-  loadRegister, memoryOf, parentOf, ruleOf, statusOf, titleOf,
+  learningStatus, loadRegister, memoryOf, parentOf, ruleOf, statusOf, titleOf, topicsOf,
 } from './register'
-import { INDEX_HEADER, MISTAKE_STATUSES, upsertIndexLine } from './write'
+import { INDEX_HEADER, MISTAKE_STATUSES, contentsText, upsertIndexLine } from './write'
 
 /** A refusal with a stable `code`, an HTTP-like `status`, and what to tell the caller (`extra`). */
 export class CardRefusal extends Error {
@@ -182,6 +182,12 @@ function indexLineFor(reg: Register, e: Entry, today: string): IndexLine {
     }
     case 'mistake':
       return { id: e.id, title: titleOf(e), status: `${status} [${list(e.data.tags).join(', ')}]`, updated: str(e.data.date) || today, path: e.path }
+    case 'learning': {
+      // The status is worked out from the other learnings. The line of one that replaces others says which.
+      const replaces = list(e.data.supersedes)
+      const tail = replaces.length ? ` supersedes ${replaces.join(', ')}` : ''
+      return { id: e.id, title: titleOf(e), status: `${learningStatus(reg, e)} [${list(e.data.tags).join(', ')}]${tail}`, updated: str(e.data.date) || today, path: e.path }
+    }
     default:
       return { id: e.id, title: titleOf(e), status, updated: today, path: e.path }
   }
@@ -198,6 +204,7 @@ export async function refreshIndexFor(files: RegisterFiles, paths: string[], tod
   const reg = await loadRegister(files)
   for (const path of [...new Set(paths)].sort()) {
     const k = classifyPath(path)
+    // Learnings are done together below: a change to one can change the status of another.
     if (!k.folder || !['task', 'memory', 'mistake', 'sprint', 'artifact'].includes(k.kind)) continue
     const folder = k.folder
     const rel = `${folder}/index`
@@ -225,6 +232,29 @@ export async function refreshIndexFor(files: RegisterFiles, paths: string[], tod
     const same = have && have.title === want.title && have.status === want.status && have.path === want.path && (entry.kind === 'sprint' || have.updated === want.updated)
     if (!same) await upsertIndexLine(files, folder, want)
   }
+  if (paths.some((p) => classifyPath(p).kind === 'learning')) await refreshLearnings(files, reg, today)
+}
+
+/**
+ * Bring `learnings/index` and the contents page up to date with the learning files. Every learning's
+ * line is checked, not only the changed one, because a learning becomes superseded when another names it.
+ * The contents page is written when the register has a learning or already has the page.
+ */
+async function refreshLearnings(files: RegisterFiles, reg: Register, today: string): Promise<void> {
+  const rel = 'learnings/index'
+  const raw = await readTextIfExists(files, rel)
+  if (raw !== undefined) await removeLines(files, rel, raw, (l) => !reg.learnings.some((e) => e.path === l.path))
+  for (const entry of reg.learnings) {
+    if (entry.error) continue
+    const want = clean(indexLineFor(reg, entry, today))
+    const have = parseIndex((await readTextIfExists(files, rel)) ?? '').find((l) => l.id === want.id)
+    const same = have && have.title === want.title && have.status === want.status && have.path === want.path && have.updated === want.updated
+    if (!same) await upsertIndexLine(files, 'learnings', want)
+  }
+  const page = await readTextIfExists(files, 'index')
+  if (reg.learnings.length === 0 && page === undefined) return
+  const text = contentsText(page, topicsOf(reg))
+  if (text !== page) await files.write('index', text)
 }
 
 async function removeLines(files: RegisterFiles, rel: string, raw: string, drop: (l: IndexLine) => boolean): Promise<void> {

@@ -5,6 +5,7 @@ import {
   CardRefusal, checkEntryText, checkTake, classifyPath, learningNameParts, pickNext, refreshIndexFor, rulesFor, taskNameParts,
 } from '../src/core/cards'
 import { loadRegister } from '../src/core/register'
+import { CONTENTS_HEADER, INDEX_HEADER } from '../src/core/write'
 import { BACKENDS, HEADER, makeFx } from './helpers'
 import { learningFile, memoryFile, mistakeFile, register, sprintFile, taskPath } from './cards-helpers'
 
@@ -127,5 +128,74 @@ describe.each(BACKENDS)('card decisions over a register (%s)', (backend) => {
     await refreshIndexFor(fx.files, [`artifacts/${id(1)}/r.md`, `memory/${id(2)}.md`], '2026-10-09')
     expect(await fx.read('artifacts/index')).toBe(HEADER)
     expect(await fx.read('memory/index')).not.toContain(id(2))
+  })
+
+  describe('refreshIndexFor and learnings', () => {
+    const [A, B, C] = ['L-20261206-sz-1', 'L-20261210-ak-1', 'L-20261211-sz-1']
+    const pA = `learnings/${A}-tokens.md`, pB = `learnings/${B}-tokens.md`, pC = `learnings/${C}-node.md`
+    const lineA = (status: string) => `- ${A} | Tokens rotate hourly. | ${status} | 2026-12-06 | ${pA}\n`
+    const lineB = `- ${B} | Tokens rotate every 15 minutes. | active [auth] supersedes ${A} | 2026-12-10 | ${pB}\n`
+
+    it('writes a learning line, marks the one it supersedes, and keeps the contents page topics', async () => {
+      const { fx } = await make([{ id: id(1) }])
+      await fx.put(pA, learningFile(A, id(1), ['auth', 'tokens'], 'Tokens rotate hourly.'))
+      await refreshIndexFor(fx.files, [pA], '2026-12-06')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + lineA('active [auth, tokens]'))
+      expect(await fx.read('index')).toBe(CONTENTS_HEADER + '- auth\n')
+
+      // B supersedes A. Only B's path is passed: A's line still becomes right.
+      await fx.put(pB, learningFile(B, id(1), ['auth'], 'Tokens rotate every 15 minutes.', [A], '2026-12-10'))
+      await refreshIndexFor(fx.files, [pB], '2026-12-10')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + lineA('superseded [auth, tokens]') + lineB)
+      expect(await fx.read(pA)).toBe(learningFile(A, id(1), ['auth', 'tokens'], 'Tokens rotate hourly.'))
+
+      // Nothing changed: nothing is written.
+      const rev = fx.files.revisions ? await fx.files.currentRev() : 0
+      await refreshIndexFor(fx.files, [pA, pB], '2026-12-31')
+      if (fx.files.revisions) expect(await fx.files.currentRev()).toBe(rev)
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + lineA('superseded [auth, tokens]') + lineB)
+
+      // B is deleted: its line goes and A is active again.
+      await fx.remove(pB)
+      await refreshIndexFor(fx.files, [pB], '2026-12-11')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + lineA('active [auth, tokens]'))
+      expect(await fx.read('index')).toBe(CONTENTS_HEADER + '- auth\n')
+
+      // A is deleted too: the index is empty and so are the topics.
+      await fx.remove(pA)
+      await refreshIndexFor(fx.files, [pA], '2026-12-11')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER)
+      expect(await fx.read('index')).toBe(CONTENTS_HEADER)
+    })
+
+    it('a learning with no tags gets "active []" and no topic; supersedes written as one value is one ID', async () => {
+      const { fx } = await make([{ id: id(1) }])
+      await fx.put(pC, learningFile(C, id(1), [], 'The build needs Node 20.', A, '2026-12-11'))
+      await refreshIndexFor(fx.files, [pC], '2026-12-11')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + `- ${C} | The build needs Node 20. | active [] supersedes ${A} | 2026-12-11 | ${pC}\n`)
+      expect(await fx.read('index')).toBe(CONTENTS_HEADER)
+    })
+
+    it('keeps what a person wrote above "## Topics" on the contents page', async () => {
+      const { fx } = await make([{ id: id(1) }], { index: '# Our register\n\nNotes by hand.\n\n## Topics\n- stale\n' })
+      await fx.put(pA, learningFile(A, id(1), ['auth'], 'Tokens rotate hourly.'))
+      await refreshIndexFor(fx.files, [pA], '2026-12-06')
+      expect(await fx.read('index')).toBe('# Our register\n\nNotes by hand.\n\n## Topics\n- auth\n')
+    })
+
+    it('does not create a contents page for a register with no learnings', async () => {
+      const { fx } = await make([{ id: id(1) }])
+      await refreshIndexFor(fx.files, [taskPath(id(1), 'card'), 'learnings/gone.md'], '2026-12-06')
+      expect(await fx.has('index')).toBe(false)
+      expect(await fx.has('learnings/index')).toBe(false)
+    })
+
+    it('leaves a learning that does not parse out of the index, and it supersedes nothing', async () => {
+      const { fx } = await make([{ id: id(1) }])
+      await fx.put(pA, learningFile(A, id(1), ['auth'], 'Tokens rotate hourly.'))
+      await fx.put(pB, `---\nid: ${B}\nsupersedes: [${A}]\n---\n## What is true\nNo task.\n`)
+      await refreshIndexFor(fx.files, [pA, pB], '2026-12-06')
+      expect(await fx.read('learnings/index')).toBe(INDEX_HEADER + `- ${A} | Tokens rotate hourly. | active [auth] | 2026-12-06 | ${pA}\n`)
+    })
   })
 })

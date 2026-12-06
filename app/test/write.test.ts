@@ -9,7 +9,7 @@ import { childrenOf, loadRegister, priorityOf, sprintOf } from '../src/core/regi
 import {
   ActiveSprintError, BlockedByParentError, NotFoundError, StaleError, UnfinishedChildrenError, addChild, claimTask,
   createMistake, createSprint, createTask, hashOf, releaseTask, saveMemory, setBody, setFrontMatter, setTaskPriority,
-  moveTask, setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine,
+  moveTask, setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine, CONTENTS_HEADER, contentsText,
 } from '../src/core/write'
 import {
   CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
@@ -754,5 +754,31 @@ describe.each(BACKENDS)('concurrent and racing writes on %s', (backend) => {
     const warnings = await files.exclusive(async () => (await checkHealth(await loadRegister(files), { now: new Date() })).map((w) => w.kind))
     await writes
     expect(warnings).toEqual([])
+  })
+})
+
+describe('the contents page', () => {
+  it('has the same text as the template the installer and the spec use', () => {
+    expect(CONTENTS_HEADER).toBe(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'templates', 'contents.md'), 'utf8'))
+    expect(CONTENTS_HEADER.endsWith('\n## Topics\n')).toBe(true)
+  })
+
+  it('is the fixed part, then one line per topic', () => {
+    expect(contentsText(undefined, ['auth', 'deploy'])).toBe(CONTENTS_HEADER + '- auth\n- deploy\n')
+    expect(contentsText(undefined, [])).toBe(CONTENTS_HEADER)
+  })
+
+  it('keeps every line above "## Topics" of a page that is there, and replaces the topics', () => {
+    expect(contentsText('# Our register\n\nNotes by hand.\n\n## Topics\n- old\n- older\n', ['auth'])).toBe('# Our register\n\nNotes by hand.\n\n## Topics\n- auth\n')
+    expect(contentsText('# Mine\r\n\r\n## Topics\r\n- old\r\n', ['auth'])).toBe('# Mine\n\n## Topics\n- auth\n')
+  })
+
+  it('adds the heading to a page that has none, and gives an empty page the fixed part', () => {
+    expect(contentsText('# No topics heading\n', ['auth'])).toBe('# No topics heading\n\n## Topics\n- auth\n')
+    expect(contentsText('', ['auth'])).toBe(CONTENTS_HEADER + '- auth\n')
+  })
+
+  it('never lets a topic break the page: line breaks and pipes are removed', () => {
+    expect(contentsText(undefined, ['a\nb'])).toBe(CONTENTS_HEADER + '- a b\n')
   })
 })

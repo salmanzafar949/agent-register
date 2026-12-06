@@ -19,7 +19,7 @@ export async function search(reg: Register, query: string, limit = 200): Promise
     }
     return false
   }
-  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints]) {
+  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints, ...reg.learnings]) {
     if (scan(e.path, e.raw)) return hits
   }
   for (const a of reg.artifacts) {

@@ -5,7 +5,7 @@ import { writeAtomic } from './core/disk-files'
 import { INITIALS, initialsFrom, slugify } from './core/ids'
 import { registerRoot, resolveInside } from './core/paths'
 import { FOLDERS } from './core/register'
-import { INDEX_HEADER } from './core/write'
+import { CONTENTS_HEADER, INDEX_HEADER } from './core/write'
 
 export interface Project { id: string; name: string; path: string }
 export interface Config { initials: string; name: string; projects: Project[] }
@@ -66,7 +66,7 @@ export function hasRegister(projectPath: string): boolean {
   return isDirectory(registerRoot(projectPath))
 }
 
-/** Create the four folders and their index files. An index that is already there is left alone. */
+/** Create the folders, their index files and the contents page. A file that is already there is left alone. */
 export function initRegister(projectPath: string): void {
   const root = registerRoot(projectPath)
   fs.mkdirSync(root, { recursive: true })
@@ -75,6 +75,8 @@ export function initRegister(projectPath: string): void {
     fs.mkdirSync(path.dirname(index), { recursive: true })
     if (!fs.existsSync(index)) fs.writeFileSync(index, INDEX_HEADER)
   }
+  const contents = resolveInside(root, 'index')
+  if (!fs.existsSync(contents)) fs.writeFileSync(contents, CONTENTS_HEADER)
 }
 
 /** Check a name and folder for a new project against the list, without saving. Throws an Error with a message for the user. */

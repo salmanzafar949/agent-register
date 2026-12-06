@@ -26,7 +26,7 @@ export type Snapshot = Record<string, TaskPrint>
 export interface Change { task: string; type: EventType; actor: string; data: Record<string, unknown> }
 
 // Fields that say nothing on their own (`updated`), or that have an event type of their own.
-const QUIET = new Set(['id', 'updated', 'claimed_by', 'claimed_at', 'sprint', 'mistakes'])
+const QUIET = new Set(['id', 'updated', 'claimed_by', 'claimed_at', 'sprint', 'mistakes', 'learnings'])
 
 function valueOf(v: unknown): FieldValue {
   if (Array.isArray(v)) {

@@ -1,8 +1,10 @@
+import { readTextIfExists } from './files'
 import { type IndexLine, list, oneLine, statusWord, str } from './parse'
 import {
   type Entry, FOLDERS, type Folder, type Register, UNFINISHED_STATUSES, fileChildrenOf, memoryOf, parentOf, ruleOf, sprintOf,
-  statusOf, titleOf,
+  statusOf, titleOf, topicsOf,
 } from './register'
+import { topicsIn } from './write'
 
 export const CLAIM_TTL_MS = 4 * 60 * 60 * 1000
 export const STALE_COMMITS = 20
@@ -58,11 +60,13 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
   const mistakeIds = new Set(reg.mistakes.map((m) => m.id))
   const sprintIds = new Set(reg.sprints.map((s) => s.id))
 
-  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints]) {
+  const learningIds = new Set(reg.learnings.map((l) => l.id))
+
+  for (const e of [...reg.tasks, ...reg.memory, ...reg.mistakes, ...reg.sprints, ...reg.learnings]) {
     if (e.error) add('malformed', e.path, e.error)
   }
 
-  for (const entries of [reg.tasks, reg.memory, reg.mistakes, reg.sprints]) {
+  for (const entries of [reg.tasks, reg.memory, reg.mistakes, reg.sprints, reg.learnings]) {
     for (const [id, files] of repeated(entries, (e) => e.id)) {
       add('duplicate-id', id, `${files.map((f) => f.path).join(' and ')} carry the same ID`)
     }
@@ -97,6 +101,11 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
         add('broken-link', t.id, `mistake ${item} does not exist`)
       }
     }
+    for (const item of list(t.data.learnings)) {
+      if (!reg.learnings.some((l) => names(item, l)) && !(await exists(item))) {
+        add('broken-link', t.id, `learning ${item} does not exist`)
+      }
+    }
     const parent = parentOf(t)
     if (parent && !taskOf.has(parent)) add('broken-link', t.id, `parent ${parent} does not exist`)
     const sprint = sprintOf(t)
@@ -128,6 +137,20 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
     if (sup && !mistakeIds.has(sup)) add('broken-link', m.id, `superseded_by ${sup} does not exist`)
     if (str(m.data.status) === 'active' && !ruleOf(m)) {
       add('empty-rule', m.id, 'Active, with nothing under "Rule for next time"')
+    }
+  }
+
+  // A learning links to its task both ways. Whether it is superseded is not checked against its
+  // own index line: only the newer learning records that, and marking the old line is optional.
+  for (const l of reg.learnings) {
+    if (l.error) continue
+    const task = taskOf.get(str(l.data.task))
+    if (!task) add('broken-link', l.id, `task ${str(l.data.task)} does not exist`)
+    else if (!task.error && !list(task.data.learnings).some((item) => names(item, l))) {
+      add('one-way-link', l.id, `Task ${task.id} does not list ${l.path} in its learnings`)
+    }
+    for (const old of list(l.data.supersedes)) {
+      if (!learningIds.has(old)) add('broken-link', l.id, `supersedes ${old}, which does not exist`)
     }
   }
 
@@ -200,6 +223,33 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
       ['status', statusWord(line.status), str(m.data.status)],
       ['date', line.updated, str(m.data.date)],
     ])
+  }
+
+  // A learning's index line carries its date, and names what it supersedes.
+  for (const l of reg.learnings) {
+    compare('learnings', l, (line) => {
+      const replaces = list(l.data.supersedes)
+      const said = (line.status.split(' supersedes ')[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+      const missing = replaces.some((id) => !said.includes(id))
+      return [
+        ['date', line.updated, str(l.data.date)],
+        ['supersedes', missing ? said.join(', ') || 'nothing' : '', missing ? replaces.join(', ') : ''],
+      ]
+    })
+  }
+
+  // The contents page lists the topics: the first tag of each learning. It is checked only when it
+  // is there, and only when every learning parses, since a broken one has no topic to count.
+  const page = await readTextIfExists(reg.files, 'index')
+  if (page !== undefined && !reg.learnings.some((l) => l.error)) {
+    const want = topicsOf(reg)
+    const have = topicsIn(page)
+    const missing = want.filter((t) => !have.includes(t))
+    const extra = have.filter((t) => !want.includes(t))
+    if (missing.length || extra.length) {
+      const parts = [missing.length ? `missing ${missing.join(', ')}` : '', extra.length ? `lists ${extra.join(', ')}, which no learning has` : ''].filter(Boolean)
+      add('index-out-of-date', 'index', `Topics on the contents page: ${parts.join('; ')}`)
+    }
   }
 
   return out

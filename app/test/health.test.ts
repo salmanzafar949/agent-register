@@ -10,6 +10,8 @@ import {
   addChild, claimTask, createMistake, createSprint, createTask, saveMemory, setTaskPriority, setTaskSprint, updateMistake,
   updateSprint, updateTask,
 } from '../src/core/write'
+import { learningFile } from './cards-helpers'
+import { CONTENTS_HEADER } from '../src/core/write'
 import {
   CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
   BACKENDS, type Backend, type Fx, fixtureV3, makeFx, tempDir,
@@ -27,6 +29,73 @@ const details = async (files: Record<string, string>) =>
   (await checkHealth(await loadRegister(makeFx(backend, files).files), { now: new Date() })).map((w) => `${w.kind}:${w.where}:${w.detail}`)
 
 describe('checkHealth', () => {
+  describe('learnings', () => {
+    const [A, B] = ['L-20261206-sz-1', 'L-20261210-ak-1']
+    const pA = `learnings/${A}-tokens.md`, pB = `learnings/${B}-tokens.md`
+    const line = (id: string, status: string, date: string, p: string) => `- ${id} | Tokens rotate. | ${status} | ${date} | ${p}\n`
+    /** The healthy fixture plus learning A (and B superseding it when asked), every link and index in step. */
+    const withLearnings = (opts: { b?: boolean; change?: (f: Record<string, string>) => void } = {}): Record<string, string> => {
+      const f = fixture()
+      const paths = opts.b ? [pA, pB] : [pA]
+      f[TASK_FILE] = f[TASK_FILE].replace(/\n---\n/, `\nlearnings: [${paths.join(', ')}]\n---\n`)
+      f[pA] = learningFile(A, TASK_ID, ['auth'], 'Tokens rotate.')
+      f['learnings/index'] = HEADER + line(A, 'active [auth]', '2026-12-06', pA)
+      if (opts.b) {
+        f[pB] = learningFile(B, TASK_ID, ['auth'], 'Tokens rotate.', [A], '2026-12-10')
+        f['learnings/index'] += line(B, `active [auth] supersedes ${A}`, '2026-12-10', pB)
+      }
+      f.index = CONTENTS_HEADER + '- auth\n'
+      opts.change?.(f)
+      return f
+    }
+    const kindsFor = (f: Record<string, string>) => kinds(makeFx(backend, f).files)
+
+    it('reports nothing for a register whose learnings are in step', async () => {
+      expect(await kindsFor(withLearnings())).toEqual([])
+      expect(await kindsFor(withLearnings({ b: true }))).toEqual([])
+    })
+
+    it('does not mind a superseded learning whose index line still says active, or one that says superseded', async () => {
+      const f = withLearnings({ b: true })
+      expect(f['learnings/index']).toContain(`${A} | Tokens rotate. | active [auth]`)
+      expect(await kindsFor(f)).toEqual([])
+      f['learnings/index'] = f['learnings/index'].replace(`${A} | Tokens rotate. | active [auth]`, `${A} | Tokens rotate. | superseded [auth]`)
+      expect(await kindsFor(f)).toEqual([])
+    })
+
+    it('does not mind a register with learnings and no contents page', async () => {
+      expect(await kindsFor(withLearnings({ change: (f) => { delete f.index } }))).toEqual([])
+    })
+
+    it.each([
+      ['a learning whose task does not exist', (f: Record<string, string>) => { f[pA] = f[pA].replace(`task: ${TASK_ID}`, 'task: T-none') }, [`broken-link:${A}`]],
+      ['a task that does not list the learning', (f: Record<string, string>) => { f[TASK_FILE] = f[TASK_FILE].replace(`learnings: [${pA}]`, 'learnings: []') }, [`one-way-link:${A}`]],
+      ['a task that lists a learning that is not there', (f: Record<string, string>) => { f[TASK_FILE] = f[TASK_FILE].replace(`learnings: [${pA}]`, `learnings: [${pA}, learnings/L-gone.md]`) }, [`broken-link:${TASK_ID}`]],
+      ['a learning that supersedes one that is not there', (f: Record<string, string>) => { f[pA] = f[pA].replace('supersedes: []', 'supersedes: [L-20200101-zz-9]'); f['learnings/index'] = f['learnings/index'].replace('active [auth]', 'active [auth] supersedes L-20200101-zz-9') }, [`broken-link:${A}`]],
+      ['a learning with no index line', (f: Record<string, string>) => { f['learnings/index'] = HEADER }, [`not-indexed:${pA}`]],
+      ['an index line whose file is gone', (f: Record<string, string>) => { f['learnings/index'] += line('L-20261201-sz-9', 'active [auth]', '2026-12-01', 'learnings/L-20261201-sz-9-x.md') }, ['missing-file:learnings/index']],
+      ['an index date that differs from the file', (f: Record<string, string>) => { f['learnings/index'] = f['learnings/index'].replace('2026-12-06', '2026-12-01') }, [`index-out-of-date:${A}`]],
+      ['a contents page without the learning\'s topic', (f: Record<string, string>) => { f.index = CONTENTS_HEADER }, ['index-out-of-date:index']],
+      ['a contents page with a topic no learning has', (f: Record<string, string>) => { f.index = CONTENTS_HEADER + '- auth\n- ghosts\n' }, ['index-out-of-date:index']],
+      ['a learning with no task field', (f: Record<string, string>) => { f[pA] = f[pA].replace(`task: ${TASK_ID}\n`, '') }, [`malformed:${pA}`]],
+    ])('flags %s', async (_name, change, expected) => {
+      expect(await kindsFor(withLearnings({ change }))).toEqual(expected)
+    })
+
+    it('flags a superseding learning whose index line does not say so', async () => {
+      const f = withLearnings({ b: true })
+      f['learnings/index'] = f['learnings/index'].replace(` supersedes ${A}`, '')
+      expect(await kindsFor(f)).toEqual([`index-out-of-date:${B}`])
+    })
+
+    it('flags two learnings with one ID', async () => {
+      const f = withLearnings()
+      f[`learnings/${A}-again.md`] = f[pA]
+      f['learnings/index'] += line(A, 'active [auth]', '2026-12-06', `learnings/${A}-again.md`)
+      expect((await kindsFor(f)).filter((k) => k.startsWith('duplicate-id'))).toContain(`duplicate-id:${A}`)
+    })
+  })
+
   it('reports nothing for a healthy register', async () => {
     const fx = makeFx(backend, fixture())
     expect(await kinds(fx.files)).toEqual([])
