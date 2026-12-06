@@ -6,7 +6,13 @@ description: Use when asked to set up, add, install or adopt Agent Register in a
 # Setting up Agent Register
 
 If `.register/` already exists, stop: do not overwrite it. Add only what is
-missing below, and offer to run the register-check skill.
+missing below, and offer to run the register-check skill. A register made before
+learnings existed lacks `.register/learnings` and `.register/index`: add those
+two, and tell the user the block in `AGENTS.md` needs replacing with
+[block.md](block.md) before agents will use them.
+
+Someone with Node can do all of this with one command, `npx agent-register init`.
+It is a shortcut for the steps below and is never required.
 
 ## Ask first, if not already told
 
@@ -19,7 +25,7 @@ missing below, and offer to run the register-check skill.
 
 ## Steps
 
-1. Create the five folders, each with an `index` file holding exactly these two
+1. Create the six folders, each with an `index` file holding exactly these two
    lines:
 
    ```
@@ -28,8 +34,23 @@ missing below, and offer to run the register-check skill.
    ```
 
    The folders are `.register/tasks`, `.register/artifacts`, `.register/memory`,
-   `.register/mistakes` and `.register/sprints`. Do not create
-   `.register/history`: tools create it when they first write to it.
+   `.register/mistakes`, `.register/learnings` and `.register/sprints`. Do not
+   create `.register/history`: tools create it when they first write to it.
+
+   Then create the contents page `.register/index` with exactly this text:
+
+   ```markdown
+   # Register contents
+
+   - [Tasks](tasks/index): what is being done, and by whom
+   - [Learnings](learnings/index): what is known about this project
+   - [Mistakes](mistakes/index): what went wrong, and the rule that prevents it
+   - [Memory](memory/index): what happened on each task
+   - [Artifacts](artifacts/index): what each task produced
+   - [Sprints](sprints/index): which tasks are planned for when
+
+   ## Topics
+   ```
 
 2. Add the block in [block.md](block.md) to the end of `AGENTS.md`, word for word.
    Create `AGENTS.md` if there is none. Replace the last two lines with the real
@@ -87,7 +108,8 @@ what changes in a linked project.
 
 Open each of these and confirm it, one at a time:
 
-- `.register/` has five folders, each with an `index` holding the two header lines.
+- `.register/` has six folders, each with an `index` holding the two header lines,
+  and the contents page `.register/index`.
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).
@@ -97,7 +119,8 @@ Open each of these and confirm it, one at a time:
 
 ## Do not
 
-- Create example tasks, memory, mistakes or sprints. The register starts empty.
+- Create example tasks, memory, mistakes, learnings or sprints. The register
+  starts empty.
 - Reword the block. Agents on other tools rely on the same text.
 - Add any tool, package or script. The register is folders and markdown. On the
   team path the user installs `register`; you only run it.

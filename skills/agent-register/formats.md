@@ -7,6 +7,7 @@
 | Task | `T-<YYYYMMDD>-<initials>-<n>` | `T-20261001-sz-1` |
 | Child task | `<parent id>.<n>` | `T-20261001-sz-1.1` |
 | Mistake | `M-<YYYYMMDD>-<initials>-<n>` | `M-20260928-ak-1` |
+| Learning | `L-<YYYYMMDD>-<initials>-<n>` | `L-20261206-sz-1` |
 | Sprint | `S-<YYYYMMDD>-<n>` | `S-20261006-1` |
 
 `<initials>` come from AGENTS.md (with a server, the code the server gave the person). `<n>` is one more than the highest number in the
@@ -29,11 +30,13 @@ One line per entry in each folder's `index`. `history/` has no index. No field c
 | `memory/index` | the task title | the agent that last wrote it |
 | `artifacts/index` | the file name | the file type |
 | `mistakes/index` | the rule in one sentence | the status, then the tags: `active [auth, e2e]` |
+| `learnings/index` | the learning in one sentence | `active` or `superseded`, then the tags, then `supersedes <ids>` on a line that replaces others |
 | `sprints/index` | the sprint name | `planned`, `active` or `closed` |
 
 ```
 - T-20261001-sz-1 | Flaky e2e login test | in progress (codex/sz) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
 - M-20260928-ak-1 | Refresh the token before every e2e login, not once per suite | active [auth, e2e] | 2026-09-28 | mistakes/M-20260928-ak-1-token-expiry.md
+- L-20261210-ak-1 | Access tokens rotate every 15 minutes since the December change | active [auth, tokens] supersedes L-20261206-sz-1 | 2026-12-10 | learnings/L-20261210-ak-1-tokens-rotate-15-min.md
 ```
 
 ## Task: `tasks/<id>-<slug>.md`
@@ -52,6 +55,7 @@ sprint: S-20261006-1       # optional; none means backlog
 memory: memory/T-20261001-sz-1.md
 artifacts: [artifacts/T-20261001-sz-1/retry-report.md]
 mistakes: []
+learnings: []              # optional: paths of the learnings this task produced
 ---
 ## Goal
 What done looks like.
@@ -131,6 +135,44 @@ promoted_to:                # where the rule now lives: AGENTS.md, a test, a lin
 ## Root cause
 ## Fix
 ## Rule for next time
+```
+
+## Learning: `learnings/<id>-<slug>.md`
+
+Optional. One thing that is true about the project. Only its author (the same
+initials as in the ID) edits it; anyone else writes a new one that supersedes it.
+See [learnings.md](learnings.md).
+
+```markdown
+---
+id: L-20261206-sz-1
+task: T-20261206-sz-1        # the task that taught it; always your own task
+tags: [auth, tokens]         # the first tag is the topic
+date: 2026-12-06             # the day it was last changed
+supersedes: []               # ids of learnings this one replaces
+related: []                  # paths of mistakes and other learnings
+---
+## What is true
+Access tokens rotate every hour, so a job longer than that must refresh.
+
+## How we know
+## See also
+- [Token expiry mistake](../mistakes/M-20260928-ak-1-token-expiry.md)
+```
+
+There is no `status` field. A learning is superseded when another learning names
+it in `supersedes`; the old file is never edited to say so.
+
+## Contents page: `.register/index`
+
+Optional. Links to each folder's index, then one line per topic under
+`## Topics`, holding only the tag. A topic is the first tag of a learning. Add a
+line when you first use a new topic; change no other line.
+
+```markdown
+## Topics
+- auth
+- deploy
 ```
 
 ## Sprint: `sprints/<id>-<slug>.md`

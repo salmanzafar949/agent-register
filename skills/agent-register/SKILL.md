@@ -11,7 +11,7 @@ did not write there is gone when this session ends.
 A task is any request that changes files or produces something someone will use.
 A question or a discussion needs no entry.
 
-## Start: three reads and two writes, before you open any source file
+## Start: four reads and two writes, before you open any source file
 
 A user in a hurry does not change this. It takes a minute, and a rule you did not
 read can make the whole task wrong.
@@ -33,10 +33,14 @@ If `.register/.link.json` exists, this project is linked to a team server: read
    your task is a rule you must follow. Lines marked `superseded` or `promoted`
    are not; skip them even when their tags match. If a line has no rule in it,
    open the file and read "Rule for next time".
+4. `.register/learnings/index`, if the folder exists. Every `active` line that
+   shares a tag with your task is something already known about the project: use
+   it. Skip a line whose ID another line names after `supersedes`. Open the file
+   when the line is not enough.
 
 **Write**
 
-4. The claim, in the task file. Look at `claimed_by` first:
+5. The claim, in the task file. Look at `claimed_by` first:
 
    | `claimed_by` is | Do |
    | --- | --- |
@@ -49,14 +53,15 @@ If `.register/.link.json` exists, this project is linked to a team server: read
    refuses your claim before you have done any work. If the sync restores the file
    and writes `SYNC-NOTES.md`, someone else holds the card: pick another task.
 
-5. A start line, added at the end of the memory file's `## Done` section:
+6. A start line, added at the end of the memory file's `## Done` section:
 
    ```
-   - 2026-10-05 claude-code/sz started. Took over from codex/sz, whose claim of 2026-10-02 had expired. Rules loaded: M-20260926-ak-1.
+   - 2026-10-05 claude-code/sz started. Took over from codex/sz, whose claim of 2026-10-02 had expired. Rules loaded: M-20260926-ak-1. Learnings read: L-20261120-ak-1.
    ```
 
-   It always has the date, who you are and `Rules loaded:` with the ID of every
-   rule from step 3, or `none`. The "Took over" sentence is there only when you
+   It always has the date, who you are, `Rules loaded:` with the ID of every
+   rule from step 3, and `Learnings read:` with the ID of every learning from
+   step 4, each or `none`. The "Took over" sentence is there only when you
    took a claim over.
 
 Now open the source files.
@@ -80,23 +85,30 @@ Now open the source files.
 - **When something goes wrong, record it then,** not at the end. If you had to
   undo or redo an edit because of something the repository did not tell you, that
   is a mistake entry: [mistakes.md](mistakes.md).
+- **A learning you read that turns out wrong is not yours to edit.** Write a new
+  one that supersedes it: [learnings.md](learnings.md).
 
 ## Finish
 
-1. Task file: set `status`, list `artifacts` and `mistakes`. Do not empty the
+1. Task file: set `status`, list `artifacts`, `mistakes` and `learnings` (each a
+   path, such as `learnings/L-20261206-sz-1-codes-from-csv.md`). Do not empty the
    claim yet.
 2. Memory file: write it for a reader with no chat history
    ([handoff.md](handoff.md)). Set `commit` to `git rev-parse --short HEAD`, read
    after your last commit.
-3. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
-   and add a line in `artifacts/index` and `mistakes/index` for each thing you
-   added. Change no other line.
-4. Empty `claimed_by` and `claimed_at` in the task file, last (keep the two field
+3. Learnings: if this task taught something about the project that the next
+   agent would have to rediscover, and `learnings/index` does not already say it,
+   add a learning ([learnings.md](learnings.md)). Most tasks add none.
+4. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
+   and add a line in `artifacts/index`, `mistakes/index` and `learnings/index` for
+   each thing you added. Change no other line.
+5. Empty `claimed_by` and `claimed_at` in the task file, last (keep the two field
    names in the file). In a project with a server, a card cannot be written to
    once you have let go of it.
-5. Check, and fix anything that fails:
+6. Check, and fix anything that fails:
    - Each of this task's index lines matches its file (title, status, date).
-   - Every path in the task's `memory`, `artifacts` and `mistakes` fields exists.
+   - Every path in the task's `memory`, `artifacts`, `mistakes` and `learnings`
+     fields exists.
    - `claimed_by` and `claimed_at` are empty.
    - The memory file's `commit` is the current HEAD.
-6. Run the Sync command, if there is one.
+7. Run the Sync command, if there is one.

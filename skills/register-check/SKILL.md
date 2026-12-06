@@ -13,17 +13,20 @@ these checks find. Change nothing unless the user asks you to fix it.
 | # | Name | Report when |
 | --- | --- | --- |
 | 1 | Missing file | An index line's path does not exist. |
-| 2 | Not indexed | A file in `tasks/`, `memory/`, `mistakes/` or `sprints/`, or under `artifacts/`, has no line in that folder's `index`. A subtask's file needs its own line in `tasks/index`. |
+| 2 | Not indexed | A file in `tasks/`, `memory/`, `mistakes/`, `learnings/` or `sprints/`, or under `artifacts/`, has no line in that folder's `index`. A subtask's file needs its own line in `tasks/index`. |
 | 3 | Index out of date | An index line's title, status or date differs from the file. For status, compare the word before any `(...)` or `[...]`. Open every indexed file to compare; do not trust the line. |
 | 4 | Duplicate ID | Two files, or two index lines, carry the same ID. |
-| 5 | Malformed file | Front matter does not open and close with `---`, does not parse, or lacks a required field. Required: task `id title status tags updated`; memory `task agent updated commit`; mistake `id task tags date status`; sprint `id name start end status`. |
+| 5 | Malformed file | Front matter does not open and close with `---`, does not parse, or lacks a required field. Required: task `id title status tags updated`; memory `task agent updated commit`; mistake `id task tags date status`; learning `id task tags date`; sprint `id name start end status`. |
 | 6 | Expired claim | `claimed_by` is set and the latest of `claimed_at`, the task's `updated` and its memory's `updated` is more than 4 hours ago (or the limit set in AGENTS.md). |
-| 7 | Broken link | A path in a task's `artifacts` or `mistakes` does not exist; a task that is `in review` or `done` names a `memory` file that does not exist; a mistake's `task` or `superseded_by`, or a memory's `task`, names an ID with no file; a task's `parent` names no existing task; a task's `sprint` names no existing sprint. |
+| 7 | Broken link | A path in a task's `artifacts` or `mistakes` does not exist; a task that is `in review` or `done` names a `memory` file that does not exist; a mistake's `task` or `superseded_by`, or a memory's `task`, names an ID with no file; a path in a task's `learnings` does not exist; a learning's `task`, or an ID in its `supersedes`, names nothing that exists; a task's `parent` names no existing task; a task's `sprint` names no existing sprint. |
 | 8 | One-way link | A mistake names a task whose `mistakes` list does not include it. |
 | 9 | Stale memory | The memory's `commit` is not in the repository (`git cat-file -e <commit>^{commit}` fails) or is more than 20 commits behind (`git rev-list --count <commit>..HEAD`). Pass a value to git only if it is 7 to 40 hex characters; otherwise report it as unknown. Skip this check outside a Git repository, and skip it for a memory whose task is `done` or `dropped`. |
 | 10 | Empty rule | An `active` mistake has nothing under "Rule for next time". |
 | 11 | Two active sprints | More than one sprint file has `status: active`. |
 | 12 | Parent done early | A task is `done` while a task whose `parent` names it is `open`, `in progress`, `in review` or `blocked`. |
+| 13 | Supersede not in the index | A learning with IDs in `supersedes` has an index line that does not end its status with `supersedes <those ids>`. Or a learning named in another learning's `supersedes` has an index line whose status says `active`. |
+| 14 | One-way learning link | A learning names a task whose `learnings` list does not include it. |
+| 15 | Topic not listed | A learning's first tag has no line under `## Topics` in `.register/index`, or a topic line there matches no learning's first tag. Skip this check when there is no `.register/index`. |
 
 ## Not problems
 
@@ -41,6 +44,10 @@ Do not report any of these:
 - A subtask that is not `blocked` while its parent is. The parent's block is
   never written into its subtasks.
 - No `sprints/` folder, or no `history/` folder. Both are optional.
+- No `learnings/` folder, no `.register/index`, a task with no `learnings` field,
+  or a learning with no `status` field. All four are the format.
+- A superseded learning whose file does not say so. Only the newer learning's
+  `supersedes` records it.
 - Names that belong to a sync client: files and folders whose name starts with a
   dot, at any depth (`.link.json`, `.conflicts/`), and the root file
   `SYNC-NOTES.md`. They are not register content, so they are not unindexed,
@@ -81,7 +88,11 @@ Name the checks that found nothing, so the reader knows they were run.
 
 ## Fixing, when asked
 
-- Fix an index line from its file; the file is the source of truth.
+- Fix an index line from its file; the file is the source of truth. This includes
+  a missing learnings line, a superseded learning's status in the index, and the
+  topic lines in `.register/index`.
+- Never edit a learning to mark it superseded, and never edit a learning whose
+  initials are not the user's.
 - Never delete a file. A task that should not exist becomes `dropped`; a mistake
   becomes `superseded`.
 - Never rewrite or reorder index lines you are not fixing.

@@ -30,7 +30,7 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 50, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 51, `block is ${lines.length} lines`)
   assert.match(lines.at(-2), /^Initials:/)
   assert.match(lines.at(-1), /^Sync:/)
 })
@@ -63,4 +63,15 @@ test('templates', () => {
 test('package ships no dependencies', () => {
   const pkg = JSON.parse(read('package.json'))
   assert.equal(pkg.dependencies, undefined)
+})
+
+test('skills cover learnings', () => {
+  assert.match(read('skills/agent-register/SKILL.md'), /learnings\/index/)
+  assert.match(read('skills/agent-register/SKILL.md'), /\[learnings\.md\]\(learnings\.md\)/)
+  assert.match(read('skills/agent-register/formats.md'), /## Learning: `learnings\/<id>-<slug>\.md`/)
+  assert.ok(exists('skills/agent-register/learnings.md'), 'learnings.md')
+  assert.match(read('skills/agent-register/learnings.md'), /supersedes/)
+  assert.match(read('skills/register-init/SKILL.md'), /\.register\/learnings/)
+  assert.match(read('skills/register-init/SKILL.md'), /\.register\/index/)
+  assert.match(read('skills/register-check/SKILL.md'), /Supersede not in the index/)
 })

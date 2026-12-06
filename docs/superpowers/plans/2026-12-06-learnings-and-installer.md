@@ -277,7 +277,7 @@ Run: `npm test`. Expected: this test fails.
 
 | # | Name | Report when |
 | --- | --- | --- |
-| 13 | Superseded but active | A learning named in another learning's `supersedes` has an index line that says `active`. |
+| 13 | Supersede not in the index | A learning with IDs in `supersedes` has an index line that does not say `supersedes <ids>`, or a superseded learning's index line says `active`. |
 | 14 | One-way learning link | A learning names a task whose `learnings` list does not include it. |
 | 15 | Topic not listed | A learning's first tag has no line under `## Topics` in `.register/index`, or a topic line matches no learning. |
 

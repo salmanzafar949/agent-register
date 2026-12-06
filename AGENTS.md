@@ -84,7 +84,8 @@ When finished:
    rediscover, and learnings/index does not already say it, add
    learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
    index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
-   learning with other initials: write a new one with supersedes: [<its id>].
+   learning with other initials: write a new one with supersedes: [<its id>], and
+   put "supersedes <its id>" after the tags on the new index line.
 8. Update only this task's lines in each index.
 9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
    every linked path exists, the claim is empty, commit is the current HEAD.
