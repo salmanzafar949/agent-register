@@ -1,0 +1,133 @@
+// Keeps the files that describe the same thing in step with each other.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+
+const root = new URL('../../', import.meta.url)
+const read = (p) => readFileSync(new URL(p, root), 'utf8')
+const exists = (p) => existsSync(new URL(p, root))
+const linesOf = (text) => text.trimEnd().split('\n')
+
+const CONTENTS = `# Register contents
+
+- [Tasks](tasks/index): what is being done, and by whom
+- [Learnings](learnings/index): what is known about this project
+- [Mistakes](mistakes/index): what went wrong, and the rule that prevents it
+- [Memory](memory/index): what happened on each task
+- [Artifacts](artifacts/index): what each task produced
+- [Sprints](sprints/index): which tasks are planned for when
+
+## Topics
+`
+
+test('block copies are identical', () => {
+  assert.equal(read('AGENTS-BLOCK.md'), read('skills/register-init/block.md'))
+  assert.equal(read('WORKFLOW-BLOCK.md'), read('skills/register-init/workflow.md'))
+})
+
+test('block covers learnings and stays short', () => {
+  const block = read('AGENTS-BLOCK.md')
+  const lines = linesOf(block)
+  assert.match(block, /learnings\/index/)
+  assert.match(block, /supersedes: \[/)
+  assert.ok(lines.length <= 52, `block is ${lines.length} lines`)
+  assert.match(lines.at(-2), /^Initials:/)
+  assert.match(lines.at(-1), /^Sync:/)
+})
+
+test("this repository's AGENTS.md carries the current block and fits", () => {
+  const agents = read('AGENTS.md')
+  const n = linesOf(agents).length
+  assert.ok(n >= 50 && n <= 120, `AGENTS.md is ${n} lines`)
+  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -2)) assert.ok(agents.includes(l), l)
+})
+
+test('spec is 0.5 and defines learnings', () => {
+  const spec = read('SPEC.md')
+  assert.match(spec, /^Version 0\.5 · /m)
+  assert.match(spec, /L-<YYYYMMDD>-<initials>-<n>/)
+  assert.match(spec, /### Learning — `learnings\/<id>-<slug>\.md`/)
+  assert.match(spec, /### Contents page — `\.register\/index`/)
+})
+
+test('templates', () => {
+  assert.equal(read('templates/contents.md'), CONTENTS)
+  const learning = exists('templates/learning.md') ? read('templates/learning.md') : ''
+  for (const f of ['id:', 'task:', 'tags: []', 'date:', 'supersedes: []', 'related: []', '## What is true', '## How we know', '## See also']) {
+    assert.ok(learning.includes(f), f)
+  }
+  assert.doesNotMatch(learning, /^status:/m)
+  assert.match(read('templates/task.md'), /^learnings: \[\]$/m)
+})
+
+test('package ships no dependencies', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.equal(pkg.dependencies, undefined)
+})
+
+test('skills cover learnings', () => {
+  assert.match(read('skills/agent-register/SKILL.md'), /learnings\/index/)
+  assert.match(read('skills/agent-register/SKILL.md'), /\[learnings\.md\]\(learnings\.md\)/)
+  assert.match(read('skills/agent-register/formats.md'), /## Learning: `learnings\/<id>-<slug>\.md`/)
+  assert.ok(exists('skills/agent-register/learnings.md'), 'learnings.md')
+  assert.match(read('skills/agent-register/learnings.md'), /supersedes/)
+  assert.match(read('skills/register-init/SKILL.md'), /\.register\/learnings/)
+  assert.match(read('skills/register-init/SKILL.md'), /\.register\/index/)
+  assert.match(read('skills/register-check/SKILL.md'), /Supersede not in the index/)
+})
+
+test('plugin manifests', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.ok(exists('.claude-plugin/plugin.json') && exists('.claude-plugin/marketplace.json'), 'manifests exist')
+  const plugin = JSON.parse(read('.claude-plugin/plugin.json'))
+  const market = JSON.parse(read('.claude-plugin/marketplace.json'))
+  assert.equal(plugin.name, 'agent-register')
+  assert.equal(plugin.version, pkg.version)
+  assert.equal(market.name, 'agent-register')
+  assert.ok(market.owner.name)
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [['agent-register', './']])
+  for (const s of ['agent-register', 'register-init', 'register-check']) assert.ok(exists(`skills/${s}/SKILL.md`), s)
+})
+
+test('README', async () => {
+  const readme = read('README.md')
+  assert.match(readme, /npx agent-register init/)
+  assert.match(readme, /npx github:salmanzafar949\/agent-register init/)
+  assert.match(readme, /claude plugin marketplace add salmanzafar949\/agent-register/)
+  assert.match(readme, /learnings\//)
+  assert.doesNotMatch(readme, /Nothing\s+to install/)
+  const { TOOLS } = await import('../tools.mjs')
+  for (const t of TOOLS) assert.ok(readme.includes(t.name) && readme.includes(t.docs), `README lists ${t.name} with its documentation link`)
+})
+
+test('review fixes: the texts agree on superseding, topics and what is shared', () => {
+  const check = read('skills/register-check/SKILL.md')
+  assert.doesNotMatch(check, /whose status says `active`/)
+  assert.match(read('AGENTS-BLOCK.md'), /Topics in \.register\/index/)
+  assert.doesNotMatch(read('README.md'), /no two people ever write the same file/)
+  for (const f of ['README.md', 'SPEC.md']) {
+    assert.match(read(f), /learnings\/index` and the contents page are shared files/, f)
+    assert.match(read(f), /two people (must not|do not) use the same initials/i, f)
+  }
+})
+
+test('an older memory folder: skill, README and design say the same thing', () => {
+  const skill = read('skills/register-init/SKILL.md')
+  assert.match(skill, /`\.memory\/` or `memory\/`/)
+  assert.match(skill, /artifacts\/imported-memory\//)
+  assert.match(skill, /Do not move (it|anything) without a yes/)
+  assert.match(read('README.md'), /--import-memory/)
+  assert.match(read('README.md'), /artifacts\/imported-memory\//)
+  assert.match(read('docs/superpowers/specs/2026-12-06-learnings-and-installer-design.md'), /## Added after approval: an older memory folder/)
+})
+
+test('the server carries learnings', () => {
+  for (const f of ['SPEC.md', 'README.md']) {
+    assert.doesNotMatch(read(f), /does not (yet )?carry learnings|does not yet carry `learnings\/`/, f)
+  }
+  assert.match(read('SPEC.md'), /\*\*Only its author changes a learning\.\*\*/)
+  const app = read('app/README.md')
+  assert.match(app, /\*\*Learnings:\*\*/)
+  assert.match(app, /`learnings\/`/)
+  assert.doesNotMatch(app, /`mistakes\/`, `artifacts\/` and `sprints\/`/)
+})

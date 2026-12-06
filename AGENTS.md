@@ -1,0 +1,102 @@
+# AGENTS.md — agent-register
+
+## What this repo is
+
+Agent Register is an open convention that gives every project a register in plain
+files any coding agent can read: tasks, artifacts, memory and mistakes. This repo
+holds the spec and, under `app/`, a local viewer for registers.
+
+- `SPEC.md`: the specification. It is the source of truth for file formats, IDs,
+  claims and the agent loop. Read it before changing anything that reads or
+  writes `.register/`.
+- `AGENTS-BLOCK.md`: the block projects paste into their own AGENTS.md.
+- `WORKFLOW-BLOCK.md`: an optional second block with a work loop.
+- `templates/`: task, memory, mistake, sprint and index templates.
+- `skills/`: skills that teach agents the convention. Plain markdown, nothing runs.
+- `examples/AGENTS.md`: a trimmed real-world AGENTS.md.
+- `docs/superpowers/specs/`: design specs for work in this repo.
+- `app/`: the register viewer (TypeScript, Hono on Node, server-rendered JSX).
+- `cli/`: the installer behind `npx agent-register init` (plain JavaScript, no
+  dependencies). The repo root is the npm package and reads the block and
+  templates from the files above, so nothing is copied.
+- `.claude-plugin/`: makes this repo a Claude Code plugin that ships `skills/`.
+
+## Rules
+
+- Keep this file between 50 and 120 lines. History never goes here; it goes in
+  `.register/`.
+- If `SPEC.md`, `AGENTS-BLOCK.md`, `templates/`, `skills/` and `README.md` describe
+  the same thing, change them together so they never disagree.
+  `skills/register-init/block.md` is a copy of `AGENTS-BLOCK.md`, and
+  `skills/register-init/workflow.md` is a copy of `WORKFLOW-BLOCK.md`.
+- Nothing in the spec, the block or the skills may require a tool, package or
+  script. The convention works with folders and markdown alone.
+- Run `npm test` at the root before saying spec, block, skill or installer work
+  is done.
+- Test a skill before changing it: run a fresh agent on a scenario without the
+  change, then with it.
+- Commits are authored by the repo owner. Do not add co-author, session or
+  "generated with" lines to commit messages or pull requests.
+- Remote branches are `main` and `dev`. Do work on a feature branch; never
+  force-push without being asked.
+- Write in plain English. No marketing language in the spec.
+
+## Working on the app
+
+- Write the failing test first, then the code.
+- Run `npm test` in `app/` before saying work is done, and report the result.
+- `app/src/core/` must not import web code; the future CLI reuses it.
+- The app only ever reads and writes inside a project's `.register/`, with two exceptions, each only on an explicit confirmation: appending `.register/` to the project's `.gitignore`, and moving its `.memory/` folder into `.register/artifacts/imported-memory/`.
+
+## Agent Register (required for every task)
+
+A task is any request that changes files or produces something someone will use.
+Questions and discussion need no entry.
+If you have the agent-register skill, load it now and follow it. If not, the
+steps below are complete on their own.
+If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
+
+Before starting:
+1. Sync .register/ from shared storage (see Sync below).
+2. Read .register/tasks/index. Find this task by ID or title.
+   - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
+     and add one index line. <n> is the next number for that date and initials.
+   - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC), then
+     sync. If it restores the file and writes SYNC-NOTES.md, pick another task.
+   - If someone else holds a claim updated in the last 4 hours, stop and ask.
+     If the claim is older, you may take it over; say so in the memory file.
+3. Read memory/<task id>.md. Read mistakes/index and follow the rule on every
+   active line whose tags match this task; open the file if the rule is unclear.
+   Read learnings/index the same way: matching active lines are what is already
+   known. Skip a line that another line supersedes.
+
+While working:
+- Never edit another task's files. Never create a second task for the same work;
+  add follow-ups as children of the existing task.
+- Save outputs under artifacts/<task id>/.
+- When a decision is made, a fix lands, or before a long step, update
+  memory/<task id>.md and the task's updated date.
+- Before your context is compacted or the session ends, write everything the
+  next session needs that is not yet in memory. After a compaction, re-read it.
+
+When finished:
+4. Update the task file: status, artifacts, mistakes, learnings.
+5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
+   and commit: <current HEAD>.
+6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
+   with status: active, linked to this task. Its index line carries the rule in
+   one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
+7. If you learned something about the project that the next agent would have to
+   rediscover, and learnings/index does not already say it, add
+   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
+   index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
+   learning with other initials: write a new one with supersedes: [<its id>], and
+   put "supersedes <its id>" after the tags on the new index line.
+   If its first tag is new, add it under Topics in .register/index.
+8. Update only this task's lines in each index.
+9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
+   every linked path exists, the claim is empty, commit is the current HEAD.
+   Then sync back.
+
+Initials: sz
+Sync: none. The register is local to this machine and git-ignored.

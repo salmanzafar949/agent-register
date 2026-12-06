@@ -1,0 +1,12 @@
+{
+  "name": "agent-register",
+  "version": "0.5.0",
+  "description": "Shared memory for coding agents, in plain files: tasks, learnings, mistakes and memory any agent can read.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:salmanzafar949/agent-register",
+  "engines": { "node": ">=20" },
+  "bin": { "agent-register": "cli/bin.mjs" },
+  "files": ["cli/bin.mjs", "cli/tools.mjs", "cli/lib/", "AGENTS-BLOCK.md", "WORKFLOW-BLOCK.md", "templates/"],
+  "scripts": { "test": "node --test cli/test/*.test.mjs" }
+}

@@ -1,0 +1,76 @@
+# The Agent Register team server with PostgreSQL. Copy .env.example to .env, change the values, then:
+#
+#   docker compose up -d --build
+#
+# Guide: ../docs/self-hosting.md
+#
+# PostgreSQL is on a private network that has no way out to the world and no port on the host. Only the server can
+# reach it. The server listens on REGISTER_BIND:REGISTER_PORT of the host (127.0.0.1:4747 unless you change it): put a
+# reverse proxy that ends HTTPS in front of it (the guide has a Caddy example). HTTPS is the proxy's job, not this file's.
+#
+# ONE CONTAINER ON SQLITE, no PostgreSQL and no compose file:
+#
+#   docker build -t agent-register-server .
+#   docker run -d --name agent-register --restart unless-stopped \
+#     -p 127.0.0.1:4747:4747 -v agent-register-data:/data \
+#     -e AGENT_REGISTER_ALLOWED_HOSTS=board.example.com \
+#     -e AGENT_REGISTER_PUBLIC_URL=https://board.example.com \
+#     agent-register-server
+#
+# The database file is /data/register.db in the volume. Run the commands of the guide with
+# "docker exec agent-register register-server ..." (add -i to restore from a file).
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: register
+      POSTGRES_DB: register
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U register -d register"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AGENT_REGISTER_DB: postgres://register:${POSTGRES_PASSWORD}@db:5432/register
+      # Inside the container the server listens on every interface; what the host exposes is set by "ports" below.
+      HOST: 0.0.0.0
+      AGENT_REGISTER_ALLOWED_HOSTS: ${AGENT_REGISTER_ALLOWED_HOSTS:?Set AGENT_REGISTER_ALLOWED_HOSTS in .env}
+      AGENT_REGISTER_PUBLIC_URL: ${AGENT_REGISTER_PUBLIC_URL:-}
+      # Uncomment only when a proxy of your own sits in front, so rate limiting sees the client's address.
+      # AGENT_REGISTER_TRUST_PROXY: "1"
+    ports:
+      - "${REGISTER_BIND:-127.0.0.1}:${REGISTER_PORT:-4747}:4747"
+    networks:
+      - private
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # No route to anything outside: the database cannot be reached from, or reach, the world.
+  private:
+    internal: true
+  # The server's way out, for webhooks (the only outbound calls it makes) and in, through the published port.
+  edge: {}
+
+volumes:
+  db-data: {}

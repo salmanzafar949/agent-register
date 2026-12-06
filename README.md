@@ -1,8 +1,13 @@
 # Agent Register
 
-**Shared memory for coding agents, in plain files.** Tasks, artifacts, memory and
-mistakes that Claude Code, Codex, Cursor, DeepSeek or any other agent can read,
-so context survives between sessions, between tools and between teammates.
+**Shared memory for coding agents, in plain files.** Tasks, learnings, mistakes,
+memory and artifacts that Claude Code, Codex, Cursor, Grok Build, DeepSeek or any
+other agent can read, so context survives between sessions, between tools and
+between teammates.
+
+```bash
+npx agent-register init
+```
 
 ## The problem
 
@@ -21,14 +26,29 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
 | Re-reading chat transcripts | Slow, expensive, mostly noise | Read a one-line index, open only what matters |
 | Task trackers in markdown | Track work, not what was learned | A dedicated **mistakes** layer: root cause plus a rule the next agent follows |
 
-- **Zero tooling.** Folders, markdown and a short block of instructions.
-- **Vendor-neutral.** Proven handoffs between Claude Code, Codex and DeepSeek.
+- **Zero tooling.** Folders, markdown and a short block of instructions. The
+  installer only saves typing: you can set everything up by hand, and nothing
+  here ever becomes required.
+- **Vendor-neutral.** Used on real work across Claude Code, Codex, Cursor,
+  Antigravity and DeepSeek, with each agent picking up where another left off.
+- **Learnings build up.** What an agent finds out about the project (why a module
+  is built the way it is, which command really runs the tests) is written once,
+  in one small file, and the next agent on that part of the project reads it.
 - **Mistakes are first-class.** Each failure is recorded with a root cause and a
-  rule, linked to its task, and loaded automatically for matching work.
+  rule, linked to its task. The rule sits in the mistakes index, so an agent reads
+  every rule that applies to its task from one file.
 - **Built for parallel agents.** One ID per task; IDs never come from a shared
   counter; agents edit only their own task's lines.
 - **Works solo or as a team.** Local folder alone; sync it to shared storage for a
-  team.
+  team; or, if a team wants locks that are enforced and live news, run the
+  optional server in [`app/`](app/README.md) (see "Three ways to run").
+
+## Where this came from
+
+This is a pattern that was proven on real work before it became a project: one
+developer, then a team on an enterprise product, each person on a different
+coding agent, all reading and writing the same memory folder. The story is in
+[`docs/origin.md`](docs/origin.md).
 
 ## How it works
 
@@ -36,44 +56,235 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
 project/
 ├── AGENTS.md          # how to work (short, in Git)
 └── .register/
+    ├── index          # the contents page: links to everything below
     ├── tasks/         # one file per task: goal, status, claim
     ├── artifacts/     # what each task produced
-    ├── memory/        # what was done and decided, and the handoff
-    └── mistakes/      # what went wrong, root cause, rule for next time
+    ├── memory/        # what was done and decided on each task, and the handoff
+    ├── mistakes/      # what went wrong, root cause, rule for next time
+    ├── learnings/     # what is known about the project, one fact per file
+    ├── sprints/       # optional: which tasks are planned for when
+    └── history/       # optional: every change to a task, written by tools
 ```
 
-Every agent follows the same loop: **fetch → find the task → load its memory and
-matching mistakes → work → checkpoint → write back.**
+A task can have subtasks, each with its own file, status and claim, so several
+agents can work on parts of one task. A task moves through `open`,
+`in progress`, `in review` and `done`, or is `blocked` or `dropped`, and can carry
+a priority and a sprint.
+
+Every agent follows the same loop: **fetch → find the task → load its memory,
+matching mistakes and learnings → work → checkpoint → write back.**
+
+### Learnings
+
+A learning is one thing that is true about the project and that the next agent
+could not find in a minute from the code. Each is a small file with its author's
+initials in the name, listed in one line in `learnings/index` and grouped by topic
+on the contents page. Files link to each other with plain markdown links.
+
+Only its author edits a learning. Anyone else who finds one wrong writes a new one
+that says which it replaces. Because no two people ever write the same learning
+file, one person's learning cannot be overwritten by another's, whatever a team
+syncs with. Two people must not use the same initials for this to hold.
+`learnings/index` and the contents page are shared files, like every index: a line
+can be lost when two agents write at once, and it is rebuilt from the learning
+files, so nothing that was learned goes with it.
+A fact is written in one place: a task's memory links to a learning and does not
+repeat it.
+
+### Three ways to run
+
+The files are the same in all three. What changes is how they are shared.
+
+| | Solo | Shared storage | Server |
+| --- | --- | --- | --- |
+| Needs | Folders, markdown and the block | The same, plus a sync command your team already has (`rclone`, `az`, `gsutil`) | The same, plus the app in [`app/`](app/README.md), run by your team |
+| Claims | Text in the task file | Text in the task file | Granted by the server: two agents cannot hold one card |
+| Staying current | Nothing to do | The agent runs the sync command | `register sync`, or a hook or watcher, keeps each person's `.register/` a copy of the project |
+| Changes made by others | Seen when you look | Seen at the next sync | Pushed to the board at once, and told to a watching agent at its next step |
+
+Nothing here becomes required as you move right. A project with only folders,
+markdown and the block is a complete, valid register, and shared storage stays a
+supported way to share. With a server, an agent still reads and writes the files;
+the server turns a `claimed_by` edit into a lock and refuses a write to a card
+someone else holds. The details are in [SPEC.md](SPEC.md), section 9.
 
 ## Quick start
 
+In your project folder:
+
+```bash
+npx agent-register init
+```
+
+It asks for your initials and how the register is shared, then creates
+`.register/`, adds the block to `AGENTS.md` and writes the pointer file a tool
+needs when it does not read `AGENTS.md` itself. It never replaces a file that
+exists, so it is safe to run again; on an older register it adds what is missing.
+If the project has a `.memory/` or `memory/` folder from before, it asks whether
+to move it into `.register/artifacts/imported-memory/`, and moves nothing without
+a yes (with no terminal, pass `--import-memory .memory`).
+Before the npm release, run it straight from GitHub:
+`npx github:salmanzafar949/agent-register init`. An agent or a script can pass
+everything as flags: `npx agent-register init --initials sz --sync none`
+(`--help` lists them).
+
+Then ask your agent to start a task.
+
+**Claude Code** users can also install the skills as a plugin:
+
+```bash
+claude plugin marketplace add salmanzafar949/agent-register
+claude plugin install agent-register@agent-register
+```
+
+or, inside Claude Code 2.1.275 or later,
+`/plugin install agent-register --marketplace salmanzafar949/agent-register`.
+
+**No Node?** Paste this into any agent: *Read
+https://github.com/salmanzafar949/agent-register/blob/main/skills/register-init/SKILL.md
+and set up Agent Register in this project.*
+
+**By hand:**
+
 1. Create the folders:
    ```bash
-   mkdir -p .register/{tasks,artifacts,memory,mistakes}
-   for d in tasks artifacts memory mistakes; do
+   mkdir -p .register/{tasks,artifacts,memory,mistakes,learnings,sprints}
+   for d in tasks artifacts memory mistakes learnings sprints; do
      printf '# id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
-2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md` (and
-   `CLAUDE.md`). Fill in your initials and sync command.
+   and copy [`templates/contents.md`](templates/contents.md) to `.register/index`.
+2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md`. Fill in your
+   initials and sync command. For Claude Code, create `CLAUDE.md` with the one
+   line `@AGENTS.md`.
+   With a team server, `Initials:` is the code the server gave you and `Sync:` is
+   `register sync` (see [`docs/self-hosting.md`](docs/self-hosting.md)).
+   Optionally paste [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md) under it: a work loop
+   (research, approach, build, review, done) where every phase ends in a file, so
+   a new or compacted session can continue from the register.
 3. Add `.register/` to `.gitignore`, or commit it (see the spec, section 2).
 4. Ask your agent to start a task.
+
+### Which file each tool reads
+
+The block lives once, in `AGENTS.md`. Most tools read that file themselves.
+
+| Tool | Reads | What `init` writes |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/guides/agents-md) | `AGENTS.md` | nothing |
+| [Cursor](https://cursor.com/docs) | `AGENTS.md` (not confirmed from Cursor's own documentation; it has worked in real use) | nothing |
+| [Grok Build](https://docs.x.ai/build/features/project-rules) | `AGENTS.md`, also `CLAUDE.md` | nothing |
+| [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions) | `AGENTS.md` | nothing |
+| [Windsurf](https://docs.windsurf.com/windsurf/cascade/agents-md) | `AGENTS.md` | nothing |
+| [Antigravity](https://antigravity.google/docs/rules) | `AGENTS.md` or `GEMINI.md` | nothing |
+| [Claude Code](https://code.claude.com/docs/en/memory) | `CLAUDE.md` | `CLAUDE.md` with the line `@AGENTS.md` |
+| [Gemini CLI](https://geminicli.com/docs/cli/gemini-md/) | `GEMINI.md` | `GEMINI.md` with the line `@./AGENTS.md`, when the project uses Gemini or you pass `--tools gemini` |
+
+Checked on 2026-12-06. The list is one file, [`cli/tools.mjs`](cli/tools.mjs).
+
+## Skills
+
+The block is enough on its own. The skills in [`skills/`](skills/) teach an agent
+the parts the block has no room for. Each is a markdown file the agent reads;
+nothing runs.
+
+| Skill | Use it to |
+| --- | --- |
+| [`agent-register`](skills/agent-register/SKILL.md) | Work a task: claim it, load its memory, matching rules and learnings, checkpoint, record a mistake or a learning, hand off. Has a short guide for projects linked to a server. |
+| [`register-init`](skills/register-init/SKILL.md) | Set up the register in a project, solo by default, or linked to a team server if you have one. |
+| [`register-check`](skills/register-check/SKILL.md) | Audit a register: index drift, broken links, expired claims, malformed files. |
+
+In Claude Code, the plugin above installs them. For other tools, copy the folders
+into the place your agent reads skills from:
+
+```bash
+mkdir -p .agents/skills && cp -R path/to/agent-register/skills/* .agents/skills/
+```
+
+Claude Code reads `.claude/skills/`; Codex, Copilot CLI and Gemini CLI read
+`.agents/skills/`. Use `~/.claude/skills/` or `~/.agents/skills/` to have them in
+every project.
+
+## The app (optional)
+
+[`app/`](app/README.md) is a TypeScript program you run yourself. The convention
+never needs it. What is built:
+
+- **A local board.** Point it at a project folder and it reads and writes the same
+  files: a board with drag and drop, sprints, a timeline of every change to a card,
+  memory, mistakes, artifacts, search, and a health page that flags expired
+  claims, broken links and index lines that are out of date. No account, one
+  machine.
+- **A team server.** The same board over a database (SQLite or PostgreSQL), for
+  several people. It adds people with tokens and project membership, locks that
+  are granted atomically (twenty agents asking for one card get one yes), a rule
+  that only the holder writes a card, an event log, per-card subscriptions with
+  an inbox, a JSON API, live updates, and webhooks that post a project's events
+  to an address you choose. It makes no other outbound call and has no telemetry.
+- **`register`, a sync client.** `register login`, `link` and `sync` keep a
+  project's `.register/` equal to the server's. It reads an agent's edit to
+  `claimed_by` as a request to take or release the card, so an agent that only
+  follows the block works unchanged, even when it claims, works and releases before
+  its first sync. It also has `next` and `take` (the best free
+  card, with the mistake rules that match it), `inbox`, a `hook` that tells an agent
+  what changed, and an MCP server.
+- **Running it.** A `Dockerfile`, a compose file with PostgreSQL, `register-server
+  backup` and `restore` (one file that works between SQLite and PostgreSQL), and
+  `project export`, which writes a complete `.register/` folder so a team can leave
+  with all its files. [`docs/self-hosting.md`](docs/self-hosting.md) goes from
+  nothing to a shared board.
+
+### Not yet
+
+- **Windows is untested.** The file watcher, the lock file and file modes are
+  written for macOS and Linux.
+- **No automatic merge.** If a file changed on both sides, the server's version
+  wins and the agent's is saved aside with a note.
+- **No sign-up, passwords or fine-grained permissions.** A person has a token an
+  operator made, and can use every project they are a member of. There are no
+  roles.
+- **No TLS in the server.** Put a reverse proxy in front for HTTPS.
+- **No hosted service.** You run it.
+- **Webhooks are added on the command line** by whoever runs the server, not from
+  the board.
+- **The team-mode block and skills are written but have not yet been tested with
+  fresh agents**, the way the earlier skills were.
+- **Not run on a real team yet.** The server has been tested with its own test
+  suite, on SQLite and on PostgreSQL 16, and by following the self-hosting guide on
+  one machine.
 
 ## Contents
 
 - [`SPEC.md`](SPEC.md): the full specification
 - [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md): the block to paste into AGENTS.md
-- [`templates/`](templates/): task, memory, mistake and index templates
+- [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md): an optional work loop to paste under it
+- [`skills/`](skills/): skills that teach agents the convention
+- [`cli/`](cli/): the installer behind `npx agent-register init`
+- [`.claude-plugin/`](.claude-plugin/): the Claude Code plugin and its marketplace
+- [`app/`](app/README.md): the optional board, server and `register` sync client
+- [`docs/self-hosting.md`](docs/self-hosting.md): run the server for a team
+- [`docs/origin.md`](docs/origin.md): where the pattern came from
+- [`templates/`](templates/): task, memory, mistake, learning, sprint, index and
+  contents page templates
 - [`examples/AGENTS.md`](examples/AGENTS.md): a real, trimmed AGENTS.md
 
 ## Roadmap
 
-1. **Open spec** (this repo).
-2. **CLI:** `register init`, `task`, `sync`, `mistake`, `check`. Enforces IDs,
-   prevents duplicates, keeps indexes consistent.
-3. **Live task tracker for agents:** cards, claims with expiry, notifications when
-   a card changes, lessons handed to an agent when it claims matching work.
-   Self-hostable and open source.
+1. **Open spec** (this repo). Done: version 0.5, which adds learnings and the
+   contents page.
+2. **Skills** (this repo): the agent itself sets up, follows and checks the
+   register, with no tool to install. Done, including a section for team mode.
+3. **Optional app** (in [`app/`](app/README.md)): a local board, then a
+   self-hosted server with locks, events and webhooks, a sync client, and
+   container files with backup and restore. Built. The server carries learnings
+   and lets only a learning's author change it.
+4. **Installer and plugin**: `npx agent-register init` and a Claude Code plugin.
+   Built; the npm release is not yet made.
+5. **Next:** test the team-mode block and skills with fresh agents on different
+   models; try it with a real team and fix what that shows; the items under "Not
+   yet" above.
+
+None of the app is needed for the convention to work.
 
 ## Related work
 

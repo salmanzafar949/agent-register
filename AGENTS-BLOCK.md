@@ -1,29 +1,52 @@
 ## Agent Register (required for every task)
 
+A task is any request that changes files or produces something someone will use.
+Questions and discussion need no entry.
+If you have the agent-register skill, load it now and follow it. If not, the
+steps below are complete on their own.
+If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
+
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
 2. Read .register/tasks/index. Find this task by ID or title.
    - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
      and add one index line. <n> is the next number for that date and initials.
-   - Claim it: set claimed_by to yourself and claimed_at to now (UTC).
+   - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC), then
+     sync. If it restores the file and writes SYNC-NOTES.md, pick another task.
    - If someone else holds a claim updated in the last 4 hours, stop and ask.
      If the claim is older, you may take it over; say so in the memory file.
-3. Read memory/<task id>.md and every mistakes/ entry with status: active whose
-   tags match this task. Follow their "Rule for next time".
+3. Read memory/<task id>.md. Read mistakes/index and follow the rule on every
+   active line whose tags match this task; open the file if the rule is unclear.
+   Read learnings/index the same way: matching active lines are what is already
+   known. Skip a line that another line supersedes.
 
 While working:
 - Never edit another task's files. Never create a second task for the same work;
   add follow-ups as children of the existing task.
 - Save outputs under artifacts/<task id>/.
-- At each milestone, update memory/<task id>.md and the task's updated date.
+- When a decision is made, a fix lands, or before a long step, update
+  memory/<task id>.md and the task's updated date.
+- Before your context is compacted or the session ends, write everything the
+  next session needs that is not yet in memory. After a compaction, re-read it.
 
 When finished:
-4. Update the task file: status, artifacts, mistakes. Clear claimed_by and claimed_at.
+4. Update the task file: status, artifacts, mistakes, learnings.
 5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
    and commit: <current HEAD>.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
-   with status: active, linked to this task.
-7. Update only this task's lines in each index, then sync back.
+   with status: active, linked to this task. Its index line carries the rule in
+   one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
+7. If you learned something about the project that the next agent would have to
+   rediscover, and learnings/index does not already say it, add
+   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
+   index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
+   learning with other initials: write a new one with supersedes: [<its id>], and
+   put "supersedes <its id>" after the tags on the new index line.
+   If its first tag is new, add it under Topics in .register/index.
+8. Update only this task's lines in each index.
+9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
+   every linked path exists, the claim is empty, commit is the current HEAD.
+   Then sync back.
 
-Initials: <your initials, e.g. sz>
-Sync: <command for your storage, e.g. rclone sync .register remote:project/.register>
+Initials: <your initials, e.g. sz; with a team server, the code it gave you>
+Sync: <command for your storage, e.g. rclone sync .register remote:project/.register, or register sync with a team server>
