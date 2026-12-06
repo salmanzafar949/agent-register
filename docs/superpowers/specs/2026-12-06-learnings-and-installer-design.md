@@ -81,7 +81,7 @@ The board is deferred. Nothing here removes or changes it.
 | Approach | Trade-off | |
 | --- | --- | --- |
 | A. One small file per learning, only its author edits it | Reads as linked notes, not flowing prose. Cannot lose an edit under any sync | **Chosen** |
-| B. One flowing page per topic that anyone edits | Reads like a chapter. Two edits at once lose one on any file-copy sync | Rejected: Salman's team syncs to Azure Blob |
+| B. One flowing page per topic that anyone edits | Reads like a chapter. Two edits at once lose one on any file-copy sync | Rejected: a team on file-copy storage would lose edits |
 | B plus a copy of each edit in the task's memory | Makes a lost edit recoverable, by duplicating it | Rejected: duplication |
 
 ### How people install it
