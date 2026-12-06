@@ -6,14 +6,14 @@ import { buildBoard } from '../core/board'
 import { checkHealth } from '../core/health'
 import { str } from '../core/parse'
 import { readConsistent } from '../core/files'
-import { type Entry, loadRegister, statusOf } from '../core/register'
+import { type Entry, learningStatus, loadRegister, statusOf } from '../core/register'
 import { type Opened, currentCaps, currentRows, currentViewer } from './context'
 import type { Viewer, Workspace, WorkspaceProject } from './workspace'
 import {
-  ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon, WebhookIcon,
+  ArtifactIcon, BoardIcon, CheckIcon, FolderIcon, HealthIcon, LearningIcon, Logo, MemoryIcon, MenuIcon, MistakeIcon, OverviewIcon, SelectorIcon, SprintIcon, TasksIcon, WebhookIcon,
 } from './icons'
 
-export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'artifacts' | 'health' | 'webhooks' | 'search'
+export type Section = 'board' | 'sprints' | 'overview' | 'tasks' | 'memory' | 'mistakes' | 'learnings' | 'artifacts' | 'health' | 'webhooks' | 'search'
 
 const enc = encodeURIComponent
 
@@ -67,7 +67,7 @@ export async function projectRows(ws: Workspace, viewer: Viewer, now: Date, open
   }))
 }
 
-const SECTION_PATHS = ['', '/board', '/sprints', '/tasks', '/memory', '/mistakes', '/artifacts', '/health', '/webhooks']
+const SECTION_PATHS = ['', '/board', '/sprints', '/tasks', '/memory', '/mistakes', '/learnings', '/artifacts', '/health', '/webhooks']
 
 /**
  * Where choosing another project goes: the same section there when this page is one of the
@@ -142,6 +142,7 @@ function SideBody({ o, section, now, onList }: { o?: Opened; section?: Section; 
   const active = o?.reg.sprints.find((s) => !s.error && statusOf(s) === 'active')
   const cards = o ? buildBoard(o.reg, {}).columns.reduce((n, col) => n + col.cards.length, 0) : 0
   const mistakes = o ? o.reg.mistakes.filter((m) => str(m.data.status) === 'active').length : 0
+  const learnings = o ? o.reg.learnings.filter((l) => !l.error && learningStatus(o.reg, l) === 'active').length : 0
   return (
     <>
       <nav class="side-nav" aria-label={o ? 'Project' : 'Main'} data-side-live>
@@ -152,6 +153,7 @@ function SideBody({ o, section, now, onList }: { o?: Opened; section?: Section; 
             <NavLink to="tasks" href={`${base}/tasks`} section={section} icon={<TasksIcon />} label="Tasks" />
             <NavLink to="memory" href={`${base}/memory`} section={section} icon={<MemoryIcon />} label="Memory" />
             <NavLink to="mistakes" href={`${base}/mistakes`} section={section} icon={<MistakeIcon />} label="Mistakes" count={mistakes} />
+            <NavLink to="learnings" href={`${base}/learnings`} section={section} icon={<LearningIcon />} label="Learnings" count={learnings} />
             <NavLink to="artifacts" href={`${base}/artifacts`} section={section} icon={<ArtifactIcon />} label="Artifacts" />
             <NavLink to="health" href={`${base}/health`} section={section} icon={<HealthIcon />} label="Health" count={o.warnings.length} tone="warn" />
             {caps?.webhooks && <NavLink to="webhooks" href={`${base}/webhooks`} section={section} icon={<WebhookIcon />} label="Webhooks" />}

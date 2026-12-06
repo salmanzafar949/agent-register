@@ -7,7 +7,7 @@ import { CSS } from './styles'
 export type { Section }
 
 const SECTION_NAMES: Record<Section, string> = {
-  board: 'Board', sprints: 'Sprints', overview: 'Overview', tasks: 'Tasks', memory: 'Memory', mistakes: 'Mistakes',
+  board: 'Board', sprints: 'Sprints', overview: 'Overview', tasks: 'Tasks', memory: 'Memory', mistakes: 'Mistakes', learnings: 'Learnings',
   artifacts: 'Artifacts', health: 'Health', webhooks: 'Webhooks', search: 'Search',
 }
 

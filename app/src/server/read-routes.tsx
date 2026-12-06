@@ -9,7 +9,7 @@ import { list, str } from '../core/parse'
 import { type RegisterFiles, normalizePath } from '../core/files'
 import {
   type ArtifactFile, type Entry, type Register, blockedByParent, childrenOf, withoutChildrenList, effectiveSprint, memoryOf, parentOf, parentTaskOf, priorityOf,
-  sprintOf,
+  sprintOf, learningStatus, supersededIds,
 } from '../core/register'
 import { TEXT_FILE, search } from '../core/search'
 import { MISTAKE_STATUSES, TASK_STATUSES } from '../core/write'
@@ -95,6 +95,8 @@ export function hrefFor(projectId: string, reg: Register, filePath: string): str
   if (memory) return `${base}/memory/${enc(memory.id)}`
   const mistake = reg.mistakes.find((e) => e.path === filePath)
   if (mistake) return `${base}/mistakes/${enc(mistake.id)}`
+  const learning = reg.learnings.find((e) => e.path === filePath)
+  if (learning) return `${base}/learnings/${enc(learning.id)}`
   const sprint = reg.sprints.find((e) => e.path === filePath)
   if (sprint) return `${base}/sprints/${enc(sprint.id)}`
   if (reg.artifacts.some((a) => a.path === filePath)) return `${base}/${encPath(filePath)}`
@@ -129,7 +131,7 @@ function aboutMemory(o: Opened, w: Warning): boolean {
 
 function warningsOf(o: Opened, e: Entry): Warning[] {
   return o.warnings.filter((w) =>
-    w.where === e.path || (w.where === e.id && (e.kind === 'mistake' || aboutMemory(o, w) === (e.kind === 'memory'))))
+    w.where === e.path || (w.where === e.id && (e.kind === 'mistake' || e.kind === 'learning' || aboutMemory(o, w) === (e.kind === 'memory'))))
 }
 
 /** The warnings about a sprint. A sprint shares its ID with nothing else. */
@@ -148,6 +150,7 @@ function whereHref(o: Opened, w: Warning): string | undefined {
   if (has(o.reg.memory) && (aboutMemory(o, w) || !has(o.reg.tasks))) return `${base}/memory/${enc(w.where)}`
   if (has(o.reg.tasks)) return `${base}/tasks/${enc(w.where)}`
   if (has(o.reg.mistakes)) return `${base}/mistakes/${enc(w.where)}`
+  if (has(o.reg.learnings)) return `${base}/learnings/${enc(w.where)}`
   if (has(o.reg.sprints)) return `${base}/sprints/${enc(w.where)}`
   return undefined
 }
@@ -519,6 +522,10 @@ export function readRoutes(app: Hono, deps: Deps): void {
     const tags = list(t.data.tags)
     const matching = o.reg.mistakes.filter((m) =>
       !linked.includes(m) && str(m.data.status) === 'active' && list(m.data.tags).some((tag) => tags.includes(tag)))
+    // A task lists the learnings it produced by path; a learning also names its task.
+    const learned = list(t.data.learnings)
+    const learnings = o.reg.learnings.filter((l) => learned.includes(l.path) || learned.includes(l.id) || str(l.data.task) === t.id)
+    const unknownLearnings = learned.filter((item) => !o.reg.learnings.some((l) => item === l.path || item === l.id))
     const mistakeLine = (m: Entry) => (
       <div><a class="mono" href={`${base}/mistakes/${enc(m.id)}`}>{m.id}</a> <Status value={m.data.status} /><br /><span class="small">{m.title}</span></div>
     )
@@ -596,6 +603,17 @@ export function readRoutes(app: Hono, deps: Deps): void {
               {linked.map(mistakeLine)}
               {unknown.map((item) => <div><span class="mono">{item}</span> <Chip tone="bad">not found</Chip></div>)}
             </dd>
+            {learnings.length + unknownLearnings.length > 0 && (
+              <>
+                <dt>Learnings</dt>
+                <dd>
+                  {learnings.map((l) => (
+                    <div><a class="mono" href={`${base}/learnings/${enc(l.id)}`}>{l.id}</a> <Status value={l.error ? 'malformed' : learningStatus(o.reg, l)} /><br /><span class="small">{l.title}</span></div>
+                  ))}
+                  {unknownLearnings.map((item) => <div><span class="mono">{item}</span> <Chip tone="bad">not found</Chip></div>)}
+                </dd>
+              </>
+            )}
             {matching.length > 0 && (
               <>
                 <dt>Rules that apply</dt>
@@ -758,6 +776,97 @@ export function readRoutes(app: Hono, deps: Deps): void {
             )}
             {str(m.data.promoted_to) && <><dt>Promoted to</dt><dd>{str(m.data.promoted_to)}</dd></>}
             <dt>File</dt><dd class="mono small">{m.path}</dd>
+          </dl>
+        </div>
+      </Shell>
+    ))
+  })
+
+  // Learnings are read here and written as files by agents: there is no page that adds or changes one.
+  app.get('/p/:p/learnings', async (c) => {
+    const o = await open(c, deps)
+    const base = baseOf(o)
+    const status = c.req.query('status') ?? ''
+    const tag = c.req.query('tag') ?? ''
+    const superseded = supersededIds(o.reg)
+    const statusOfLearning = (l: Entry) => (superseded.has(l.id) ? 'superseded' : 'active')
+    const rows = o.reg.learnings.filter((l) =>
+      (!status || statusOfLearning(l) === status) && (!tag || list(l.data.tags).includes(tag)))
+    const filtered = Boolean(status || tag)
+    return page(c, (
+      <Shell o={o} title="Learnings" section="learnings">
+        <div class="head">
+          <h1>Learnings</h1>
+          <Chip name="count">{filtered ? `${rows.length} of ${o.reg.learnings.length}` : plural(rows.length, 'learning')}</Chip>
+        </div>
+        <form method="get" class="row end">
+          <Select name="status" label="Status" value={status} options={['active', 'superseded']} />
+          <Select name="tag" label="Tag" value={tag} options={uniq(o.reg.learnings.flatMap((l) => list(l.data.tags)))} />
+          <button type="submit" class="ghost">Filter</button>
+          {filtered && <a href={`${base}/learnings`}>Clear</a>}
+        </form>
+        <div class="tablewrap">
+          <table class="rowcards">
+            <thead>
+              <tr><th>ID</th><th>What is true</th><th>Status</th><th>Task</th><th class="opt">Tags</th><th class="opt">Date</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((l) => {
+                const taskId = str(l.data.task)
+                return (
+                  <tr>
+                    <td class="mono id"><a href={`${base}/learnings/${enc(l.id)}`}>{l.id}</a></td>
+                    <td class="main">
+                      {l.title}
+                      {l.error && <> <Chip tone="bad">malformed</Chip></>}
+                      <WarningCount n={warningsOf(o, l).length} />
+                    </td>
+                    <td><Status value={statusOfLearning(l)} /></td>
+                    <td class="mono id">{o.reg.tasks.some((t) => t.id === taskId) ? <a href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a> : taskId}</td>
+                    <td class="opt"><span class="chips">{list(l.data.tags).map((t) => <Chip>{t}</Chip>)}</span></td>
+                    <td class="mono nowrap opt">{str(l.data.date)}</td>
+                  </tr>
+                )
+              })}
+              {rows.length === 0 && <tr><td colspan={6} class="empty">{filtered ? 'No learnings match.' : 'No learnings recorded.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Shell>
+    ))
+  })
+
+  app.get('/p/:p/learnings/:id', async (c) => {
+    const o = await open(c, deps)
+    const base = baseOf(o)
+    const l = find(o.reg.learnings, c.req.param('id'), 'Learning')
+    const taskId = str(l.data.task)
+    const task = o.reg.tasks.find((t) => t.id === taskId)
+    const replaces = list(l.data.supersedes)
+    const replacedBy = o.reg.learnings.filter((x) => !x.error && list(x.data.supersedes).includes(l.id))
+    const link = (id: string) => (o.reg.learnings.some((x) => x.id === id)
+      ? <div><a class="mono" href={`${base}/learnings/${enc(id)}`}>{id}</a></div>
+      : <div><span class="mono">{id}</span> <Chip tone="bad">not found</Chip></div>)
+    return page(c, (
+      <Shell o={o} title={l.id} section="learnings">
+        <p class="crumb"><a href={`${base}/learnings`}>Learnings</a> / <span class="mono">{l.id}</span></p>
+        <div class="head">
+          <h1>{l.title}</h1>
+          <Status value={learningStatus(o.reg, l)} />
+        </div>
+        <Notes warnings={warningsOf(o, l)} />
+        <div class="split">
+          <div class="stack"><Body e={l} /></div>
+          <dl class="panel">
+            <dt>Task</dt>
+            <dd>{task
+              ? <><a class="mono" href={`${base}/tasks/${enc(taskId)}`}>{taskId}</a><br /><span class="small">{task.title}</span></>
+              : taskId ? <><span class="mono">{taskId}</span> <Chip tone="bad">not found</Chip></> : <span class="muted">none</span>}</dd>
+            <dt>Tags</dt><dd><Tags tags={list(l.data.tags)} /></dd>
+            <dt>Date</dt><dd class="mono">{str(l.data.date) || <span class="muted">unknown</span>}</dd>
+            {replaces.length > 0 && <><dt>Supersedes</dt><dd>{replaces.map(link)}</dd></>}
+            {replacedBy.length > 0 && <><dt>Superseded by</dt><dd>{replacedBy.map((x) => link(x.id))}</dd></>}
+            <dt>File</dt><dd class="mono small">{l.path}</dd>
           </dl>
         </div>
       </Shell>

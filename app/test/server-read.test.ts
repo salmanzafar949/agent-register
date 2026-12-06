@@ -7,6 +7,8 @@ import {
   CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, TASK_FILE, TASK_ID, fixture, fixtureV2, fixtureV3, makeProject, scriptProblems, tempDir,
 } from './helpers'
 
+import { learningFile } from './cards-helpers'
+
 let root: string
 const get = async (url: string) => {
   const res = await createApp().request(url)
@@ -53,6 +55,96 @@ describe('read pages', () => {
     const mistake = (await get(`/p/demo/mistakes/${MISTAKE_ID}`)).html
     expect(mistake).toContain(`href="/p/demo/tasks/${TASK_ID}"`)
     expect(mistake).toContain('Refresh the token')
+  })
+
+  describe('learnings', () => {
+    const [A, B] = ['L-20261206-sz-1', 'L-20261210-ak-1']
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+      fs.writeFileSync(path.join(root, rel), text)
+    }
+    const seed = () => {
+      put(`learnings/${A}-tokens.md`, learningFile(A, TASK_ID, ['auth', 'tokens'], 'Tokens rotate hourly.'))
+      put(`learnings/${B}-tokens.md`, learningFile(B, TASK_ID, ['auth'], 'Tokens rotate every 15 minutes.', [A], '2026-12-10'))
+      put('learnings/index', HEADER)
+      put(TASK_FILE, fs.readFileSync(path.join(root, TASK_FILE), 'utf8').replace(/\n---\n/, `\nlearnings: [learnings/${A}-tokens.md, learnings/${B}-tokens.md]\n---\n`))
+    }
+    const row = (html: string, id: string) => html.slice(html.indexOf(`/learnings/${id}"`)).split('</tr>')[0]
+
+    it('lists them with status worked out from the others, and filters by tag and status', async () => {
+      seed()
+      const { status, html } = await get('/p/demo/learnings')
+      expect(status).toBe(200)
+      expect(html).toContain('<h1>Learnings</h1>')
+      expect(html).toContain('What is true')
+      expect(row(html, A)).toContain('Tokens rotate hourly.')
+      expect(row(html, A)).toContain('superseded')
+      expect(row(html, B)).toContain('active')
+      expect(row(html, B)).toContain(`href="/p/demo/tasks/${TASK_ID}"`)
+      expect(row(html, B)).toContain('2026-12-10')
+      const active = (await get('/p/demo/learnings?status=active')).html
+      expect(active).toContain(`/learnings/${B}"`)
+      expect(active).not.toContain(`/learnings/${A}"`)
+      const tokens = (await get('/p/demo/learnings?tag=tokens')).html
+      expect(tokens).toContain(`/learnings/${A}"`)
+      expect(tokens).not.toContain(`/learnings/${B}"`)
+      expect((await get('/p/demo/learnings?tag=nothing')).html).toContain('No learnings match.')
+    })
+
+    it('says so when there are none, and offers no way to add one', async () => {
+      const html = (await get('/p/demo/learnings')).html
+      expect(html).toContain('No learnings recorded.')
+      expect(html).not.toContain('/learnings/new')
+    })
+
+    it('shows one learning with what it supersedes and what supersedes it', async () => {
+      seed()
+      const newer = (await get(`/p/demo/learnings/${B}`)).html
+      expect(newer).toContain('Tokens rotate every 15 minutes.')
+      expect(newer).toContain('How we know')
+      expect(newer).toContain('<dt>Supersedes</dt>')
+      expect(newer).toContain(`href="/p/demo/learnings/${A}"`)
+      expect(newer).toContain(`href="/p/demo/tasks/${TASK_ID}"`)
+      expect(newer).not.toContain('<dt>Superseded by</dt>')
+      const older = (await get(`/p/demo/learnings/${A}`)).html
+      expect(older).toContain('<dt>Superseded by</dt>')
+      expect(older).toContain(`href="/p/demo/learnings/${B}"`)
+      for (const html of [newer, older]) {
+        expect(html).not.toContain('/edit"')
+        expect(html).not.toMatch(/<form[^>]*method="post"/i)
+      }
+      expect((await get('/p/demo/learnings/L-nope')).status).toBe(404)
+    })
+
+    it('marks a learning that does not parse, and one that supersedes something that is not there', async () => {
+      seed()
+      put('learnings/L-20261211-sz-9-broken.md', '---\nid: L-20261211-sz-9\n---\n## What is true\nNo task.\n')
+      put('learnings/L-20261212-sz-1-ghost.md', learningFile('L-20261212-sz-1', TASK_ID, ['auth'], 'Replaces a ghost.', ['L-20200101-zz-9']))
+      expect(row((await get('/p/demo/learnings')).html, 'L-20261211-sz-9')).toContain('malformed')
+      const ghost = (await get('/p/demo/learnings/L-20261212-sz-1')).html
+      expect(ghost).toContain('L-20200101-zz-9')
+      expect(ghost).toContain('not found')
+    })
+
+    it('is in the navigation with the count of active learnings, and on the task page', async () => {
+      seed()
+      const html = (await get('/p/demo/learnings')).html
+      // The project switcher links here too; the navigation link is the one marked as the current page.
+      const link = html.slice(html.indexOf('href="/p/demo/learnings" aria-current="page"')).split('</a>')[0]
+      expect(link).toContain('Learnings')
+      expect(link).toMatch(/>1</)
+      const task = (await get(`/p/demo/tasks/${TASK_ID}`)).html
+      expect(task).toContain('<dt>Learnings</dt>')
+      expect(task).toContain(`href="/p/demo/learnings/${A}"`)
+      expect(task).toContain(`href="/p/demo/learnings/${B}"`)
+    })
+
+    it('links a health warning about a learning to its page, and search finds its text', async () => {
+      seed()
+      const health = (await get('/p/demo/health')).html
+      expect(health).toContain(`href="/p/demo/learnings/${A}"`)
+      expect((await get('/p/demo/search?q=15+minutes')).html).toContain(`href="/p/demo/learnings/${B}"`)
+    })
   })
 
   it('renders markdown artifacts, shows text, and serves images', async () => {

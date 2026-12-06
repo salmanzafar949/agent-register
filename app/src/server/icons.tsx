@@ -37,6 +37,7 @@ export const SprintIcon = () => <Icon><circle cx="8" cy="8" r="5.5" /><path d="M
 export const TasksIcon = () => <Icon><path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8" /><path d="m2.2 4.6.7.7 1.2-1.4M2.2 8.1l.7.7 1.2-1.4M2.2 11.6l.7.7 1.2-1.4" /></Icon>
 export const MemoryIcon = () => <Icon><path d="M4 2.5h6l2.5 2.5v8.5H4z" /><path d="M6.2 8h3.6M6.2 10.6h3.6" /></Icon>
 export const MistakeIcon = () => <Icon><path d="M8 2.6 14 13H2z" /><path d="M8 6.8v3M8 11.6v.1" /></Icon>
+export const LearningIcon = () => <Icon><path d="M8 4.2C6.6 3.2 4.6 3 2.5 3.4v8.4c2.1-.4 4.1-.2 5.5.8 1.4-1 3.4-1.2 5.5-.8V3.4C11.4 3 9.4 3.2 8 4.2z" /><path d="M8 4.2v8.4" /></Icon>
 export const ArtifactIcon = () => <Icon><path d="M2.5 5.2V12a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6.2a1 1 0 0 0-1-1H8L6.8 3.5H3.5a1 1 0 0 0-1 1z" /></Icon>
 export const HealthIcon = () => <Icon><path d="M1.8 8.4h3l1.6-3.8 3 7.2 1.6-3.4h3.2" /></Icon>
 export const WebhookIcon = () => <Icon><path d="M2.5 8h4M9.5 8h4M6.5 8l2-3.2M9.5 8l-2 3.2" /><circle cx="5" cy="8" r="1.6" /><circle cx="11" cy="8" r="1.6" /></Icon>
