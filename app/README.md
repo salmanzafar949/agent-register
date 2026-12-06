@@ -152,8 +152,8 @@ least 4.5:1 in both.
   green. A subtask that is blocked only because its parent is blocked has a dashed
   border and a striped rail as well as the words "blocked by parent".
 - **Sidebar.** A deep teal column on the left is the main navigation: the project
-  switcher, then Board, Sprints, Tasks, Memory, Mistakes, Artifacts, Health and
-  Overview (with the number of cards on the board, active mistakes and health warnings),
+  switcher, then Board, Sprints, Tasks, Memory, Mistakes, Learnings, Artifacts, Health and
+  Overview (with the number of cards on the board, active mistakes, active learnings and health warnings),
   the active sprint with its day count, and at the foot who you are, linking to the
   settings. A slim bar above the page holds the project and section, the search box and
   the page's main action, such as New task.
@@ -189,6 +189,11 @@ least 4.5:1 in both.
   `superseded_by`, `promoted_to` and body. The first sentence under "Rule for
   next time" becomes the mistake's line in `mistakes/index`, so a new mistake
   must have one.
+- **Learnings:** read-only. A list with each learning's first sentence, whether
+  it is active or superseded (worked out from the other learnings, since a
+  learning has no status of its own), its task, tags and date; and a page per
+  learning that links what it supersedes and what supersedes it. Agents write
+  learnings as files under `learnings/`; the viewer has no form for them.
 - **Artifacts:** read-only. The list is a grid of cards grouped by task, each with
   a preview: the image itself, the first lines of a text or markdown file, a
   small live copy of an HTML page (for the first 12 HTML files on the page; the
@@ -504,8 +509,13 @@ check and the write cannot be separated (`src/team/write-guard.ts`):
 - **Index files and everything under `history/`** are made by the server and cannot be written or deleted
   (`403 generated_file`). After every accepted change the index lines of the files it changed are brought up to
   date inside the same unit, so a write to a card also changes `tasks/index` and the project revision moves by more
-  than the one file. Any path outside `tasks/`, `memory/`, `mistakes/`, `artifacts/` and `sprints/` is refused
-  (`not_a_register_path`).
+  than the one file. Any path outside `tasks/`, `memory/`, `mistakes/`, `artifacts/`, `sprints/` and `learnings/` is
+  refused (`not_a_register_path`).
+- A learning (`learnings/L-<date>-<code>-<n>-<slug>.md`) is added, changed and deleted only by the person whose
+  code is in its ID. Anyone else gets `403 not_author`, with a message that says to write a new learning with
+  `supersedes: [<id>]`. A file name that is not a learning ID is `422 bad_learning_id`. `learnings/index` and the
+  contents page `index` are written by the server: a learning becomes `superseded` in the index when another
+  learning names it, and the topics on the contents page are the first tags of the learnings.
 - A task, memory, mistake or sprint file whose front matter does not parse, lacks a required field or has an
   unknown status is refused with `422 malformed` and the reason.
 - A refusal changes nothing: no file, no revision, no history line, no event. In a batch, one refused write refuses
@@ -768,7 +778,7 @@ folder is not linked. `hook` always exits 0.
    follows the block and edits an index line by hand gets no warning and no error.
 6. **Write down refusals** (below).
 
-Files outside `tasks/`, `memory/`, `mistakes/`, `artifacts/` and `sprints/` (such as a README you keep in `.register/`)
+Files outside `tasks/`, `memory/`, `mistakes/`, `artifacts/`, `sprints/` and `learnings/` (such as a README you keep in `.register/`)
 are not part of the mirror and are never sent or touched.
 
 ### How a file edit becomes a card operation

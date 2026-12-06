@@ -276,11 +276,11 @@ never needs it. What is built:
    register, with no tool to install. Done, including a section for team mode.
 3. **Optional app** (in [`app/`](app/README.md)): a local board, then a
    self-hosted server with locks, events and webhooks, a sync client, and
-   container files with backup and restore. Built.
+   container files with backup and restore. Built. The server carries learnings
+   and lets only a learning's author change it.
 4. **Installer and plugin**: `npx agent-register init` and a Claude Code plugin.
    Built; the npm release is not yet made.
-5. **Next:** the app's server does not carry learnings yet, so a team on the
-   server keeps them on each machine for now; test the team-mode block and skills with fresh agents on different
+5. **Next:** test the team-mode block and skills with fresh agents on different
    models; try it with a real team and fix what that shows; the items under "Not
    yet" above.
 

@@ -120,3 +120,14 @@ test('an older memory folder: skill, README and design say the same thing', () =
   assert.match(read('README.md'), /artifacts\/imported-memory\//)
   assert.match(read('docs/superpowers/specs/2026-12-06-learnings-and-installer-design.md'), /## Added after approval: an older memory folder/)
 })
+
+test('the server carries learnings', () => {
+  for (const f of ['SPEC.md', 'README.md']) {
+    assert.doesNotMatch(read(f), /does not (yet )?carry learnings|does not yet carry `learnings\/`/, f)
+  }
+  assert.match(read('SPEC.md'), /\*\*Only its author changes a learning\.\*\*/)
+  const app = read('app/README.md')
+  assert.match(app, /\*\*Learnings:\*\*/)
+  assert.match(app, /`learnings\/`/)
+  assert.doesNotMatch(app, /`mistakes\/`, `artifacts\/` and `sprints\/`/)
+})
