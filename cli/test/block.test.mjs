@@ -67,6 +67,8 @@ test('findBlock', async () => {
   assert.equal(findBlock('# Mine\n\nSee the Agent Register docs.\n'), 'none')
   assert.equal(findBlock(older), 'older')
   assert.equal(findBlock(await readSource('AGENTS-BLOCK.md')), 'current')
+  // A block that knows learnings but not the templates folder is older too.
+  assert.equal(findBlock((await readSource('AGENTS-BLOCK.md')).replaceAll('.register/templates/', 'the templates')), 'older')
 })
 
 test('workflow: both blocks, the work loop second', async (t) => {

@@ -12,7 +12,8 @@ two, and tell the user the block in `AGENTS.md` needs replacing with
 [block.md](block.md) before agents will use them.
 
 Someone with Node can do all of this with one command, `npx agent-register init`.
-It is a shortcut for the steps below and is never required.
+It is a shortcut for the steps below and is never required. It also copies these
+skills into `.claude/skills/` and `.agents/skills/`.
 
 ## Ask first, if not already told
 
@@ -30,12 +31,18 @@ It is a shortcut for the steps below and is never required.
 
    ```
    # One line per entry, never details. Edit only your own task's lines.
-   # id | title | status | last updated | path
+   # - id | title | status | last updated | path
    ```
 
    The folders are `.register/tasks`, `.register/artifacts`, `.register/memory`,
    `.register/mistakes`, `.register/learnings` and `.register/sprints`. Do not
    create `.register/history`: tools create it when they first write to it.
+
+   Then create `.register/templates/` holding `task.md`, `memory.md`,
+   `mistake.md`, `learning.md` and `sprint.md`: each is the format shown for it in
+   [formats.md](../agent-register/formats.md), with the example values left
+   empty. An agent that has only the block copies its files from there. Skip this
+   if you cannot read that file.
 
    Then create the contents page `.register/index` with exactly this text:
 
@@ -130,7 +137,7 @@ what changes in a linked project.
 Open each of these and confirm it, one at a time:
 
 - `.register/` has six folders, each with an `index` holding the two header lines,
-  and the contents page `.register/index`.
+  the contents page `.register/index`, and `.register/templates/` with five files.
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).

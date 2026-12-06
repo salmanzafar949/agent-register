@@ -26,7 +26,8 @@ If `.register/.link.json` exists, this project is linked to a team server: read
 **Read**
 
 1. `.register/tasks/index`. Open the matching task. If there is none, create it
-   ([formats.md](formats.md)). Work that follows on from an existing task goes
+   ([formats.md](formats.md); the same formats are files in
+   `.register/templates/` when the project has that folder). Work that follows on from an existing task goes
    under that task's `## Children`, never in a new task.
 2. `memory/<task id>.md`, to the end.
 3. `.register/mistakes/index`. Every line marked `active` that shares a tag with
@@ -98,7 +99,11 @@ Now open the source files.
    after your last commit.
 3. Learnings: if this task taught something about the project that the next
    agent would have to rediscover, and `learnings/index` does not already say it,
-   add a learning ([learnings.md](learnings.md)). Most tasks add none.
+   add a learning ([learnings.md](learnings.md)). Read what you wrote under
+   "Decisions" and "Done" and ask of each fact: would the next agent working on
+   this code need it, even on a different task? If yes, it is a learning. The
+   memory file is read only by whoever continues this task; a learning is read
+   by everyone who works on that part of the project.
 4. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
    and add a line in `artifacts/index`, `mistakes/index` and `learnings/index` for
    each thing you added. Change no other line.

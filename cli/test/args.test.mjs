@@ -4,7 +4,7 @@ import { parseArgs, checkInitials, syncLine, UsageError } from '../lib/args.mjs'
 
 test('init with flags', () => {
   assert.deepEqual(parseArgs(['init', '--initials', 'sz', '--sync', 'none']),
-    { command: 'init', initials: 'sz', sync: 'none', commit: false, workflow: false, yes: false, keepMemory: false })
+    { command: 'init', initials: 'sz', sync: 'none', commit: false, workflow: false, yes: false, keepMemory: false, noSkills: false })
   const all = parseArgs(['init', '--tools', 'claude,gemini', '--workflow', '--yes', '--commit'])
   assert.deepEqual(all.tools, ['claude', 'gemini'])
   assert.equal(all.workflow, true); assert.equal(all.yes, true); assert.equal(all.commit, true)
@@ -52,4 +52,9 @@ test('memory flags', () => {
   assert.equal(parseArgs(['init', '--keep-memory']).keepMemory, true)
   assert.throws(() => parseArgs(['init', '--import-memory', 'src']), /--import-memory takes \.memory, memory or both/)
   assert.throws(() => parseArgs(['init', '--import-memory', '.memory', '--keep-memory']), UsageError)
+})
+
+test('--no-skills', () => {
+  assert.equal(parseArgs(['init', '--no-skills']).noSkills, true)
+  assert.equal(parseArgs(['init']).noSkills, false)
 })

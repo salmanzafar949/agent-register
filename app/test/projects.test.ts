@@ -63,7 +63,7 @@ describe('projects', () => {
     expect(hasRegister(dir)).toBe(true)
     expect(fs.readdirSync(path.join(dir, '.register')).filter((n) => n !== 'index').sort()).toEqual(['artifacts', 'learnings', 'memory', 'mistakes', 'sprints', 'tasks'])
     for (const f of ['tasks', 'artifacts', 'memory', 'mistakes', 'sprints', 'learnings']) {
-      expect(fs.readFileSync(path.join(dir, '.register', f, 'index'), 'utf8')).toContain('# id | title | status | last updated | path')
+      expect(fs.readFileSync(path.join(dir, '.register', f, 'index'), 'utf8')).toContain('# - id | title | status | last updated | path')
     }
   })
 

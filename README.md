@@ -117,8 +117,10 @@ npx agent-register init
 ```
 
 It asks for your initials and how the register is shared, then creates
-`.register/`, adds the block to `AGENTS.md` and writes the pointer file a tool
-needs when it does not read `AGENTS.md` itself. It never replaces a file that
+`.register/` (with the file formats in `.register/templates/`, for agents to
+copy), adds the block to `AGENTS.md`, writes the pointer file a tool needs when it
+does not read `AGENTS.md` itself, and copies the skills into `.claude/skills/` and
+`.agents/skills/` (`--no-skills` leaves them out). It never replaces a file that
 exists, so it is safe to run again; on an older register it adds what is missing.
 If the project has a `.memory/` or `memory/` folder from before, it asks whether
 to move it into `.register/artifacts/imported-memory/`, and moves nothing without
@@ -150,10 +152,12 @@ and set up Agent Register in this project.*
    ```bash
    mkdir -p .register/{tasks,artifacts,memory,mistakes,learnings,sprints}
    for d in tasks artifacts memory mistakes learnings sprints; do
-     printf '# id | title | status | last updated | path\n' > .register/$d/index
+     printf '# - id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
-   and copy [`templates/contents.md`](templates/contents.md) to `.register/index`.
+   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`, and
+   the five format files (`task.md`, `memory.md`, `mistake.md`, `learning.md`,
+   `sprint.md`) from [`templates/`](templates/) into `.register/templates/`.
 2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md`. Fill in your
    initials and sync command. For Claude Code, create `CLAUDE.md` with the one
    line `@AGENTS.md`.
@@ -194,8 +198,9 @@ nothing runs.
 | [`register-init`](skills/register-init/SKILL.md) | Set up the register in a project, solo by default, or linked to a team server if you have one. |
 | [`register-check`](skills/register-check/SKILL.md) | Audit a register: index drift, broken links, expired claims, malformed files. |
 
-In Claude Code, the plugin above installs them. For other tools, copy the folders
-into the place your agent reads skills from:
+`npx agent-register init` copies them into the project. In Claude Code, the plugin
+above installs them for every project. To do it by hand, copy the folders into
+the place your agent reads skills from:
 
 ```bash
 mkdir -p .agents/skills && cp -R path/to/agent-register/skills/* .agents/skills/

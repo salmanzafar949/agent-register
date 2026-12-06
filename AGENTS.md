@@ -55,6 +55,9 @@ Questions and discussion need no entry.
 If you have the agent-register skill, load it now and follow it. If not, the
 steps below are complete on their own.
 If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
+Every register file you create copies its format from .register/templates/ (task.md,
+memory.md, mistake.md, learning.md). An id never includes the slug. An index
+line is: - <id> | <title> | <status> | <date> | <path>
 
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
@@ -85,11 +88,12 @@ When finished:
    and commit: <current HEAD>.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
    with status: active, linked to this task. Its index line carries the rule in
-   one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
-7. If you learned something about the project that the next agent would have to
-   rediscover, and learnings/index does not already say it, add
-   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
-   index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
+   one sentence and its tags: - <id> | <rule> | active [tags] | <date> | <path>.
+7. If anything in your memory file is a fact about the project, not only about
+   this task, that the next agent on this code would need, and learnings/index
+   does not already say it, add learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md
+   linked to this task. Its index line carries the fact in one sentence:
+   - <id> | <learning> | active [tags] | <date> | <path>. Never edit a
    learning with other initials: write a new one with supersedes: [<its id>], and
    put "supersedes <its id>" after the tags on the new index line.
    If its first tag is new, add it under Topics in .register/index.

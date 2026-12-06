@@ -16,10 +16,10 @@ export function fillBlock(block, { initials, sync }) {
   }).join('\n')
 }
 
-/** Whether a file already has the block: `none`, `current`, or `older` (written before learnings). */
+/** Whether a file already has the block: `none`, `current`, or `older` (written before learnings and the templates folder). */
 export function findBlock(agentsText) {
   if (!/^## Agent Register\b/m.test(agentsText)) return 'none'
-  return agentsText.includes('learnings/index') ? 'current' : 'older'
+  return agentsText.includes('learnings/index') && agentsText.includes('.register/templates/') ? 'current' : 'older'
 }
 
 async function blockText({ initials, sync, workflow }) {

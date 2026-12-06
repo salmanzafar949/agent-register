@@ -44,6 +44,10 @@ Do not report any of these:
 - A subtask that is not `blocked` while its parent is. The parent's block is
   never written into its subtasks.
 - No `sprints/` folder, or no `history/` folder. Both are optional.
+- Anything in `templates/`. It holds copies of the file formats for agents to
+  copy, and is not register content: its files are not unindexed or malformed.
+- An index whose header line reads `# id | title | ...` without the dash. That is
+  the older header.
 - No `learnings/` folder, no `.register/index`, a task with no `learnings` field,
   or a learning with no `status` field. All four are the format.
 - A superseded learning whose file does not say so, or whose index line still says

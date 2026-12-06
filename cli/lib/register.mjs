@@ -7,6 +7,9 @@ import { readSource } from './source.mjs'
 /** `history/` is left out: tools create it when they first write to it. */
 export const FOLDERS = ['tasks', 'artifacts', 'memory', 'mistakes', 'learnings', 'sprints']
 
+/** The file formats copied into `.register/templates/`, for an agent to copy from: a new register has no file to learn the shape from. */
+export const TEMPLATES = ['task.md', 'memory.md', 'mistake.md', 'learning.md', 'sprint.md']
+
 /** Writes `text` to `file` only if nothing is there. Returns true when it wrote. */
 export async function writeIfMissing(file, text) {
   try {
@@ -31,6 +34,11 @@ export async function ensureRegister(projectDir) {
   const files = FOLDERS.map((f) => [`.register/${f}/index`, header])
   files.push(['.register/index', await readSource('templates/contents.md')])
 
+  // Templates are skipped as a whole when their folder is a link that leaves the project.
+  const skipped = []
+  if (await linksOutside(projectDir, path.join(root, 'templates'))) skipped.push('.register/templates')
+  else for (const name of TEMPLATES) files.push([`.register/templates/${name}`, await readSource(`templates/${name}`)])
+
   const created = []
   const kept = []
   for (const [rel, text] of files) {
@@ -42,5 +50,5 @@ export async function ensureRegister(projectDir) {
   // A linked .register is someone's own choice (a synced folder, say), so it is
   // used, and the caller is told where the files went.
   const linkedTo = (await linksOutside(projectDir, root)) ? await realTarget(root) : undefined
-  return linkedTo ? { created, kept, linkedTo } : { created, kept }
+  return { created, kept, ...(linkedTo ? { linkedTo } : {}), ...(skipped.length ? { skipped } : {}) }
 }

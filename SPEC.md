@@ -1,6 +1,6 @@
 # Agent Register — Specification
 
-Version 0.5 · 2026-12-06
+Version 0.5 · 2026-12-07
 
 Agent Register gives every project a register in plain files that any agent can read:
 **tasks** (what to do), **artifacts** (what was produced), **memory** (what happened)
@@ -20,6 +20,7 @@ project/
 ├── CLAUDE.md              # same block, or a line importing AGENTS.md
 └── .register/
     ├── index                                       # optional: the contents page
+    ├── templates/                                  # optional: the file formats, to copy
     ├── tasks/
     │   ├── index
     │   ├── T-20261001-sz-1-e2e-flaky-login.md
@@ -106,7 +107,7 @@ The contents page `.register/index` is a different file (section 5).
 - T-20261001-sz-1 | flaky e2e login test | in progress (codex/sz) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
 ```
 
-Fields: `id | title | status | last updated | path`. A field never contains `|` or
+Every line starts with `- `, then the fields: `id | title | status | last updated | path`. A field never contains `|` or
 a line break. The memory and artifacts indexes use the same shape; the status field
 holds the agent or the artifact type. A subtask that has its own file has its own
 line in `tasks/index`. The sprints index uses the same shape too: the title field
@@ -148,6 +149,12 @@ server writes the index files and replaces a hand edit to one (section 9).
 ## 5. Files
 
 Templates are in [`templates/`](templates/).
+
+A register MAY hold copies of them in `.register/templates/`, so that an agent
+with nothing but the block has the exact format to copy: a new register has no
+file to learn the shape from. That folder is **not register content**. A tool
+that reads a register MUST ignore it: its files get no index line and are not
+checked.
 
 ### Task — `tasks/<id>-<slug>.md`
 

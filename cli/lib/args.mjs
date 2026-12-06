@@ -3,7 +3,7 @@
 export class UsageError extends Error {}
 
 const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory'])
-const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory' }
+const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory', '--no-skills': 'noSkills' }
 const MEMORY_NAMES = ['.memory', 'memory']
 
 /** Initials as they go into IDs: a lowercase letter, then letters or digits, 2 to 8 characters. */
@@ -37,7 +37,7 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv
   if (command !== 'init') throw new UsageError(`Unknown command: ${command}`)
 
-  const opts = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false }
+  const opts = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false, noSkills: false }
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]
     if (SWITCHES[flag]) { opts[SWITCHES[flag]] = true; continue }

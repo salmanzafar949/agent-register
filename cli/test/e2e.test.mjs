@@ -201,3 +201,24 @@ test('moving a folder Git tracks: the output warns that Git now shows those file
   await q.write('.memory/session.md', 'notes')
   assert.doesNotMatch(run(q.dir, ['init', '--initials', 'sz', '--import-memory', '.memory']).stdout, /Git tracks/)
 })
+
+test('a full run installs the skills and the templates and says so; --no-skills leaves the skills out', async (t) => {
+  const p = await project(t)
+  const r = run(p.dir, ['init', '--initials', 'sz'])
+  assert.equal(r.status, 0, r.stderr)
+  for (const f of ['.claude/skills/agent-register/SKILL.md', '.agents/skills/register-init/block.md', '.register/templates/learning.md']) assert.ok(await p.exists(f), f)
+  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\//)
+  assert.match(r.stdout, /\.register\/templates\//)
+  assert.match(await p.read('AGENTS.md'), /\.register\/templates\//)
+  const q = await project(t)
+  const n = run(q.dir, ['init', '--initials', 'sz', '--no-skills'])
+  assert.equal(n.status, 0, n.stderr)
+  assert.equal(await q.exists('.claude'), false)
+  assert.equal(await q.exists('.agents'), false)
+  assert.doesNotMatch(n.stdout, /Skills installed/)
+  assert.ok(await q.exists('.register/templates/task.md'))
+})
+
+test('the packed package holds the skills the installer copies', () => {
+  assert.ok(pkg.files.includes('skills/'), 'package.json files lists skills/')
+})

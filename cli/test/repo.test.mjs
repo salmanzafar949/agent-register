@@ -30,7 +30,7 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 52, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 56, `block is ${lines.length} lines`)
   assert.match(lines.at(-2), /^Initials:/)
   assert.match(lines.at(-1), /^Sync:/)
 })
@@ -130,4 +130,22 @@ test('the server carries learnings', () => {
   assert.match(app, /\*\*Learnings:\*\*/)
   assert.match(app, /`learnings\/`/)
   assert.doesNotMatch(app, /`mistakes\/`, `artifacts\/` and `sprints\/`/)
+})
+
+test('a block-only agent is shown the formats: index lines with their dash, and where the templates are', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /- <id> \| <rule> \| active \[tags\] \| <date> \| <path>/)
+  assert.match(block, /- <id> \| <learning> \| active \[tags\] \| <date> \| <path>/)
+  assert.match(block, /\.register\/templates\//)
+  assert.equal(read('templates/index'), "# One line per entry, never details. Edit only your own task's lines.\n# - id | title | status | last updated | path\n")
+  assert.ok(read('skills/register-init/SKILL.md').includes('# - id | title | status | last updated | path'))
+  assert.ok(read('README.md').includes("printf '# - id | title | status | last updated | path"))
+  assert.match(read('SPEC.md'), /`\.register\/templates\/`/)
+  assert.match(read('skills/register-check/SKILL.md'), /`templates\/`/)
+})
+
+test('the test for writing a learning is concrete, in the block and the skill', () => {
+  assert.doesNotMatch(read('skills/agent-register/SKILL.md'), /Most tasks add none/)
+  assert.match(read('skills/agent-register/SKILL.md'), /would the next agent working on\s+this code need it/i)
+  assert.match(read('skills/agent-register/learnings.md'), /Decisions/)
 })

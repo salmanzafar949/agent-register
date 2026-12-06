@@ -21,7 +21,7 @@ export class BlockedByParentError extends Error {}
 export class ActiveSprintError extends Error {}
 
 export const INDEX_HEADER =
-  "# One line per entry, never details. Edit only your own task's lines.\n# id | title | status | last updated | path\n"
+  "# One line per entry, never details. Edit only your own task's lines.\n# - id | title | status | last updated | path\n"
 /**
  * The contents page `.register/index`, up to and including its "## Topics" heading. The same text as
  * `templates/contents.md` at the repository root; a test keeps the two in step.

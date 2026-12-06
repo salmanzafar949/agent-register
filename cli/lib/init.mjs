@@ -5,6 +5,7 @@ import { ensureBlock } from './block.mjs'
 import { ensurePointers, checkTools } from './pointers.mjs'
 import { ensureIgnored, gitTracks } from './gitignore.mjs'
 import { findMemoryFolders, importMemory, IMPORT_FOLDER } from './memory.mjs'
+import { ensureSkills } from './skills.mjs'
 
 /** Asks until the answer passes `check`, printing why it did not. */
 async function askUntil(io, question, check) {
@@ -76,6 +77,7 @@ export async function init(projectDir, opts, io) {
   const register = await ensureRegister(projectDir)
   const block = await ensureBlock(projectDir, { initials: a.initials, sync, workflow: a.workflow })
   const pointers = await ensurePointers(projectDir, { tools: a.tools })
+  const skills = a.noSkills ? undefined : await ensureSkills(projectDir)
   const gitignore = await ensureIgnored(projectDir, { commit: a.commit })
   const memory = []
   const today = new Date().toISOString().slice(0, 10)
@@ -84,14 +86,17 @@ export async function init(projectDir, opts, io) {
     const tracked = await gitTracks(projectDir, c.name) // asked before the move, while the files are still there
     memory.push({ name: c.name, tracked, ...(await importMemory(projectDir, today, c.name)) })
   }
-  return { register, block, pointers, gitignore, memory }
+  return { register, block, pointers, gitignore, memory, skills }
 }
 
 const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AGENTS-BLOCK.md'
 
 /** The lines printed after a run. */
-export function report({ register, block, pointers, gitignore, memory = [] }) {
-  const created = [...register.created]
+export function report({ register, block, pointers, gitignore, memory = [], skills }) {
+  // The five templates are one line, not five.
+  const isTemplate = (f) => f.startsWith('.register/templates/')
+  const created = register.created.filter((f) => !isTemplate(f))
+  if (register.created.some(isTemplate)) created.push('.register/templates/ (the file formats, for agents to copy)')
   const kept = []
   if (block.action === 'created') created.push('AGENTS.md')
   else if (block.action === 'appended') created.push('AGENTS.md (block added at the end)')
@@ -104,16 +109,18 @@ export function report({ register, block, pointers, gitignore, memory = [] }) {
   const lines = []
   if (created.length) lines.push('Created:', ...created.map((f) => `  ${f}`))
   else lines.push('Nothing to create: this project is already set up.')
-  const left = kept.length + register.kept.length
+  const folders = (list) => list.map((f) => `${f}/`).join(' and ')
+  if (skills?.installed.length) lines.push('', `Skills installed in ${folders(skills.installed)}: agent-register, register-init, register-check.`)
+  const left = kept.length + register.kept.length + (skills?.kept ?? 0)
   if (left) lines.push(`Left alone: ${left} file${left === 1 ? '' : 's'} that already existed.`)
   if (block.action === 'kept-older') {
     lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/',
       `until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
   }
-  const outside = [...pointers.skipped]
+  const outside = [...pointers.skipped, ...(register.skipped ?? []), ...(skills?.skipped ?? [])]
   if (block.action === 'outside') outside.unshift('AGENTS.md')
   if (outside.length) {
-    lines.push('', `Skipped, because each is a link to a file outside this folder: ${outside.join(', ')}.`)
+    lines.push('', `Skipped, because each is a link that leaves this folder, or a file is in the way: ${outside.join(', ')}.`)
     if (block.action === 'outside') lines.push(`Add the block to that file yourself: ${BLOCK_URL}`)
   }
   if (gitignore.action === 'outside') lines.push('', '.gitignore is a link to a file outside this folder, so .register/ was not added to it.')

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { init } from '../lib/init.mjs'
 import { project } from './helpers.mjs'
 
-const base = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false }
+const base = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false, noSkills: false }
 function terminal(replies) {
   const asked = []
   const said = []
