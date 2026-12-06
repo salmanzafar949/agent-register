@@ -12,6 +12,7 @@ parent:                    # subtasks only: the parent task's id
 memory: memory/T-YYYYMMDD-xx-1.md
 artifacts: []
 mistakes: []
+learnings: []
 ---
 ## Goal
 What done looks like.

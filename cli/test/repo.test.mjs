@@ -1,0 +1,66 @@
+// Keeps the files that describe the same thing in step with each other.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+
+const root = new URL('../../', import.meta.url)
+const read = (p) => readFileSync(new URL(p, root), 'utf8')
+const exists = (p) => existsSync(new URL(p, root))
+const linesOf = (text) => text.trimEnd().split('\n')
+
+const CONTENTS = `# Register contents
+
+- [Tasks](tasks/index): what is being done, and by whom
+- [Learnings](learnings/index): what is known about this project
+- [Mistakes](mistakes/index): what went wrong, and the rule that prevents it
+- [Memory](memory/index): what happened on each task
+- [Artifacts](artifacts/index): what each task produced
+- [Sprints](sprints/index): which tasks are planned for when
+
+## Topics
+`
+
+test('block copies are identical', () => {
+  assert.equal(read('AGENTS-BLOCK.md'), read('skills/register-init/block.md'))
+  assert.equal(read('WORKFLOW-BLOCK.md'), read('skills/register-init/workflow.md'))
+})
+
+test('block covers learnings and stays short', () => {
+  const block = read('AGENTS-BLOCK.md')
+  const lines = linesOf(block)
+  assert.match(block, /learnings\/index/)
+  assert.match(block, /supersedes: \[/)
+  assert.ok(lines.length <= 50, `block is ${lines.length} lines`)
+  assert.match(lines.at(-2), /^Initials:/)
+  assert.match(lines.at(-1), /^Sync:/)
+})
+
+test("this repository's AGENTS.md carries the current block and fits", () => {
+  const agents = read('AGENTS.md')
+  const n = linesOf(agents).length
+  assert.ok(n >= 50 && n <= 120, `AGENTS.md is ${n} lines`)
+  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -2)) assert.ok(agents.includes(l), l)
+})
+
+test('spec is 0.5 and defines learnings', () => {
+  const spec = read('SPEC.md')
+  assert.match(spec, /^Version 0\.5 · /m)
+  assert.match(spec, /L-<YYYYMMDD>-<initials>-<n>/)
+  assert.match(spec, /### Learning — `learnings\/<id>-<slug>\.md`/)
+  assert.match(spec, /### Contents page — `\.register\/index`/)
+})
+
+test('templates', () => {
+  assert.equal(read('templates/contents.md'), CONTENTS)
+  const learning = exists('templates/learning.md') ? read('templates/learning.md') : ''
+  for (const f of ['id:', 'task:', 'tags: []', 'date:', 'supersedes: []', 'related: []', '## What is true', '## How we know', '## See also']) {
+    assert.ok(learning.includes(f), f)
+  }
+  assert.doesNotMatch(learning, /^status:/m)
+  assert.match(read('templates/task.md'), /^learnings: \[\]$/m)
+})
+
+test('package ships no dependencies', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.equal(pkg.dependencies, undefined)
+})

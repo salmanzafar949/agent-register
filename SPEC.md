@@ -1,12 +1,14 @@
 # Agent Register — Specification
 
-Version 0.4 · 2026-10-08
+Version 0.5 · 2026-12-06
 
 Agent Register gives every project a register in plain files that any agent can read:
 **tasks** (what to do), **artifacts** (what was produced), **memory** (what happened)
-and **mistakes** (what not to repeat). Two more folders are optional: **sprints**
-(which tasks are planned for when) and **history** (every change to a task, written
-by tools). `AGENTS.md` says how to work; `.register/` holds everything else.
+and **mistakes** (what not to repeat). Three more folders are optional:
+**learnings** (what is known about the project), **sprints** (which tasks are
+planned for when) and **history** (every change to a task, written by tools). An
+optional contents page, `.register/index`, links them all. `AGENTS.md` says how to
+work; `.register/` holds everything else.
 
 The words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -17,6 +19,7 @@ project/
 ├── AGENTS.md              # how to work (in Git, 50–120 lines)
 ├── CLAUDE.md              # same block, or a line importing AGENTS.md
 └── .register/
+    ├── index                                       # optional: the contents page
     ├── tasks/
     │   ├── index
     │   ├── T-20261001-sz-1-e2e-flaky-login.md
@@ -30,6 +33,9 @@ project/
     ├── mistakes/
     │   ├── index
     │   └── M-20260928-ak-1-token-expiry.md
+    ├── learnings/                                  # optional
+    │   ├── index
+    │   └── L-20261206-sz-1-tokens-rotate-hourly.md
     ├── sprints/                                    # optional
     │   ├── index
     │   └── S-20261006-1-board-foundations.md
@@ -40,7 +46,8 @@ project/
 `AGENTS.md` changes rarely and holds no history. Everything that changes lives in
 `.register/`.
 
-A register without `sprints/` or `history/` is complete and valid. Every register
+A register without `learnings/`, `sprints/`, `history/` or the contents page is
+complete and valid. Every register
 written for an earlier version of this specification is still valid.
 
 In a project that uses a sync client with a server (section 9), `.register/` can
@@ -71,6 +78,7 @@ IDs MUST NOT depend on reading a shared counter, so parallel agents do not colli
 | Task | `T-<YYYYMMDD>-<initials>-<n>` | `T-20261001-sz-1` |
 | Child task | `<parent id>.<n>` | `T-20261001-sz-1.1` |
 | Mistake | `M-<YYYYMMDD>-<initials>-<n>` | `M-20260928-ak-1` |
+| Learning | `L-<YYYYMMDD>-<initials>-<n>` | `L-20261206-sz-1` |
 | Sprint | `S-<YYYYMMDD>-<n>` | `S-20261006-1` |
 
 - `<initials>` identifies the person the agent works for, lowercase. With a server
@@ -89,8 +97,9 @@ IDs MUST NOT depend on reading a shared counter, so parallel agents do not colli
 
 ## 4. Indexes
 
-`tasks/`, `artifacts/`, `memory/`, `mistakes/` and `sprints/` each have one `index`
-file: one line per entry, never details. `history/` has no index.
+`tasks/`, `artifacts/`, `memory/`, `mistakes/`, `learnings/` and `sprints/` each
+have one `index` file: one line per entry, never details. `history/` has no index.
+The contents page `.register/index` is a different file (section 5).
 
 ```
 - T-20260928-ak-1 | auth token refresh | done | 2026-09-28 | tasks/T-20260928-ak-1-auth-refresh.md
@@ -117,8 +126,23 @@ followed by the tags:
 - M-20260928-ak-1 | Refresh the token before every e2e login, not once per suite | active [auth, e2e] | 2026-09-28 | mistakes/M-20260928-ak-1-token-expiry.md
 ```
 
+The learnings index has the same shape as the mistakes index. Its title field
+holds the learning in one sentence, and its status field holds `active` or
+`superseded`, then the tags, then, on a line that replaces others, the word
+`supersedes` and their IDs:
+
+```
+- L-20261206-sz-1 | Access tokens rotate every hour, so a job longer than that must refresh | active [auth, tokens] | 2026-12-06 | learnings/L-20261206-sz-1-tokens-rotate-hourly.md
+- L-20261210-ak-1 | Access tokens rotate every 15 minutes since the December change | active [auth, tokens] supersedes L-20261206-sz-1 | 2026-12-10 | learnings/L-20261210-ak-1-tokens-rotate-15-min.md
+```
+
+An agent reads the `active` lines whose tags match its task and MUST skip a line
+whose ID another line names after `supersedes`, whatever that line's own status
+says. In the example the first line is skipped.
+
 An agent MUST edit only the lines of its own task and MUST NOT rewrite or reorder
-other lines. The task index is the first file an agent reads. With a server, the
+other lines. One exception: an agent that adds a superseding learning MAY change
+the status of the line it supersedes from `active` to `superseded`. The task index is the first file an agent reads. With a server, the
 server writes the index files and replaces a hand edit to one (section 9).
 
 ## 5. Files
@@ -141,6 +165,7 @@ sprint: S-20261006-1       # optional: the sprint this task is in
 memory: memory/T-20261001-sz-1.md
 artifacts: [artifacts/T-20261001-sz-1/retry-report.md]
 mistakes: []
+learnings: []              # optional: paths of the learnings this task produced
 ---
 ## Goal
 What done looks like.
@@ -260,6 +285,85 @@ agent can follow without knowing the story.
   no longer need to load it. This is the best outcome: a rule a machine enforces
   cannot be forgotten.
 
+### Learning — `learnings/<id>-<slug>.md`
+
+Optional. A learning is one thing that is true about the project now, that the
+next agent needs, and that it could not find in a minute from the code or the
+README: why a module is built the way it is, how two services depend on each
+other, which command really runs the tests, a limit of an outside API.
+
+It is not a mistake (something that went wrong, with a rule) and it is not a
+task's memory (what was done on one task). A fact is written once: a memory file
+or a mistake that needs a learning links to it and does not repeat it.
+
+```markdown
+---
+id: L-20261206-sz-1
+task: T-20261206-sz-1        # the task that taught it
+tags: [auth, tokens]         # the first tag is the topic
+date: 2026-12-06             # the day it was last changed
+supersedes: []               # ids of learnings this one replaces
+related: []                  # paths of mistakes and other learnings
+---
+## What is true
+Access tokens rotate every hour, so a job longer than that must refresh.
+
+## How we know
+## See also
+- [Token expiry mistake](../mistakes/M-20260928-ak-1-token-expiry.md)
+```
+
+- The first sentence under "What is true" MUST make sense on its own, because it
+  is the sentence copied into the index line.
+- The first tag is the **topic**. Tags are lowercase kebab-case and are compared
+  exactly. Use a topic the contents page already lists when one fits.
+- `task` is the writer's own task: the one being worked on when the learning was
+  written. The writer adds the learning's path to that task's `learnings` field,
+  so the link goes both ways.
+- Links in the body are relative markdown links. `related` holds the same links
+  as paths. Neither requires an edit to another task's files.
+- There is no `status` field.
+
+**Who may change a learning.** Only its author: an agent whose initials are
+exactly the initials in the ID. The author edits it in place and sets `date`, and
+MAY delete it. Anyone else who finds it wrong or out of date MUST NOT edit it, and
+writes a new learning with `supersedes: [<old id>]`.
+
+A learning is **superseded** when another learning names it in `supersedes`. That
+is the only place it is recorded. The old file is never edited to say so: a
+second writer on someone else's file is what loses an edit when a register is
+copied to shared storage. Because no two people write the same learnings file,
+and every ID carries its author's initials, a learning that was written cannot be
+overwritten by someone else under any way of syncing.
+
+### Contents page — `.register/index`
+
+Optional. The first file a person or an agent new to the project reads.
+
+```markdown
+# Register contents
+
+- [Tasks](tasks/index): what is being done, and by whom
+- [Learnings](learnings/index): what is known about this project
+- [Mistakes](mistakes/index): what went wrong, and the rule that prevents it
+- [Memory](memory/index): what happened on each task
+- [Artifacts](artifacts/index): what each task produced
+- [Sprints](sprints/index): which tasks are planned for when
+
+## Topics
+- auth
+- deploy
+```
+
+The part above `## Topics` is written once, at setup; leave out the line of a
+folder the register does not have. Under `## Topics` there is one line per topic,
+holding only the tag. It tells an agent which topics exist, so it reuses one and
+does not invent a near-duplicate. An agent adds a line when it writes the first
+learning with a new topic, and changes no other line.
+
+The page holds nothing that exists nowhere else: the topics are the first tags of
+the learnings, so the page can be rebuilt from the files.
+
 ### Artifacts — `artifacts/<task id>/`
 
 Anything a task produces: reports, generated files, outputs. List each one in the
@@ -363,7 +467,9 @@ will use. A question or a discussion is not a task and needs no register entry.
    If the sync refuses the claim, pick another task.
 3. **Load context.** Read the task's memory file. Read `mistakes/index` and follow
    the rule on every **active** line whose tags match the task. Open the mistake
-   file when the one-line rule is not enough to act on.
+   file when the one-line rule is not enough to act on. If the register has
+   `learnings/`, read `learnings/index` the same way: the matching active lines
+   that no other line supersedes are what is already known.
 4. **Work.** Save outputs under `artifacts/<task id>/`.
 5. **Checkpoint.** At each milestone (a fix landed, a decision made, before a long
    step), update the memory file and the task's `updated` date. This refreshes the
@@ -374,7 +480,9 @@ will use. A question or a discussion is not a task and needs no register entry.
    compaction, re-read the memory file before continuing.
 6. **Write back.** At the end: update the task (status, artifacts, mistakes), finish
    the memory file with the current `commit`, add a mistake file if anything went
-   wrong, update this task's index lines, empty the claim, then sync.
+   wrong, add a learning if the task taught something the next agent would have
+   to rediscover and `learnings/index` does not already say it, update this
+   task's index lines, empty the claim, then sync.
 7. **Check.** Before stopping, confirm four things: this task's index lines match
    its files, every path in the task's `memory`, `artifacts` and `mistakes` fields
    exists, the claim is empty, and the memory file's `commit` is the current HEAD.
@@ -403,6 +511,9 @@ workflow of its own.
 Everything above works with folders and markdown alone, and nothing in this
 section is required. A team that wants more can run a server that holds the
 register. The files stay the way agents read and write content.
+
+The reference server does not yet carry `learnings/` or the contents page
+(section 10).
 
 ### Three ways to run
 
@@ -505,6 +616,11 @@ file, so a team can go back to shared storage or to Git at any time.
   overwrite each other's index line. Storage leases or ETags reduce this; Git
   merges help when `.register/` is committed. A server writes the indexes itself
   and does not have this problem.
+- **The reference server does not carry learnings yet.** A project linked to it
+  keeps `learnings/` and the contents page on each machine until the server
+  supports them.
+- **Author-only editing of a learning is a rule agents follow.** Without a server
+  nothing enforces it.
 - **IDs can still collide** if one person runs two agents in parallel on the same
   day. Give each agent its own initials suffix (for example `sz1`, `sz2`) when you
   do that.

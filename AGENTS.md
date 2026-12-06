@@ -61,6 +61,8 @@ Before starting:
      If the claim is older, you may take it over; say so in the memory file.
 3. Read memory/<task id>.md. Read mistakes/index and follow the rule on every
    active line whose tags match this task; open the file if the rule is unclear.
+   Read learnings/index the same way: matching active lines are what is already
+   known. Skip a line that another line supersedes.
 
 While working:
 - Never edit another task's files. Never create a second task for the same work;
@@ -72,14 +74,19 @@ While working:
   next session needs that is not yet in memory. After a compaction, re-read it.
 
 When finished:
-4. Update the task file: status, artifacts, mistakes.
+4. Update the task file: status, artifacts, mistakes, learnings.
 5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
    and commit: <current HEAD>.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
    with status: active, linked to this task. Its index line carries the rule in
    one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
-7. Update only this task's lines in each index.
-8. Empty claimed_by and claimed_at, last. Check: index lines match the files,
+7. If you learned something about the project that the next agent would have to
+   rediscover, and learnings/index does not already say it, add
+   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
+   index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
+   learning with other initials: write a new one with supersedes: [<its id>].
+8. Update only this task's lines in each index.
+9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
    every linked path exists, the claim is empty, commit is the current HEAD.
    Then sync back.
 
