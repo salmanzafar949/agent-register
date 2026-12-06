@@ -75,3 +75,16 @@ test('skills cover learnings', () => {
   assert.match(read('skills/register-init/SKILL.md'), /\.register\/index/)
   assert.match(read('skills/register-check/SKILL.md'), /Supersede not in the index/)
 })
+
+test('plugin manifests', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.ok(exists('.claude-plugin/plugin.json') && exists('.claude-plugin/marketplace.json'), 'manifests exist')
+  const plugin = JSON.parse(read('.claude-plugin/plugin.json'))
+  const market = JSON.parse(read('.claude-plugin/marketplace.json'))
+  assert.equal(plugin.name, 'agent-register')
+  assert.equal(plugin.version, pkg.version)
+  assert.equal(market.name, 'agent-register')
+  assert.ok(market.owner.name)
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [['agent-register', './']])
+  for (const s of ['agent-register', 'register-init', 'register-check']) assert.ok(exists(`skills/${s}/SKILL.md`), s)
+})

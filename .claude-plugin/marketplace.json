@@ -1,0 +1,8 @@
+{
+  "name": "agent-register",
+  "description": "Agent Register: shared memory for coding agents, in plain files.",
+  "owner": { "name": "Salman", "url": "https://github.com/salmanzafar949" },
+  "plugins": [
+    { "name": "agent-register", "source": "./", "description": "Skills for working with a project's .register/ folder." }
+  ]
+}
