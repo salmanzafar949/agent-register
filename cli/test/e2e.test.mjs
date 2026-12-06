@@ -145,3 +145,59 @@ test('links that lead outside the project are reported, not written through', as
   assert.match(r.stdout, /\.gitignore is a link to a file outside this folder/)
   assert.match(r.stdout, /\.register is a link to .*reg/)
 })
+
+test('no terminal: a .memory/ folder is left alone and the output says how to move it', async (t) => {
+  const p = await project(t)
+  await p.write('.memory/session.md', 'notes')
+  const r = run(p.dir, ['init', '--initials', 'sz'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(await p.read('.memory/session.md'), 'notes')
+  assert.match(r.stdout, /Found \.memory\/ \(1 file\)/)
+  assert.match(r.stdout, /--import-memory \.memory/)
+})
+
+test('--import-memory moves the named folders and the output says so', async (t) => {
+  const p = await project(t)
+  await p.write('.memory/session.md', 'notes')
+  await p.write('memory/old.md', 'old')
+  const r = run(p.dir, ['init', '--initials', 'sz', '--import-memory', '.memory,memory'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(await p.read('.register/artifacts/imported-memory/session.md'), 'notes')
+  assert.equal(await p.read('.register/artifacts/imported-memory/old.md'), 'old')
+  assert.equal(await p.exists('.memory'), false)
+  assert.equal(await p.exists('memory'), false)
+  assert.match(r.stdout, /Moved 1 file from \.memory\/ into \.register\/artifacts\/imported-memory\//)
+  assert.match(r.stdout, /Moved 1 file from memory\/ into/)
+})
+
+test('--import-memory with a folder that is not there, or another name, is refused before anything is written', async (t) => {
+  for (const names of ['src', '.memory,../x']) {
+    const p = await project(t)
+    const r = run(p.dir, ['init', '--initials', 'sz', '--import-memory', names])
+    assert.equal(r.status, 2, names)
+    assert.deepEqual(readdirSync(p.dir), [], names)
+  }
+})
+
+test('--keep-memory says nothing about .memory/ and leaves it', async (t) => {
+  const p = await project(t)
+  await p.write('.memory/session.md', 'notes')
+  const r = run(p.dir, ['init', '--initials', 'sz', '--keep-memory'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(await p.read('.memory/session.md'), 'notes')
+  assert.doesNotMatch(r.stdout, /\.memory/)
+})
+
+test('moving a folder Git tracks: the output warns that Git now shows those files as deleted', async (t) => {
+  const { execFileSync } = await import('node:child_process')
+  const p = await project(t)
+  await p.write('.memory/session.md', 'notes')
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { cwd: p.dir, stdio: 'ignore' })
+  git('init', '-q'); git('add', '.memory'); git('commit', '-q', '-m', 'notes')
+  const r = run(p.dir, ['init', '--initials', 'sz', '--import-memory', '.memory'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /Git tracks \.memory\/, so it now shows those files as deleted/)
+  const q = await project(t)
+  await q.write('.memory/session.md', 'notes')
+  assert.doesNotMatch(run(q.dir, ['init', '--initials', 'sz', '--import-memory', '.memory']).stdout, /Git tracks/)
+})

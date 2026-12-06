@@ -2,8 +2,9 @@
 
 export class UsageError extends Error {}
 
-const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools'])
-const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes' }
+const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory'])
+const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory' }
+const MEMORY_NAMES = ['.memory', 'memory']
 
 /** Initials as they go into IDs: a lowercase letter, then letters or digits, 2 to 8 characters. */
 export function checkInitials(text) {
@@ -36,7 +37,7 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv
   if (command !== 'init') throw new UsageError(`Unknown command: ${command}`)
 
-  const opts = { command: 'init', commit: false, workflow: false, yes: false }
+  const opts = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false }
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]
     if (SWITCHES[flag]) { opts[SWITCHES[flag]] = true; continue }
@@ -46,7 +47,14 @@ export function parseArgs(argv) {
     if (flag === '--initials') opts.initials = checkInitials(value)
     if (flag === '--sync') opts.sync = checkSync(value)
     if (flag === '--tools') opts.tools = value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+    if (flag === '--import-memory') {
+      opts.importMemory = value.split(',').map((t) => t.trim().replace(/\/$/, '')).filter(Boolean)
+      if (!opts.importMemory.length || opts.importMemory.some((n) => !MEMORY_NAMES.includes(n))) {
+        throw new UsageError('--import-memory takes .memory, memory or both, separated by a comma.')
+      }
+    }
   }
+  if (opts.keepMemory && opts.importMemory) throw new UsageError('--keep-memory and --import-memory cannot be used together.')
   if (opts.commit && opts.sync && opts.sync !== 'none') {
     throw new UsageError('--commit means the register is committed to Git, so it cannot be combined with a --sync command.')
   }

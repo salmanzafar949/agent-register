@@ -450,6 +450,32 @@ work is called done.
 Steps 1 to 3 are useful without step 4. Until step 4 lands, the spec's known
 limits say that the reference server does not yet carry learnings.
 
+## Added after approval: an older memory folder
+
+Salman, 2026-12-06: if the project has a `.memory` or `memory` folder, `init`
+offers to move it into the register, and asks first.
+
+- **What is looked for:** a real folder named `.memory` or `memory` in the project
+  root. A link or a file with that name is ignored.
+- **Asking:** at a terminal, one question per folder found, naming it and its file
+  count. `.memory/` defaults to yes. `memory/` defaults to no, because a folder
+  with that name may be code that has nothing to do with agents.
+- **With no terminal:** nothing moves. The output says the folder was found and
+  gives the command. `--import-memory .memory`, `memory` or both moves the named
+  folders without asking. `--keep-memory` neither asks nor moves. `--yes` does not
+  move anything.
+- **The move:** every file goes to `.register/artifacts/imported-memory/`, keeping
+  its subfolders, which is where the app already puts an imported `.memory/`. A
+  taken name gets ` (2)`. Links are not followed or moved. Each moved file gets an
+  `artifacts/index` line with the ID `imported-memory`. The old folder is removed
+  only when nothing is left in it. If the destination is a link that leaves the
+  project, nothing moves.
+- **The skill** `register-init` describes the same steps by hand, and also asks
+  first.
+
+This is the one place `init` changes something that already exists, which is why
+it never happens without a yes.
+
 ## Left to the builder
 
 - The exact words of the block and the skills, within the line limits.

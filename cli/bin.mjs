@@ -19,6 +19,11 @@ Options:
   --tools <ids>     Also write pointers for these tools, comma separated.
                     Known: ${TOOLS.map((t) => t.id).join(', ')}
   --workflow        Add the optional work loop to AGENTS.md.
+  --import-memory <names>
+                    Move an older memory folder into .register/artifacts/imported-memory/:
+                    .memory, memory, or both separated by a comma. Without this you
+                    are asked at a terminal, and nothing moves when there is none.
+  --keep-memory     Leave .memory/ and memory/ alone and do not ask.
   --yes             Do not ask about anything that has a default.
   --help, --version
 `

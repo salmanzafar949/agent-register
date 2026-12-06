@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { init } from '../lib/init.mjs'
 import { project } from './helpers.mjs'
 
-const base = { command: 'init', commit: false, workflow: false, yes: false }
+const base = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false }
 function terminal(replies) {
   const asked = []
   const said = []
@@ -78,4 +78,32 @@ test('an unknown tool is refused before any question', async (t) => {
   const io = terminal([])
   await assert.rejects(init(p.dir, { ...base, tools: ['emacs'] }, io), /Unknown tool: emacs/)
   assert.deepEqual(io.asked, [])
+})
+
+test('a .memory/ folder is asked about and moved on yes; memory/ defaults to no', async (t) => {
+  const p = await project(t)
+  await p.write('.memory/a.md', 'a')
+  await p.write('memory/b.md', 'b')
+  const io = terminal(['sz', '', '', '', ''])
+  const r = await init(p.dir, base, io)
+  assert.equal(io.asked.length, 5)
+  assert.match(io.asked[3], /Found \.memory\/ \(1 file\).*\[Y\/n\]/s)
+  assert.match(io.asked[4], /Found memory\/ \(1 file\).*\[y\/N\]/s)
+  assert.equal(await p.read('.register/artifacts/imported-memory/a.md'), 'a')
+  assert.equal(await p.read('memory/b.md'), 'b')
+  assert.deepEqual(r.memory.map((m) => [m.name, m.action]), [['.memory', 'moved'], ['memory', 'left']])
+})
+
+test('answering no leaves .memory/; --yes does not move anything unasked', async (t) => {
+  const p = await project(t)
+  await p.write('.memory/a.md', 'a')
+  await init(p.dir, base, terminal(['sz', '', '', 'n']))
+  assert.equal(await p.read('.memory/a.md'), 'a')
+  const q = await project(t)
+  await q.write('.memory/a.md', 'a')
+  const io = terminal(['sz'])
+  const r = await init(q.dir, { ...base, yes: true }, io)
+  assert.equal(io.asked.length, 1)
+  assert.equal(await q.read('.memory/a.md'), 'a')
+  assert.deepEqual(r.memory.map((m) => m.action), ['left'])
 })

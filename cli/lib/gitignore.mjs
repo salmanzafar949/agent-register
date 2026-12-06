@@ -6,10 +6,10 @@ import { linksOutside } from './inside.mjs'
 
 const IGNORES_REGISTER = /^\/?\.register(\/\*?)?$/
 
-/** True when Git already has files under .register/. False outside a repository or without git. */
-function tracked(projectDir, env) {
+/** True when Git already has files under `rel`. False outside a repository or without git. */
+export function gitTracks(projectDir, rel, env) {
   return new Promise((resolve) => {
-    execFile('git', ['ls-files', '--', '.register'], { cwd: projectDir, env: env ?? process.env }, (err, stdout) => {
+    execFile('git', ['ls-files', '--', rel], { cwd: projectDir, env: env ?? process.env }, (err, stdout) => {
       resolve(!err && stdout.trim() !== '')
     })
   })
@@ -23,7 +23,7 @@ function tracked(projectDir, env) {
  */
 export async function ensureIgnored(projectDir, { commit, env } = {}) {
   if (commit) return { action: 'committed' }
-  if (await tracked(projectDir, env)) return { action: 'tracked' }
+  if (await gitTracks(projectDir, '.register', env)) return { action: 'tracked' }
 
   const file = path.join(projectDir, '.gitignore')
   if (await linksOutside(projectDir, file)) return { action: 'outside' }

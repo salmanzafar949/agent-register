@@ -4,7 +4,7 @@ import { parseArgs, checkInitials, syncLine, UsageError } from '../lib/args.mjs'
 
 test('init with flags', () => {
   assert.deepEqual(parseArgs(['init', '--initials', 'sz', '--sync', 'none']),
-    { command: 'init', initials: 'sz', sync: 'none', commit: false, workflow: false, yes: false })
+    { command: 'init', initials: 'sz', sync: 'none', commit: false, workflow: false, yes: false, keepMemory: false })
   const all = parseArgs(['init', '--tools', 'claude,gemini', '--workflow', '--yes', '--commit'])
   assert.deepEqual(all.tools, ['claude', 'gemini'])
   assert.equal(all.workflow, true); assert.equal(all.yes, true); assert.equal(all.commit, true)
@@ -45,4 +45,11 @@ test('the Sync line for each choice', () => {
   assert.equal(syncLine({ sync: 'none', commit: false }), 'none. The register is local to this machine and git-ignored.')
   assert.equal(syncLine({ commit: true }), 'none. The register is committed to Git.')
   assert.equal(syncLine({ sync: 'az storage blob sync -c reg -s .register', commit: false }), 'az storage blob sync -c reg -s .register')
+})
+
+test('memory flags', () => {
+  assert.deepEqual(parseArgs(['init', '--import-memory', '.memory,memory']).importMemory, ['.memory', 'memory'])
+  assert.equal(parseArgs(['init', '--keep-memory']).keepMemory, true)
+  assert.throws(() => parseArgs(['init', '--import-memory', 'src']), /--import-memory takes \.memory, memory or both/)
+  assert.throws(() => parseArgs(['init', '--import-memory', '.memory', '--keep-memory']), UsageError)
 })

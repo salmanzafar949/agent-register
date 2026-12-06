@@ -77,6 +77,27 @@ It is a shortcut for the steps below and is never required.
    which parts read like history and belong in `.register/`; do not cut them
    yourself.
 
+## An older memory folder
+
+If the project root has a `.memory/` or `memory/` folder that agents wrote their
+notes into, ask the user whether to move it into the register. Name the folder
+and how many files it holds. Do not move anything without a yes: a folder called
+`memory/` may be code that has nothing to do with agents. If you cannot ask, leave
+it where it is and say so.
+
+On a yes:
+
+1. Move every file into `.register/artifacts/imported-memory/`, keeping its
+   subfolders.
+2. Never overwrite. If a name is taken, add ` (2)` before the extension.
+3. Leave links and anything that is not an ordinary file where they are, and tell
+   the user which.
+4. Add one line per moved file to `.register/artifacts/index`:
+   `- imported-memory | <file name> | <type, e.g. md> | <today> | artifacts/imported-memory/<path>`
+5. Remove the old folder only when nothing is left in it.
+6. If Git tracked the old folder, tell the user: Git now shows those files as
+   deleted, and committing that removes them from the repository for everyone.
+
 ## Optional: the team path
 
 Only when the user says their team runs a server. Without that, skip this section;
@@ -116,6 +137,9 @@ Open each of these and confirm it, one at a time:
 - On the team path: `.register/.link.json` exists, `Initials:` is the code
   `register link` printed, and `Sync:` is `register sync`.
 - `AGENTS.md` is 50 to 120 lines long.
+- If a memory folder was moved: every moved file is under
+  `.register/artifacts/imported-memory/` with a line in `artifacts/index`, and
+  nothing was overwritten. If it was not moved, it is exactly as it was.
 
 ## Do not
 

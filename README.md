@@ -120,6 +120,9 @@ It asks for your initials and how the register is shared, then creates
 `.register/`, adds the block to `AGENTS.md` and writes the pointer file a tool
 needs when it does not read `AGENTS.md` itself. It never replaces a file that
 exists, so it is safe to run again; on an older register it adds what is missing.
+If the project has a `.memory/` or `memory/` folder from before, it asks whether
+to move it into `.register/artifacts/imported-memory/`, and moves nothing without
+a yes (with no terminal, pass `--import-memory .memory`).
 Before the npm release, run it straight from GitHub:
 `npx github:salmanzafar949/agent-register init`. An agent or a script can pass
 everything as flags: `npx agent-register init --initials sz --sync none`

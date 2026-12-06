@@ -3,7 +3,8 @@ import { checkInitials, checkSync, syncLine, UsageError } from './args.mjs'
 import { ensureRegister } from './register.mjs'
 import { ensureBlock } from './block.mjs'
 import { ensurePointers, checkTools } from './pointers.mjs'
-import { ensureIgnored } from './gitignore.mjs'
+import { ensureIgnored, gitTracks } from './gitignore.mjs'
+import { findMemoryFolders, importMemory, IMPORT_FOLDER } from './memory.mjs'
 
 /** Asks until the answer passes `check`, printing why it did not. */
 async function askUntil(io, question, check) {
@@ -40,6 +41,28 @@ async function answers(opts, io) {
   return out
 }
 
+const files = (n) => `${n} file${n === 1 ? '' : 's'}`
+
+/**
+ * Which older memory folders to move. Nothing moves unless the person said so:
+ * by naming the folder with --import-memory, or by answering yes at a terminal.
+ * A plain `memory/` may be unrelated to agents, so its question defaults to no.
+ */
+async function memoryChoices(projectDir, opts, io) {
+  if (opts.keepMemory) return []
+  const out = []
+  for (const found of await findMemoryFolders(projectDir)) {
+    let move = opts.importMemory?.includes(found.name) ?? false
+    if (!opts.importMemory && io.isTTY && !opts.yes) {
+      const yes = found.name === '.memory'
+      const answer = (await io.ask(`Found ${found.name}/ (${files(found.files)}). Move it into .register/artifacts/${IMPORT_FOLDER}/? ${yes ? '[Y/n]' : '[y/N]'}: `)).trim()
+      move = answer === '' ? yes : /^y(es)?$/i.test(answer)
+    }
+    out.push({ ...found, move })
+  }
+  return out
+}
+
 /**
  * `io` is `{ isTTY, ask(question) -> Promise<string>, log(line) }`.
  * Everything is checked before the first write, so a bad answer changes nothing.
@@ -48,18 +71,26 @@ export async function init(projectDir, opts, io) {
   checkTools(opts.tools)
   const a = await answers(opts, io)
   const sync = syncLine(a)
+  const choices = await memoryChoices(projectDir, a, io)
 
   const register = await ensureRegister(projectDir)
   const block = await ensureBlock(projectDir, { initials: a.initials, sync, workflow: a.workflow })
   const pointers = await ensurePointers(projectDir, { tools: a.tools })
   const gitignore = await ensureIgnored(projectDir, { commit: a.commit })
-  return { register, block, pointers, gitignore }
+  const memory = []
+  const today = new Date().toISOString().slice(0, 10)
+  for (const c of choices) {
+    if (!c.move) { memory.push({ name: c.name, action: 'left', files: c.files }); continue }
+    const tracked = await gitTracks(projectDir, c.name) // asked before the move, while the files are still there
+    memory.push({ name: c.name, tracked, ...(await importMemory(projectDir, today, c.name)) })
+  }
+  return { register, block, pointers, gitignore, memory }
 }
 
 const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AGENTS-BLOCK.md'
 
 /** The lines printed after a run. */
-export function report({ register, block, pointers, gitignore }) {
+export function report({ register, block, pointers, gitignore, memory = [] }) {
   const created = [...register.created]
   const kept = []
   if (block.action === 'created') created.push('AGENTS.md')
@@ -87,6 +118,17 @@ export function report({ register, block, pointers, gitignore }) {
   }
   if (gitignore.action === 'outside') lines.push('', '.gitignore is a link to a file outside this folder, so .register/ was not added to it.')
   if (register.linkedTo) lines.push('', `.register is a link to ${register.linkedTo}; the register files are there.`)
+  for (const m of memory) {
+    const to = `.register/artifacts/${IMPORT_FOLDER}/`
+    if (m.action === 'moved') {
+      lines.push('', `Moved ${files(m.moved)} from ${m.name}/ into ${to}${m.removed ? `, and removed the empty ${m.name}/.` : '.'}`)
+      if (m.renamed) lines.push(`${files(m.renamed)} got a new name, with (2) added, because the name was taken.`)
+      if (m.skipped.length) lines.push(`Left in ${m.name}/ because they are links or not ordinary files: ${m.skipped.join(', ')}`)
+      if (m.tracked) lines.push(`Git tracks ${m.name}/, so it now shows those files as deleted. Committing that removes them from the repository for everyone; the files themselves are in ${to}`)
+    }
+    if (m.action === 'left') lines.push('', `Found ${m.name}/ (${files(m.files)}). It was left where it is. To move it into ${to}:`, `  agent-register init --import-memory ${m.name}`)
+    if (m.action === 'destination-outside') lines.push('', `${m.name}/ was not moved: ${to} is a link to a folder outside this project.`)
+  }
   if (gitignore.action === 'tracked') lines.push('', 'Git already tracks .register/, so it was not added to .gitignore.')
   if (gitignore.action === 'committed') lines.push('', '.register/ is committed to Git, so it was not added to .gitignore.')
   lines.push('', 'Next: ask any agent to do something. The block makes it create the first task.')
