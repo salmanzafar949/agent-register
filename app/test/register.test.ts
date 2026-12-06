@@ -368,6 +368,14 @@ describe.each(BACKENDS)('learnings (%s)', (backend) => {
     expect(topicsOf(reg)).toEqual(['auth', 'deploy'])
   })
 
+  it('gives a topic the same clean form the contents page writes', async () => {
+    const reg = await loadRegister(makeFx(backend, register([{ id: 'T-20261001-sz-1' }], {
+      'learnings/L-20261206-sz-1-x.md': learningFile('L-20261206-sz-1', 'T-20261001-sz-1', ['"a|b"'], 'Odd tag.'),
+      'learnings/L-20261206-sz-2-x.md': '---\nid: L-20261206-sz-2\ntask: T-20261001-sz-1\ntags:\n  a: 1\n---\n## What is true\nTags is a map.\n',
+    })).files)
+    expect(topicsOf(reg)).toEqual(['a b'])
+  })
+
   it('a register with no learnings folder has none, and is not an error', async () => {
     const reg = await loadRegister(makeFx(backend, register([{ id: 'T-20261001-sz-1' }])).files)
     expect(reg.learnings).toEqual([])

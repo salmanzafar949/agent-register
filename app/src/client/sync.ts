@@ -641,6 +641,9 @@ class Run {
       if (!s || (await mirror.hash(path, s, base)) !== base.hash) back.push(path)
     }
     for (const path of seen.keys()) {
+      // The contents page is the one generated file a person or the installer makes before the server
+      // has one (it has none until the first learning). It is left alone until the server's arrives.
+      if (path === 'index') continue
       if (isGenerated(path) && !st.files[path]) await mirror.remove(path)
     }
     if (back.length) await this.fetchInto(back, false)

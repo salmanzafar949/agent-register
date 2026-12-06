@@ -11,7 +11,7 @@ import {
   updateSprint, updateTask,
 } from '../src/core/write'
 import { learningFile } from './cards-helpers'
-import { CONTENTS_HEADER } from '../src/core/write'
+import { CONTENTS_HEADER, contentsText } from '../src/core/write'
 import {
   CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
   BACKENDS, type Backend, type Fx, fixtureV3, makeFx, tempDir,
@@ -80,6 +80,14 @@ describe('checkHealth', () => {
       ['a learning with no task field', (f: Record<string, string>) => { f[pA] = f[pA].replace(`task: ${TASK_ID}\n`, '') }, [`malformed:${pA}`]],
     ])('flags %s', async (_name, change, expected) => {
       expect(await kindsFor(withLearnings({ change }))).toEqual(expected)
+    })
+
+    it('does not flag the topics the server itself writes for a tag with a pipe in it', async () => {
+      const f = withLearnings({ change: (x) => {
+        x[pA] = x[pA].replace('tags: [auth]', 'tags: ["a|b"]')
+        x.index = contentsText(undefined, ['a b'])
+      } })
+      expect(await kindsFor(f)).toEqual([])
     })
 
     it('flags a superseding learning whose index line does not say so', async () => {

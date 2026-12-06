@@ -248,6 +248,8 @@ async function refreshLearnings(files: RegisterFiles, reg: Register, today: stri
     if (entry.error) continue
     const want = clean(indexLineFor(reg, entry, today))
     const have = parseIndex((await readTextIfExists(files, rel)) ?? '').find((l) => l.id === want.id)
+    // A learning with no date keeps the day its line was first written, not the day of this refresh.
+    if (have && !str(entry.data.date)) want.updated = have.updated
     const same = have && have.title === want.title && have.status === want.status && have.path === want.path && have.updated === want.updated
     if (!same) await upsertIndexLine(files, 'learnings', want)
   }

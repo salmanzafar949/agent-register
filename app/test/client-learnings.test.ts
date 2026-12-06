@@ -39,6 +39,20 @@ describe('learnings and the sync client', () => {
     }
   })
 
+  it('a contents page made in the folder is left alone while the server has none', async () => {
+    const { sz, server } = await two()
+    expect(await server.exists('index')).toBe(false)
+    sz.write('index', '# Ours\n\n## Topics\n')
+    expect((await sz.run(['sync'])).code).toBe(0)
+    expect(sz.read('index')).toBe('# Ours\n\n## Topics\n')
+    expect(await server.exists('index')).toBe(false)
+    // Once the server has a page, the server's is the one every folder holds.
+    sz.write(pA, textA)
+    await sz.run(['sync'])
+    await sz.run(['sync'])
+    expect(sz.read('index')).toBe(await server.readText('index'))
+  })
+
   it('a hand edit to learnings/index or the contents page is put back at the next sync', async () => {
     const { sz, server } = await two()
     sz.write(pA, textA)

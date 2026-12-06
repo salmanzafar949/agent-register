@@ -39,27 +39,37 @@ export const CONTENTS_HEADER = `# Register contents
 `
 const TOPICS_HEADING = '## Topics'
 
-/**
- * The contents page for these topics. Every line of `existing` above its "## Topics" heading is
- * kept, so what a person wrote there stays; the topic lines are replaced. With no page, or an empty
- * one, the fixed part is `CONTENTS_HEADER`.
- */
-export function contentsText(existing: string | undefined, topics: string[]): string {
-  const lines = (existing ?? '').replace(/\r\n/g, '\n').split('\n')
+/** Where the topic list of a contents page starts and ends: the "- " lines straight after the heading. */
+function topicList(lines: string[]): { at: number; end: number } | undefined {
   const at = lines.findIndex((l) => l.trim() === TOPICS_HEADING)
-  let head: string
-  if (!existing?.trim()) head = CONTENTS_HEADER
-  else if (at >= 0) head = `${lines.slice(0, at).join('\n')}\n${TOPICS_HEADING}\n`
-  else head = `${existing.replace(/\r\n/g, '\n').replace(/\n*$/, '')}\n\n${TOPICS_HEADING}\n`
-  return head + topics.map((t) => `- ${oneLine(t)}\n`).join('')
+  if (at < 0) return undefined
+  let end = at + 1
+  while (end < lines.length && lines[end]!.startsWith('- ')) end++
+  return { at, end }
 }
 
-/** The topics a contents page lists: the "- " lines under its "## Topics" heading. */
+/**
+ * The contents page for these topics. Only the topic list is replaced: every line of `existing`
+ * above the "## Topics" heading, and everything after the list, is kept, so what a person wrote
+ * stays. With no page, or an empty one, the fixed part is `CONTENTS_HEADER`.
+ */
+export function contentsText(existing: string | undefined, topics: string[]): string {
+  const body = topics.map((t) => `- ${oneLine(t)}\n`).join('')
+  if (!existing?.trim()) return CONTENTS_HEADER + body
+  const text = existing.replace(/\r\n/g, '\n')
+  const lines = text.split('\n')
+  const found = topicList(lines)
+  if (!found) return `${text.replace(/\n*$/, '')}\n\n${TOPICS_HEADING}\n${body}`
+  const after = lines.slice(found.end).join('\n').replace(/^\n*/, '').replace(/\n*$/, '')
+  return `${lines.slice(0, found.at).join('\n')}\n${TOPICS_HEADING}\n${body}${after ? `\n${after}\n` : ''}`
+}
+
+/** The topics a contents page lists: the "- " lines straight after its "## Topics" heading. */
 export function topicsIn(contents: string): string[] {
   const lines = contents.replace(/\r\n/g, '\n').split('\n')
-  const at = lines.findIndex((l) => l.trim() === TOPICS_HEADING)
-  if (at < 0) return []
-  return lines.slice(at + 1).filter((l) => l.startsWith('- ')).map((l) => l.slice(2).trim()).filter(Boolean)
+  const found = topicList(lines)
+  if (!found) return []
+  return lines.slice(found.at + 1, found.end).map((l) => l.slice(2).trim()).filter(Boolean)
 }
 
 export const MISTAKE_STATUSES = ['active', 'superseded', 'promoted']

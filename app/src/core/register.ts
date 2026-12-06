@@ -179,10 +179,19 @@ export function learningStatus(reg: Pick<Register, 'learnings'>, e: Pick<Entry, 
   return supersededIds(reg).has(e.id) ? 'superseded' : 'active'
 }
 
-/** The topics of a register: the first tag of each learning that parses, once each, sorted. */
+/** A learning's topic: its first tag, as one clean line. Empty when it has none, or the tag is not a plain value. */
+export function topicOf(e: Pick<Entry, 'data'>): string {
+  const tags = e.data.tags
+  const first = Array.isArray(tags) ? tags[0] : tags
+  return typeof first === 'string' || typeof first === 'number' ? oneLine(String(first)) : ''
+}
+
+/**
+ * The topics of a register: the topic of each learning that parses, once each, sorted. They are in
+ * the form the contents page holds them, so the page can be compared with this list.
+ */
 export function topicsOf(reg: Pick<Register, 'learnings'>): string[] {
-  const first = reg.learnings.filter((l) => !l.error).map((l) => list(l.data.tags)[0]).filter((t): t is string => Boolean(t))
-  return [...new Set(first)].sort()
+  return [...new Set(reg.learnings.filter((l) => !l.error).map(topicOf).filter(Boolean))].sort()
 }
 
 type Fields = Pick<Entry, 'data'>

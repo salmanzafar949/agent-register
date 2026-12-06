@@ -516,7 +516,7 @@ check and the write cannot be separated (`src/team/write-guard.ts`):
   `supersedes: [<id>]`. A file name that is not a learning ID is `422 bad_learning_id`. `learnings/index` and the
   contents page `index` are written by the server: a learning becomes `superseded` in the index when another
   learning names it, and the topics on the contents page are the first tags of the learnings.
-- A task, memory, mistake or sprint file whose front matter does not parse, lacks a required field or has an
+- A task, memory, mistake, sprint or learning file whose front matter does not parse, lacks a required field or has an
   unknown status is refused with `422 malformed` and the reason.
 - A refusal changes nothing: no file, no revision, no history line, no event. In a batch, one refused write refuses
   the whole batch.

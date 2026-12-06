@@ -354,6 +354,9 @@ describe.each(SQL_BACKENDS)('the write rule (%s)', (backend) => {
         // A second file with an ID already in use.
         [`learnings/${A}-again.md`, textA, 409, 'id_taken'],
         ['learnings/L-20261206-sz-3-x.md', 'no front matter', 422, 'malformed'],
+        // Tags, supersedes and related are lists of plain values, not maps or nested lists.
+        ['learnings/L-20261206-sz-3-x.md', `---\nid: L-20261206-sz-3\ntask: ${id(1)}\ntags:\n  a: 1\n---\n`, 422, 'malformed'],
+        ['learnings/L-20261206-sz-3-x.md', `---\nid: L-20261206-sz-3\ntask: ${id(1)}\ntags: [auth]\nsupersedes: [[x]]\n---\n`, 422, 'malformed'],
         ['learnings/L-20261206-sz-3-x.md', `---\nid: L-20261206-sz-3\n---\n`, 422, 'malformed'],
       ]
       for (const [path, content, status, code] of cases) {

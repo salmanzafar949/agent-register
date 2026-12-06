@@ -544,8 +544,11 @@ this section is as good.
   The server brings index lines up to date after each change it accepts, writes
   `learnings/index` and the topics on the contents page from the learning files,
   and writes the history. A hand edit to any of them is replaced at the next
-  sync, without a message. Lines a person wrote above `## Topics` on the contents
-  page are kept.
+  sync, without a message. On the contents page only the topic list is
+  replaced: what a person wrote above `## Topics` or after the list is kept. A
+  contents page made in a folder before the server has one (it has none until
+  the first learning) stays as it is until the server's arrives, and is then
+  replaced by it; import the project to carry a hand-written page to the server.
 - **Claim age comes from the server's times.** A claim expires after the same 4
   hours (section 6), counted from the latest of `claimed_at` and the last change
   the server recorded to the task or its memory file, so the clocks of the

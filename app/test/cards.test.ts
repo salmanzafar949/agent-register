@@ -176,6 +176,16 @@ describe.each(BACKENDS)('card decisions over a register (%s)', (backend) => {
       expect(await fx.read('index')).toBe(CONTENTS_HEADER)
     })
 
+    it('a learning with no date keeps the date its line was first given', async () => {
+      const { fx } = await make([{ id: id(1) }])
+      await fx.put(pA, learningFile(A, id(1), ['auth'], 'Tokens rotate hourly.').replace('date: 2026-12-06\n', ''))
+      await refreshIndexFor(fx.files, [pA], '2026-12-06')
+      expect(await fx.read('learnings/index')).toContain(`| active [auth] | 2026-12-06 | ${pA}`)
+      await fx.put(pC, learningFile(C, id(1), ['auth'], 'The build needs Node 20.', [], '2026-12-09'))
+      await refreshIndexFor(fx.files, [pC], '2026-12-09')
+      expect(await fx.read('learnings/index')).toContain(`| active [auth] | 2026-12-06 | ${pA}`)
+    })
+
     it('keeps what a person wrote above "## Topics" on the contents page', async () => {
       const { fx } = await make([{ id: id(1) }], { index: '# Our register\n\nNotes by hand.\n\n## Topics\n- stale\n' })
       await fx.put(pA, learningFile(A, id(1), ['auth'], 'Tokens rotate hourly.'))

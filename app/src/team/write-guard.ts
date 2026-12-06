@@ -172,6 +172,10 @@ async function memoryRules(req: WriteRequest, id: string): Promise<WriteDecision
   return notHolder(id, holder)
 }
 
+const plain = (v: unknown): boolean => typeof v === 'string' || typeof v === 'number'
+/** Nothing, one plain value, or a list of plain values. */
+const plainList = (v: unknown): boolean => v === undefined || v === null || plain(v) || (Array.isArray(v) && v.every(plain))
+
 /**
  * A learning belongs to the person whose code is in its ID, and only that person adds, changes or
  * deletes it. Anyone else who finds it wrong writes a new learning that supersedes it. Who may write
@@ -190,6 +194,10 @@ async function learningRules(req: WriteRequest, name: string): Promise<WriteDeci
   if (!l.ok) return malformed(req.path, l.reason)
   const id = str(l.data.id)
   if (id !== parts.id) return malformed(req.path, `the file name starts with ${parts.id} but the file says id: ${id}`)
+  // These go into index lines and the contents page as words, so each is one plain value or a list of them.
+  for (const field of ['tags', 'supersedes', 'related']) {
+    if (!plainList(l.data[field])) return malformed(req.path, `${field} must be a list of plain values, for example ${field}: [a, b]`)
+  }
   const reg = await loadRegister(req.files)
   const task = str(l.data.task)
   if (!reg.tasks.some((t) => t.id === task)) return refuse('card_not_found', `${req.path}: the learning's task ${task} does not exist.`, 404)

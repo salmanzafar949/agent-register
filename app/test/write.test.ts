@@ -9,7 +9,7 @@ import { childrenOf, loadRegister, priorityOf, sprintOf } from '../src/core/regi
 import {
   ActiveSprintError, BlockedByParentError, NotFoundError, StaleError, UnfinishedChildrenError, addChild, claimTask,
   createMistake, createSprint, createTask, hashOf, releaseTask, saveMemory, setBody, setFrontMatter, setTaskPriority,
-  moveTask, setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine, CONTENTS_HEADER, contentsText,
+  moveTask, setTaskSprint, updateMistake, updateSprint, updateTask, upsertIndexLine, CONTENTS_HEADER, contentsText, topicsIn,
 } from '../src/core/write'
 import {
   CHILD_FILE, CHILD_ID, HEADER, MISTAKE_FILE, MISTAKE_ID, SPRINT_FILE, SPRINT_ID, TASK_FILE, TASK_ID, fixture, fixtureV2,
@@ -780,5 +780,20 @@ describe('the contents page', () => {
 
   it('never lets a topic break the page: line breaks and pipes are removed', () => {
     expect(contentsText(undefined, ['a\nb'])).toBe(CONTENTS_HEADER + '- a b\n')
+  })
+})
+
+describe('the contents page keeps what a person wrote', () => {
+  it('keeps text after the topic list as well as before it, and gives the same page when run again', () => {
+    const page = '# Ours\nhand\n\n## Topics\n- old\n\n## Notes\nkeep me\n- a list item of mine\n'
+    const out = contentsText(page, ['auth', 'deploy'])
+    expect(out).toBe('# Ours\nhand\n\n## Topics\n- auth\n- deploy\n\n## Notes\nkeep me\n- a list item of mine\n')
+    expect(contentsText(out, ['auth', 'deploy'])).toBe(out)
+    expect(contentsText(out, [])).toBe('# Ours\nhand\n\n## Topics\n\n## Notes\nkeep me\n- a list item of mine\n')
+  })
+
+  it('reads only the topic list as topics, not a list further down', () => {
+    expect(topicsIn('## Topics\n- auth\n- deploy\n\n## Notes\n- not a topic\n')).toEqual(['auth', 'deploy'])
+    expect(topicsIn('# No heading\n- x\n')).toEqual([])
   })
 })
