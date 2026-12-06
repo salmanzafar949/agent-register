@@ -251,9 +251,15 @@ phase: build                # optional; set by the work loop (section 8)
 ---
 ## Done
 ## Decisions
+## Learned
 ## Files touched
 ## Next step
 ```
+
+"Learned" lists each fact about the project, not only about this task, that the
+next agent working on this code would need, or says `none`. Each such fact is
+written as a learning (below) and linked from here, because a memory file is read
+only by whoever continues this task. A memory file without this section is valid.
 
 If the code has moved well past `commit`, treat the memory as possibly stale and
 check it against the code before relying on it. This does not apply to a task that

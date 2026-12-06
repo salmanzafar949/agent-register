@@ -324,7 +324,7 @@ describe('memory', () => {
     await saveMemory(fx.files, id, { agent: 'codex', commit: '', body: '', phase: 'research', today: '2026-10-03' })
     const mem = (await loadRegister(fx.files)).memory[0]
     expect(mem.phase).toBe('research')
-    expect(mem.body).toBe('## Done\n\n## Decisions\n\n## Files touched\n\n## Next step\n')
+    expect(mem.body).toBe('## Done\n\n## Decisions\n\n## Learned\n\n## Files touched\n\n## Next step\n')
   })
 })
 

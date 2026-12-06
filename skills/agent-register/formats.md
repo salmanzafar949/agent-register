@@ -114,9 +114,13 @@ phase: build                # only when the project uses the work loop
 ---
 ## Done
 ## Decisions
+## Learned
 ## Files touched
 ## Next step
 ```
+
+"Learned" holds each fact about the project that outlives this task, as a link
+to its learning file, or the word `none`.
 
 ## Mistake: `mistakes/<id>-<slug>.md`
 

@@ -103,7 +103,9 @@ Now open the source files.
    "Decisions" and "Done" and ask of each fact: would the next agent working on
    this code need it, even on a different task? If yes, it is a learning. The
    memory file is read only by whoever continues this task; a learning is read
-   by everyone who works on that part of the project.
+   by everyone who works on that part of the project. Then fill the memory
+   file's `## Learned` section: a link to each learning you wrote, or `none`. It
+   is never left empty.
 4. Index lines: update this task's line in `tasks/index` **and** `memory/index`,
    and add a line in `artifacts/index`, `mistakes/index` and `learnings/index` for
    each thing you added. Change no other line.

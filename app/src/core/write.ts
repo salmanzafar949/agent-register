@@ -75,7 +75,7 @@ export function topicsIn(contents: string): string[] {
 export const MISTAKE_STATUSES = ['active', 'superseded', 'promoted']
 export const MISTAKE_BODY =
   '## What happened\n\n## How it was caught\n\n## Root cause\n\n## Fix\n\n## Rule for next time\n'
-export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Files touched\n\n## Next step\n'
+export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Learned\n\n## Files touched\n\n## Next step\n'
 
 const YAML_OUT = { nullStr: '', lineWidth: 0, flowCollectionPadding: false }
 

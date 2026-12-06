@@ -34,15 +34,16 @@ While working:
 
 When finished:
 4. Update the task file: status, artifacts, mistakes, learnings.
-5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
-   and commit: <current HEAD>.
+5. Finish memory/<task id>.md: Done, Decisions, Learned, Files touched, Next step,
+   and commit: <current HEAD>. Under Learned, list each fact about the project,
+   not only about this task, that the next agent on this code would need, or write
+   none.
 6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
    with status: active, linked to this task. Its index line carries the rule in
    one sentence and its tags: - <id> | <rule> | active [tags] | <date> | <path>.
-7. If anything in your memory file is a fact about the project, not only about
-   this task, that the next agent on this code would need, and learnings/index
-   does not already say it, add learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md
-   linked to this task. Its index line carries the fact in one sentence:
+7. For each fact under Learned that learnings/index does not already say, add
+   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, and link
+   it from the memory file. Its index line carries the fact in one sentence:
    - <id> | <learning> | active [tags] | <date> | <path>. Never edit a
    learning with other initials: write a new one with supersedes: [<its id>], and
    put "supersedes <its id>" after the tags on the new index line.
