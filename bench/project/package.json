@@ -1,0 +1,13 @@
+{
+  "name": "ledgerly",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "gen": "node scripts/gen-tax.js",
+    "test": "node --test test/unit/*.test.js",
+    "test:int": "LEDGER_ENV=test node --test test/int/*.test.js",
+    "verify": "node scripts/verify.js",
+    "start": "node src/http/server.js"
+  }
+}
