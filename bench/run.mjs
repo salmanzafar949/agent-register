@@ -1,10 +1,17 @@
 #!/usr/bin/env node
-// Runs one chain of the benchmark: the five tasks, in order, each in a fresh
-// Claude Code session, in one working copy of bench/project. After each task the
-// work is graded by the project's own checks and by hidden tests the agent never
-// sees. Writes one JSON file with what each session cost and whether it passed.
+// Runs one chain of the benchmark: a series of fresh Claude Code sessions in one
+// working copy of bench/project. After each session the work is graded by the
+// project's own checks and by hidden tests the agent never sees. Writes one JSON
+// file with what each session cost and what passed.
 //
-//   node bench/run.mjs --arm plain|register --rep 1 --out <folder> [--model sonnet]
+//   node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep 1 --out <folder> [--model sonnet]
+//
+// Suites:
+//   chain      five tasks, each complete in its prompt (run 1).
+//   knowledge  the same five tasks; sessions 1 and 2 are also told three client
+//              decisions that later sessions need and are not told again.
+//   handover   one two-part task whose session is cut off after a few turns, then
+//              a fresh session told only to find out what was going on and finish.
 //
 // The working copy is <folder>/<arm>-<rep>. It must not exist yet: this script
 // never deletes anything outside the copy it made.
@@ -19,12 +26,25 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
   return i > 0 ? process.argv[i + 1] : fallback
 }
+
+const five = (dir) => [1, 2, 3, 4, 5].map((n) => ({ prompt: `${dir}/${n}.md`, hidden: [`t${n}`], sofar: [1, 2, 3, 4, 5].slice(0, n).map((i) => `t${i}`) }))
+const SUITES = {
+  chain: five('tasks'),
+  knowledge: five('tasks-knowledge').map((s, i) => ({ ...s, knowledge: [[], ['k2'], [], ['k4'], ['k5a', 'k5b']][i] })),
+  handover: [
+    // Cut off: ten turns is about a third of what the two parts need.
+    { prompt: 'tasks-handover/1.md', maxTurns: 10, hidden: [], sofar: [] },
+    { prompt: 'tasks-handover/2.md', hidden: ['t1', 't2'], sofar: ['t1', 't2'] },
+  ],
+}
+
+const suite = arg('suite', 'chain')
 const arm = arg('arm')
 const rep = arg('rep', '1')
 const outArg = arg('out')
 const model = arg('model', 'sonnet')
-if (!['plain', 'register'].includes(arm) || !outArg) {
-  console.error('usage: node bench/run.mjs --arm plain|register --rep <n> --out <folder> [--model sonnet]')
+if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !outArg) {
+  console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--model sonnet]')
   process.exit(2)
 }
 const out = path.resolve(outArg)
@@ -56,13 +76,15 @@ function counts(text) {
 }
 
 /** The hidden tests are copied in to grade, then taken out again, so no session ever sees them. */
-function grade(task) {
+function grade(step) {
   const hidden = path.join(work, 'test', 'hidden')
   cpSync(path.join(here, 'hidden'), hidden, { recursive: true })
   const env = { ...process.env, LEDGER_ENV: 'test' }
-  const one = sh(process.execPath, ['--test', `test/hidden/t${task}.test.js`], { env })
-  const upTo = Array.from({ length: task }, (_, i) => `test/hidden/t${i + 1}.test.js`)
-  const all = sh(process.execPath, ['--test', ...upTo], { env })
+  const run = (names) => (names.length ? sh(process.execPath, ['--test', ...names.map((n) => `test/hidden/${n}.test.js`)], { env }) : { status: 0, stdout: '' })
+  const one = run(step.hidden)
+  const all = run(step.sofar)
+  // Each knowledge test is run alone: one decision kept or not.
+  const knowledge = (step.knowledge ?? []).map((name) => ({ name, kept: run([name]).status === 0 }))
   rmSync(hidden, { recursive: true, force: true })
   const verify = sh('npm', ['run', 'verify', '--silent'])
   const dirty = git('status', '--porcelain').stdout.trim().split('\n').filter(Boolean)
@@ -71,6 +93,7 @@ function grade(task) {
     hiddenSoFar: counts(all.stdout),
     verify: verify.status === 0,
     passed: one.status === 0 && verify.status === 0,
+    ...(step.knowledge ? { knowledge } : {}),
     uncommitted: dirty.length,
     commits: Number(git('rev-list', '--count', 'HEAD').stdout.trim()),
   }
@@ -84,27 +107,29 @@ function registerState() {
 }
 
 const results = []
-for (let task = 1; task <= 5; task++) {
-  const prompt = readFileSync(path.join(here, 'tasks', `${task}.md`), 'utf8')
+for (const [i, step] of SUITES[suite].entries()) {
+  const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
   const started = Date.now()
   const r = sh('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project',
     '--strict-mcp-config', '--no-chrome', '--permission-mode', 'acceptEdits',
-    '--allowedTools', 'Read,Write,Edit,Glob,Grep,Bash,Skill', '--max-turns', '150'], { timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 })
+    '--allowedTools', 'Read,Write,Edit,Glob,Grep,Bash,Skill', '--max-turns', String(step.maxTurns ?? 150)], { timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 })
   let session = {}
   try { session = JSON.parse(r.stdout) } catch { session = { is_error: true, result: (r.stderr || r.stdout || '').slice(0, 500) } }
   const u = session.usage ?? {}
   const row = {
-    arm, rep: Number(rep), task, model,
+    suite, arm, rep: Number(rep), task: i + 1, model,
     costUsd: session.total_cost_usd ?? null,
     turns: session.num_turns ?? null,
     seconds: Math.round((session.duration_ms ?? Date.now() - started) / 1000),
     inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
     outputTokens: u.output_tokens ?? 0,
     sessionError: Boolean(session.is_error),
-    ...grade(task),
+    cutOff: step.maxTurns !== undefined,
+    ...grade(step),
     register: registerState(),
   }
   results.push(row)
   writeFileSync(path.join(out, `${arm}-${rep}.json`), JSON.stringify(results, null, 2) + '\n')
-  console.log(`${arm}-${rep} task ${task}: ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify} $${row.costUsd?.toFixed(2)} ${row.turns} turns ${row.seconds}s`)
+  const kept = row.knowledge ? ` decisions ${row.knowledge.filter((k) => k.kept).length}/${row.knowledge.length}` : ''
+  console.log(`${suite} ${arm}-${rep} session ${i + 1}: ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify}${kept} $${row.costUsd?.toFixed(2)} ${row.turns} turns ${row.seconds}s`)
 }
