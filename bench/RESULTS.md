@@ -1,54 +1,83 @@
 # Benchmark results
 
-## Run 1, 2026-12-07
+What this measures: the real Claude Code doing a chain of five tasks in one
+project, a fresh session per task, with Agent Register and without it.
 
-Claude Code 2.1.337, model Sonnet, headless, only project settings loaded (no
-personal plugins or MCP servers). Three chains per arm. A chain is the five tasks
-in `bench/tasks/`, in order, each in a fresh session, in one working copy of
-`bench/project/`. "plain" is the project as it is; "register" is the same project
-after `agent-register init` (block, templates and skills). Both arms get the same
-prompts. A task passes when the project's `npm run verify` passes and the hidden
-tests for that task pass.
+- **Tool:** Claude Code 2.1.337, model Sonnet, headless, only project settings
+  loaded (no personal plugins or MCP servers).
+- **Project:** `bench/project/`, a small invoicing service (about 250 lines, no
+  dependencies) with six house rules that its checks enforce and nothing
+  documents.
+- **Arms:** "plain" is the project as it is. "register" is the same project after
+  `agent-register init`. Both get the same prompts.
+- **Grading:** after each session, the project's own `npm run verify` and hidden
+  tests the agent never sees. The tasks were first solved by hand to prove every
+  hidden test can pass.
+- **Size:** three chains per arm in each run. 102 sessions in all, on 2026-12-07.
 
-Chains: plain 3, register 3. Model: sonnet.
+"Plain" does not mean no memory. Claude Code keeps its own memory, per folder,
+under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 
-| Task | Passed (plain) | Cost | Turns | Time | Passed (register) | Cost | Turns | Time |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 3/3 | $0.11 | 6 | 20s | 3/3 | $0.19 | 10 | 82s |
-| 2 | 3/3 | $0.13 | 6 | 24s | 3/3 | $0.22 | 12 | 89s |
-| 3 | 3/3 | $0.08 | 5 | 13s | 3/3 | $0.16 | 10 | 31s |
-| 4 | 3/3 | $0.11 | 5 | 19s | 3/3 | $0.18 | 9 | 33s |
-| 5 | 3/3 | $0.17 | 8 | 117s | 3/3 | $0.20 | 9 | 41s |
-| **Whole chain** | 15/15 | $0.59 | 30 | 194s | 15/15 | $0.95 | 50 | 276s |
+## Summary
 
-Per chain:
+| Run | What it tests | | Plain | Register |
+| --- | --- | --- | --- | --- |
+| 1 | Five tasks, each complete in its prompt. Same machine. | Tasks passed | 15 of 15 | 15 of 15 |
+| | | Cost per chain | $0.59 | $0.95 |
+| 2 | Three client decisions are told once in sessions 1 and 2, and needed in sessions 2, 4 and 5. Same machine. | Tasks passed | 15 of 15 | 15 of 15 |
+| | | Decisions kept | 11 of 12 | 12 of 12 |
+| | | Cost per chain | $0.58 | $0.90 |
+| 3 | The same as run 2, but each session runs in a fresh clone, as a teammate's machine would. | Tasks passed | 15 of 15 | 15 of 15 |
+| | | Decisions kept | **0 of 12** | **12 of 12** |
+| | | Cost per chain | $0.56 | $0.98 |
 
-| Chain | Tasks passed | Cost | Turns | Time | Tokens in | Tokens out | Learnings written |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| plain-1 | 5/5 | $0.53 | 27 | 95s | 701,100 | 12,372 | - |
-| plain-2 | 5/5 | $0.64 | 30 | 244s | 877,156 | 16,927 | - |
-| plain-3 | 5/5 | $0.62 | 32 | 243s | 828,287 | 16,713 | - |
-| register-1 | 5/5 | $0.91 | 46 | 181s | 1,186,824 | 25,394 | 6 |
-| register-2 | 5/5 | $0.98 | 53 | 319s | 1,355,931 | 28,399 | 7 |
-| register-3 | 5/5 | $0.98 | 52 | 327s | 1,370,843 | 29,585 | 6 |
+## What it shows
 
-### What it shows
+1. **On one machine, with one tool, the register did not pay for itself here.**
+   Claude Code's own memory kept the client's decisions almost as well (11 of 12
+   against 12 of 12), and the register cost 55 to 60 percent more: about $0.07
+   and 3 to 4 turns on every task for reading and writing it.
+2. **When the work moves to another machine, the register is the only thing that
+   carried the decisions.** In a fresh clone the plain arm kept none of twelve:
+   the tool's memory stays on the machine it was written on, and nothing about
+   the decisions was in the repository. The register arm kept all twelve. It had
+   written each decision as a learning in session 1 or 2, and every later session
+   listed those learnings as read before it started.
+3. **Both arms passed every task in every run.** The house rules of this project
+   are easy for the model to find from the checks. The benchmark does not show
+   the register helping an agent rediscover what is already in the code.
 
-- **Both arms passed every task**: 15 of 15 each, including all 14 hidden tests.
-- **The register cost more**: $0.95 against $0.59 for the whole chain, about 60%
-  more, and 50 turns against 30. Every task paid for reading and writing the
-  register (about $0.07 and 4 turns each) and none got that back.
-- The gap was smallest on the last task ($0.20 against $0.17), where two of the
-  three plain chains took far longer in wall time.
+## What it does not show
 
-### Why, and what this run cannot show
+- Only one tool and one model. The register's claim is that other tools read the
+  same files; this benchmark did not run another tool.
+- A small project. A codebase too large to read each session may give a different
+  answer for run 1; that was not tested.
+- In run 3 the plain arm was not told to write the decisions into the repository.
+  A person who tells the agent to keep such things in `CLAUDE.md` or a notes file
+  would do better than 0 of 12. The run measures what happens when nobody does.
+- Three chains per arm. The run 3 result is not close (0 against 12); the cost
+  figures vary by a few cents between chains.
+- A handover test (a session cut off part-way, then a fresh one told to finish)
+  was run and is not counted: ten turns was enough for the plain arm to finish
+  the whole task in the first session, so nothing was handed over. Its numbers
+  are in `results/2026-12-07-run-2-handover/`.
 
-The project is about 250 lines. A Sonnet session read all of it in five or six
-turns and found every house rule from the checks on the first try, so there was
-nothing for a later session to save by being told. This run measures the
-register's overhead on tasks where memory is not needed. It does not measure
-what the register is for: knowledge that is not in the code (a decision a person
-made, a constraint from outside, an approach that was tried and dropped), a
-codebase too large to read each time, or work handed over part-way.
+## Run it yourself
 
-Raw numbers per session are in `results/2026-12-07-run-1/`.
+```bash
+# run 1
+node bench/run.mjs --suite chain --arm plain --rep 1 --out /tmp/bench-1
+node bench/run.mjs --suite chain --arm register --rep 1 --out /tmp/bench-1
+# run 2
+node bench/run.mjs --suite knowledge --arm register --rep 1 --out /tmp/bench-2
+# run 3
+node bench/run.mjs --suite knowledge --machines fresh --arm register --rep 1 --out /tmp/bench-3
+```
+
+Each call runs five sessions and costs about $0.60 to $1.00. It needs Claude Code
+installed and logged in. The output folder must not hold a chain of the same
+name. Each session leaves a folder under `~/.claude/projects/`.
+
+Raw numbers per session are in `results/`. The tasks are in `tasks/` and
+`tasks-knowledge/`, the hidden tests in `hidden/`.

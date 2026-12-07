@@ -43,6 +43,24 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
   team; or, if a team wants locks that are enforced and live news, run the
   optional server in [`app/`](app/README.md) (see "Three ways to run").
 
+## Does it help? A benchmark
+
+The real Claude Code, five chained tasks, a fresh session per task, with the
+register and without it, three chains each. Details and limits are in
+[`bench/RESULTS.md`](bench/RESULTS.md); anyone can run it again.
+
+| | Without | With the register |
+| --- | --- | --- |
+| Same machine: tasks passed | 15 of 15 | 15 of 15 |
+| Same machine: client decisions told once and needed later, kept | 11 of 12 | 12 of 12 |
+| Same machine: cost per chain | $0.58 | $0.90 |
+| **Each task on a different machine: decisions kept** | **0 of 12** | **12 of 12** |
+
+On one machine with one tool, Claude Code's own memory does nearly as well and
+the register costs about 55 percent more. The register earns its cost when work
+moves: to a teammate, another machine or another tool, the tool's own memory
+does not follow and the register does.
+
 ## Where this came from
 
 This is a pattern that was proven on real work before it became a project: one
