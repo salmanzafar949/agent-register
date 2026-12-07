@@ -82,6 +82,12 @@ Now open the source files.
   If an earlier entry turned out wrong, correct it where it stands and say what
   was wrong with it.
 - Save outputs under `artifacts/<task id>/`.
+- **If AGENTS.md has a `Board:` that is not `none`** and the request names an
+  item on it (a task, a bug or a sprint id), put the id in the task's `refs` and
+  in your commit messages.
+- **If AGENTS.md has a "Product documentation" section** and the task changes
+  what a feature does, its page changes in the same commit: load the register-docs
+  skill.
 - Touch only this task's files and this task's index lines.
 - **When something goes wrong, record it then,** not at the end. If you had to
   undo or redo an edit because of something the repository did not tell you, that

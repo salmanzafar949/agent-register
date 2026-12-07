@@ -67,7 +67,7 @@ test('a sync command reaches AGENTS.md character for character', async (t) => {
   const p = await project(t)
   const sync = `rclone sync .register "remote:a\\b" --exclude '$RECYCLE' && echo $&`
   assert.equal(run(p.dir, ['init', '--initials', 'sz', '--sync', sync]).status, 0)
-  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\n`))
+  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\nBoard: none\n`))
 })
 
 test('an older block: warns, exit 0, AGENTS.md unchanged, learnings added', async (t) => {
@@ -221,4 +221,28 @@ test('a full run installs the skills and the templates and says so; --no-skills 
 
 test('the packed package holds the skills the installer copies', () => {
   assert.ok(pkg.files.includes('skills/'), 'package.json files lists skills/')
+})
+
+test('--docs and --board: the pages, both blocks and the board line', async (t) => {
+  const p = await project(t)
+  const r = run(p.dir, ['init', '--initials', 'sz', '--docs', '--board', 'Jira, ids like SHOP-123'])
+  assert.equal(r.status, 0, r.stderr)
+  const agents = await p.read('AGENTS.md')
+  assert.match(agents, /^Board: Jira, ids like SHOP-123$/m)
+  assert.match(agents, /^## Product documentation$/m)
+  for (const f of ['docs/product/index.md', 'docs/product/glossary.md', '.register/templates/feature.md', '.claude/skills/register-docs/SKILL.md']) assert.ok(await p.exists(f), f)
+  assert.match(await p.read('.register/templates/memory.md'), /^## Docs$/m)
+  assert.match(r.stdout, /docs\/product\//)
+  const again = run(p.dir, ['init', '--initials', 'sz', '--docs'])
+  assert.equal(again.status, 0)
+  assert.equal(await p.read('AGENTS.md'), agents)
+})
+
+test('without --docs or --board: no docs folder, board is none, and the memory template has no Docs section', async (t) => {
+  const p = await project(t)
+  assert.equal(run(p.dir, ['init', '--initials', 'sz']).status, 0)
+  assert.equal(await p.exists('docs'), false)
+  assert.match(await p.read('AGENTS.md'), /^Board: none$/m)
+  assert.doesNotMatch(await p.read('AGENTS.md'), /Product documentation/)
+  assert.doesNotMatch(await p.read('.register/templates/memory.md'), /^## Docs$/m)
 })

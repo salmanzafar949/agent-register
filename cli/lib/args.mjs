@@ -2,8 +2,8 @@
 
 export class UsageError extends Error {}
 
-const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory'])
-const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory', '--no-skills': 'noSkills' }
+const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory', '--board'])
+const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory', '--no-skills': 'noSkills', '--docs': 'docs' }
 const MEMORY_NAMES = ['.memory', 'memory']
 
 /** Initials as they go into IDs: a lowercase letter, then letters or digits, 2 to 8 characters. */
@@ -23,6 +23,14 @@ export function checkSync(text) {
   return sync
 }
 
+/** The board text a person gave, checked: one line, not empty. `none` means the team has no board. */
+export function checkBoard(text) {
+  const board = String(text ?? '').trim()
+  if (!board) throw new UsageError('--board needs a value: the board and what its ids look like (for example "Jira, ids like SHOP-123"), or none.')
+  if (/[\r\n]/.test(board)) throw new UsageError('The board text must be one line.')
+  return board
+}
+
 /** What follows "Sync: " in the block. */
 export function syncLine({ sync, commit }) {
   if (commit) return 'none. The register is committed to Git.'
@@ -37,7 +45,7 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv
   if (command !== 'init') throw new UsageError(`Unknown command: ${command}`)
 
-  const opts = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false, noSkills: false }
+  const opts = { command: 'init', commit: false, workflow: false, yes: false, keepMemory: false, noSkills: false, docs: false }
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]
     if (SWITCHES[flag]) { opts[SWITCHES[flag]] = true; continue }
@@ -46,6 +54,7 @@ export function parseArgs(argv) {
     if (value === undefined) throw new UsageError(`${flag} needs a value.`)
     if (flag === '--initials') opts.initials = checkInitials(value)
     if (flag === '--sync') opts.sync = checkSync(value)
+    if (flag === '--board') opts.board = checkBoard(value)
     if (flag === '--tools') opts.tools = value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
     if (flag === '--import-memory') {
       opts.importMemory = value.split(',').map((t) => t.trim().replace(/\/$/, '')).filter(Boolean)

@@ -7,6 +7,6 @@
   "repository": "github:salmanzafar949/agent-register",
   "engines": { "node": ">=20" },
   "bin": { "agent-register": "cli/bin.mjs" },
-  "files": ["cli/bin.mjs", "cli/tools.mjs", "cli/lib/", "AGENTS-BLOCK.md", "WORKFLOW-BLOCK.md", "templates/", "skills/"],
+  "files": ["cli/bin.mjs", "cli/tools.mjs", "cli/lib/", "AGENTS-BLOCK.md", "WORKFLOW-BLOCK.md", "DOCS-BLOCK.md", "templates/", "skills/"],
   "scripts": { "test": "node --test cli/test/*.test.mjs" }
 }

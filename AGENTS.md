@@ -64,6 +64,8 @@ Before starting:
 2. Read .register/tasks/index. Find this task by ID or title.
    - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
      and add one index line. <n> is the next number for that date and initials.
+     If the request names an item on the team's board (Board below), put its id
+     in the task's refs and in your commit messages.
    - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC), then
      sync. If it restores the file and writes SYNC-NOTES.md, pick another task.
    - If someone else holds a claim updated in the last 4 hours, stop and ask.
@@ -105,3 +107,4 @@ When finished:
 
 Initials: sz
 Sync: none. The register is local to this machine and git-ignored.
+Board: none

@@ -186,6 +186,38 @@ The block lives once, in `AGENTS.md`. Most tools read that file themselves.
 
 Checked on 2026-12-06. The list is one file, [`cli/tools.mjs`](cli/tools.mjs).
 
+## Product documentation (optional)
+
+```bash
+npx agent-register init --docs
+```
+
+adds `docs/product/` to the repository: one page per feature, a product page with
+a graph of how the features depend on each other, and a glossary. Agents keep it
+up to date: a task that changes what a feature does changes its page in the same
+commit, and each page lists the tasks that built or changed it.
+
+The pages are for a person who does not write code. They follow the main rules
+of Simplified Technical English, the controlled English of aircraft manuals:
+short sentences, the active voice, one instruction per sentence, one meaning for
+each word. They are written to those rules; they do not claim ASD-STE100
+compliance, which also needs its approved dictionary. The format is in
+[SPEC.md](SPEC.md), section 11.
+
+## Working with a board
+
+If your team tracks work on Jira, Linear, Azure DevOps or GitHub issues, say so
+when you set up:
+
+```bash
+npx agent-register init --board "Jira, ids like SHOP-123"
+```
+
+The block then carries a `Board:` line. When you ask an agent to work on
+`SHOP-123`, it puts that id in the register task's `refs` and in its commit
+messages, so a task, a bug or a sprint on the board can be followed to the
+register and back. Nothing calls the board: the ids are text.
+
 ## Skills
 
 The block is enough on its own. The skills in [`skills/`](skills/) teach an agent
@@ -197,6 +229,7 @@ nothing runs.
 | [`agent-register`](skills/agent-register/SKILL.md) | Work a task: claim it, load its memory, matching rules and learnings, checkpoint, record a mistake or a learning, hand off. Has a short guide for projects linked to a server. |
 | [`register-init`](skills/register-init/SKILL.md) | Set up the register in a project, solo by default, or linked to a team server if you have one. |
 | [`register-check`](skills/register-check/SKILL.md) | Audit a register: index drift, broken links, expired claims, malformed files. |
+| [`register-docs`](skills/register-docs/SKILL.md) | Write and update product documentation: a page per feature in plain English, a feature graph and a glossary. Only for projects that turn it on. |
 
 `npx agent-register init` copies them into the project. In Claude Code, the plugin
 above installs them for every project. To do it by hand, copy the folders into
@@ -263,6 +296,7 @@ never needs it. What is built:
 - [`SPEC.md`](SPEC.md): the full specification
 - [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md): the block to paste into AGENTS.md
 - [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md): an optional work loop to paste under it
+- [`DOCS-BLOCK.md`](DOCS-BLOCK.md): optional product documentation, to paste under it
 - [`skills/`](skills/): skills that teach agents the convention
 - [`cli/`](cli/): the installer behind `npx agent-register init`
 - [`.claude-plugin/`](.claude-plugin/): the Claude Code plugin and its marketplace

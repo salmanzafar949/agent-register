@@ -20,6 +20,11 @@ Options:
   --tools <ids>     Also write pointers for these tools, comma separated.
                     Known: ${TOOLS.map((t) => t.id).join(', ')}
   --workflow        Add the optional work loop to AGENTS.md.
+  --docs            Add product documentation: docs/product/ with a page per feature
+                    in plain English, a feature graph and a glossary, kept up to
+                    date by agents. Can be added later by running init again.
+  --board <text>    The board your team tracks work on and what its ids look like,
+                    for example "Jira, ids like SHOP-123". Default: none.
   --import-memory <names>
                     Move an older memory folder into .register/artifacts/imported-memory/:
                     .memory, memory, or both separated by a comma. Without this you
