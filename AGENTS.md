@@ -37,8 +37,8 @@ holds the spec and, under `app/`, a local viewer for registers.
   change, then with it.
 - Commits are authored by the repo owner. Do not add co-author, session or
   "generated with" lines to commit messages or pull requests.
-- Remote branches are `main` and `dev`. Do work on a feature branch; never
-  force-push without being asked.
+- Remote branches are `main` and `dev`. Work on `dev`; `main` changes only when
+  the owner asks for a release from `dev`. Never force-push without being asked.
 - Write in plain English. No marketing language in the spec.
 
 ## Working on the app
