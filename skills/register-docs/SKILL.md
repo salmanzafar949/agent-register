@@ -29,7 +29,9 @@ task that only changes how the code is arranged does not.
 3. Add your task id to `tasks`. Add one line at the end of "Changes":
    `- 2026-12-07: Added a cap of 50 on the fee. Task T-20261207-sz-1.`
 4. If the page is new or its `depends_on` changed, rebuild the list and the graph
-   in `index.md` (below).
+   in `index.md` (below). If the top of `index.md` is still the comment it came
+   with, replace it with three or four sentences that say what the product is
+   and who uses it.
 5. Add each new term to `glossary.md`.
 6. Put the page paths in your task's `docs` field, and in the memory file under
    `## Docs`. Write `none` there when you changed no page. It is never left empty.
