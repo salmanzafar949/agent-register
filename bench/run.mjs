@@ -4,7 +4,15 @@
 // project's own checks and by hidden tests the agent never sees. Writes one JSON
 // file with what each session cost and what passed.
 //
-//   node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep 1 --out <folder> [--model sonnet]
+//   node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep 1 --out <folder>
+//                      [--machines same|fresh] [--model sonnet]
+//
+// --machines fresh: every session after the first runs in a fresh `git clone` of
+// the work so far, in a new folder, as if a teammate on another machine took the
+// next task. What is committed travels; anything a tool keeps outside the
+// repository (Claude Code's own memory is kept per folder, under ~/.claude) does
+// not. In this mode the register arm commits `.register/` to Git, which is one of
+// the ways the specification gives for sharing it.
 //
 // Suites:
 //   chain      five tasks, each complete in its prompt (run 1).
@@ -43,12 +51,13 @@ const arm = arg('arm')
 const rep = arg('rep', '1')
 const outArg = arg('out')
 const model = arg('model', 'sonnet')
-if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !outArg) {
-  console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--model sonnet]')
+const machines = arg('machines', 'same')
+if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !['same', 'fresh'].includes(machines) || !outArg) {
+  console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--machines same|fresh] [--model sonnet]')
   process.exit(2)
 }
 const out = path.resolve(outArg)
-const work = path.join(out, `${arm}-${rep}`)
+let work = path.join(out, `${arm}-${rep}`)
 if (existsSync(work)) {
   console.error(`${work} already exists. Use another --out or --rep.`)
   process.exit(2)
@@ -63,7 +72,8 @@ git('init', '-q')
 git('add', '-A')
 git('commit', '-q', '-m', 'Start')
 if (arm === 'register') {
-  const r = sh(process.execPath, [path.join(repo, 'cli/bin.mjs'), 'init', '--initials', 'bn', '--sync', 'none'])
+  const share = machines === 'fresh' ? ['--commit'] : ['--sync', 'none']
+  const r = sh(process.execPath, [path.join(repo, 'cli/bin.mjs'), 'init', '--initials', 'bn', ...share])
   if (r.status !== 0) { console.error(r.stderr); process.exit(1) }
   git('add', '-A')
   git('commit', '-q', '-m', 'Set up Agent Register')
@@ -106,8 +116,20 @@ function registerState() {
   return { tasks: files('tasks'), memory: files('memory'), learnings: files('learnings'), mistakes: files('mistakes') }
 }
 
+/** Commit whatever the session left, then continue in a fresh clone in a new folder: the next machine. */
+function nextMachine(n) {
+  git('add', '-A')
+  git('commit', '-q', '-m', `End of session ${n}`)
+  const next = path.join(out, `${arm}-${rep}-machine-${n + 1}`)
+  if (existsSync(next)) throw new Error(`${next} already exists`)
+  const r = spawnSync('git', ['clone', '-q', work, next], { encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(r.stderr)
+  work = next
+}
+
 const results = []
 for (const [i, step] of SUITES[suite].entries()) {
+  if (i > 0 && machines === 'fresh') nextMachine(i)
   const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
   const started = Date.now()
   const r = sh('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project',
@@ -117,7 +139,7 @@ for (const [i, step] of SUITES[suite].entries()) {
   try { session = JSON.parse(r.stdout) } catch { session = { is_error: true, result: (r.stderr || r.stdout || '').slice(0, 500) } }
   const u = session.usage ?? {}
   const row = {
-    suite, arm, rep: Number(rep), task: i + 1, model,
+    suite, machines, arm, rep: Number(rep), task: i + 1, model,
     costUsd: session.total_cost_usd ?? null,
     turns: session.num_turns ?? null,
     seconds: Math.round((session.duration_ms ?? Date.now() - started) / 1000),
