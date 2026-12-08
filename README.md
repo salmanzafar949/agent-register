@@ -56,10 +56,16 @@ register and without it, three chains each. Details and limits are in
 | Same machine: cost per chain | $0.58 | $0.90 |
 | **Each task on a different machine: decisions kept** | **0 of 12** | **12 of 12** |
 
-On one machine with one tool, Claude Code's own memory does nearly as well and
-the register costs about 55 percent more. The register earns its cost when work
-moves: to a teammate, another machine or another tool, the tool's own memory
-does not follow and the register does.
+If you only ever use one tool on one machine, that tool's own memory does nearly
+as well, and the register costs about 55 percent more. The register earns its
+cost when work moves: to a teammate, to another machine, or to another tool,
+including one person who switches between Claude Code, Codex, Cursor and others.
+A tool's own memory stays inside that tool, on that machine. The register is
+files in the project, so whichever agent opens the project next reads the same
+thing.
+
+The benchmark ran Claude Code only. A different machine stands in for a different
+tool: in both, the first tool's private memory is not there.
 
 ## Where this came from
 

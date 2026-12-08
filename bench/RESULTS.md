@@ -50,7 +50,10 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 ## What it does not show
 
 - Only one tool and one model. The register's claim is that other tools read the
-  same files; this benchmark did not run another tool.
+  same files. The author has used it that way across Claude Code, Codex, Cursor,
+  Antigravity and DeepSeek; this benchmark did not run another tool. Run 3 stands
+  in for it: a second tool, like a second machine, cannot read the first tool's
+  private memory.
 - A small project. A codebase too large to read each session may give a different
   answer for run 1; that was not tested.
 - In run 3 the plain arm was not told to write the decisions into the repository.
