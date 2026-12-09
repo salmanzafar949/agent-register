@@ -1,7 +1,8 @@
 # Writing a learning
 
 A learning is one thing that is true about the project now, that the next agent
-needs. Most tasks add none.
+needs. A task that only changes code the obvious way adds none; a task where you
+had to find something out usually adds one.
 
 ## When to write one
 
@@ -10,6 +11,12 @@ Write a learning when both are true:
 1. It is true beyond this task: the next agent working in this part of the
    project would need it.
 2. That agent could not find it in a minute from the code or the README.
+
+The usual place to find one is your own memory file. A line under "Decisions"
+like "edited the CSV, not the JSON, because the JSON is rebuilt by `npm test`" is
+a fact about the project, not about your task: the next agent to add a row needs
+it and will never open your memory file. Write it as a learning, and leave a link
+in the memory file.
 
 Do not write one that restates the code, or for what you did on this task (that
 is the memory file), or for something that went wrong (that is a mistake entry,

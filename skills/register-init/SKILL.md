@@ -12,7 +12,8 @@ two, and tell the user the block in `AGENTS.md` needs replacing with
 [block.md](block.md) before agents will use them.
 
 Someone with Node can do all of this with one command, `npx agent-register init`.
-It is a shortcut for the steps below and is never required.
+It is a shortcut for the steps below and is never required. It also copies these
+skills into `.claude/skills/` and `.agents/skills/`.
 
 ## Ask first, if not already told
 
@@ -23,6 +24,12 @@ It is a shortcut for the steps below and is never required.
    their team runs an Agent Register server, there is a fourth choice: the team
    path below.
 
+3. **Board:** whether the team tracks work on a board (Jira, Linear, Azure DevOps,
+   GitHub issues), and what its ids look like. The default is none.
+4. **Product documentation:** whether to add `docs/product/`, pages in plain
+   English that agents keep up to date. Ask if they have not said; the default is
+   no.
+
 ## Steps
 
 1. Create the six folders, each with an `index` file holding exactly these two
@@ -30,12 +37,18 @@ It is a shortcut for the steps below and is never required.
 
    ```
    # One line per entry, never details. Edit only your own task's lines.
-   # id | title | status | last updated | path
+   # - id | title | status | last updated | path
    ```
 
    The folders are `.register/tasks`, `.register/artifacts`, `.register/memory`,
    `.register/mistakes`, `.register/learnings` and `.register/sprints`. Do not
    create `.register/history`: tools create it when they first write to it.
+
+   Then create `.register/templates/` holding `task.md`, `memory.md`,
+   `mistake.md`, `learning.md` and `sprint.md`: each is the format shown for it in
+   [formats.md](../agent-register/formats.md), with the example values left
+   empty. An agent that has only the block copies its files from there. Skip this
+   if you cannot read that file.
 
    Then create the contents page `.register/index` with exactly this text:
 
@@ -53,17 +66,21 @@ It is a shortcut for the steps below and is never required.
    ```
 
 2. Add the block in [block.md](block.md) to the end of `AGENTS.md`, word for word.
-   Create `AGENTS.md` if there is none. Replace the last two lines with the real
+   Create `AGENTS.md` if there is none. Replace the last three lines with the real
    values:
 
    ```
    Initials: sz
    Sync: none. The register is local to this machine and git-ignored.
+   Board: none
    ```
 
    For shared storage, `Sync:` holds the command to run, for example
    `rclone sync .register remote:project/.register`. For a committed register,
    `Sync: none. The register is committed to Git.`
+
+   `Board:` holds the board and what its ids look like, for example
+   `Board: Jira, ids like SHOP-123`, or `none`.
 
    If the user wants the work loop as well, add [workflow.md](workflow.md) under
    the block, word for word. Ask if they have not said; the default is no.
@@ -98,6 +115,21 @@ On a yes:
 6. If Git tracked the old folder, tell the user: Git now shows those files as
    deleted, and committing that removes them from the repository for everyone.
 
+## Optional: product documentation
+
+Only when the user wants it.
+
+1. Add [docs.md](docs.md) to `AGENTS.md` under the block (and under the work loop,
+   if that is there), word for word.
+2. Create `docs/product/index.md` and `docs/product/glossary.md` with the headings
+   the register-docs skill shows, and an empty `docs/product/features/` folder.
+3. Add `feature.md` to `.register/templates/`, with the page format from the
+   register-docs skill and empty values.
+4. In `.register/templates/memory.md`, add a section `## Docs` before
+   `## Files touched`.
+
+These pages are committed with the code. Do not add `docs/` to `.gitignore`.
+
 ## Optional: the team path
 
 Only when the user says their team runs a server. Without that, skip this section;
@@ -130,7 +162,7 @@ what changes in a linked project.
 Open each of these and confirm it, one at a time:
 
 - `.register/` has six folders, each with an `index` holding the two header lines,
-  and the contents page `.register/index`.
+  the contents page `.register/index`, and `.register/templates/` with five files.
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).

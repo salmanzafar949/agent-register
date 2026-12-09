@@ -1,6 +1,6 @@
 # Agent Register — Specification
 
-Version 0.5 · 2026-12-06
+Version 0.5 · 2026-12-07
 
 Agent Register gives every project a register in plain files that any agent can read:
 **tasks** (what to do), **artifacts** (what was produced), **memory** (what happened)
@@ -20,6 +20,7 @@ project/
 ├── CLAUDE.md              # same block, or a line importing AGENTS.md
 └── .register/
     ├── index                                       # optional: the contents page
+    ├── templates/                                  # optional: the file formats, to copy
     ├── tasks/
     │   ├── index
     │   ├── T-20261001-sz-1-e2e-flaky-login.md
@@ -106,7 +107,7 @@ The contents page `.register/index` is a different file (section 5).
 - T-20261001-sz-1 | flaky e2e login test | in progress (codex/sz) | 2026-10-01 | tasks/T-20261001-sz-1-e2e-flaky-login.md
 ```
 
-Fields: `id | title | status | last updated | path`. A field never contains `|` or
+Every line starts with `- `, then the fields: `id | title | status | last updated | path`. A field never contains `|` or
 a line break. The memory and artifacts indexes use the same shape; the status field
 holds the agent or the artifact type. A subtask that has its own file has its own
 line in `tasks/index`. The sprints index uses the same shape too: the title field
@@ -149,6 +150,12 @@ server writes the index files and replaces a hand edit to one (section 9).
 
 Templates are in [`templates/`](templates/).
 
+A register MAY hold copies of them in `.register/templates/`, so that an agent
+with nothing but the block has the exact format to copy: a new register has no
+file to learn the shape from. That folder is **not register content**. A tool
+that reads a register MUST ignore it: its files get no index line and are not
+checked.
+
 ### Task — `tasks/<id>-<slug>.md`
 
 ```markdown
@@ -166,6 +173,8 @@ memory: memory/T-20261001-sz-1.md
 artifacts: [artifacts/T-20261001-sz-1/retry-report.md]
 mistakes: []
 learnings: []              # optional: paths of the learnings this task produced
+refs: [SHOP-123]           # optional: ids of this work on the team's board (task, bug, sprint)
+docs: []                   # optional: product documentation pages this task changed
 ---
 ## Goal
 What done looks like.
@@ -244,9 +253,20 @@ phase: build                # optional; set by the work loop (section 8)
 ---
 ## Done
 ## Decisions
+## Learned
 ## Files touched
 ## Next step
 ```
+
+"Learned" lists each fact about the project, not only about this task, that the
+next agent working on this code would need, or says `none`. Each such fact is
+written as a learning (below) and linked from here, because a memory file is read
+only by whoever continues this task. A memory file without this section is valid.
+
+An agent that cannot commit (some tools run in a sandbox that refuses it) sets
+`commit` to the HEAD it worked on, says "not committed" under "Files touched", and
+finishes the loop all the same. A refused commit is not a mistake entry, and the
+task is not left unfinished because of it.
 
 If the code has moved well past `commit`, treat the memory as possibly stale and
 check it against the code before relying on it. This does not apply to a task that
@@ -512,6 +532,25 @@ continue from the register alone. A change that fits in one sentence skips the
 loop. The register works without this block; use it when the project has no
 workflow of its own.
 
+[`DOCS-BLOCK.md`](DOCS-BLOCK.md) is another optional block: product documentation
+(section 11).
+
+The block ends with three lines a project fills in:
+
+```
+Initials: sz
+Sync: none. The register is local to this machine and git-ignored.
+Board: Jira, ids like SHOP-123
+```
+
+`Board:` names the board the team tracks work on (Jira, Linear, Azure DevOps,
+GitHub issues) and what its ids look like, or says `none`. When a request names
+an item on that board, the agent puts its id in the task's `refs` and in its
+commit messages, so a task, a bug or a sprint on the board can be followed to the
+register and back. `refs` holds the board's ids as the board writes them; a
+register sprint (section 5) is separate, and a board's sprint id goes in `refs`.
+Nothing in the register calls a board.
+
 ## 9. Running with a server (optional)
 
 Everything above works with folders and markdown alone, and nothing in this
@@ -643,3 +682,56 @@ file, so a team can go back to shared storage or to Git at any time.
   than it happened. Two tools appending to one history file at the same moment can
   write the same `id`.
 - **Search copies can be stale** if the shared copy is re-indexed only occasionally.
+
+## 11. Product documentation (optional)
+
+A register records work. It does not explain the product. A project MAY keep
+product documentation that agents keep up to date, in `docs/product/` in the
+repository. It is committed with the code, not kept in `.register/`: a page
+changes in the same commit as the code it describes, and Git merges two people's
+edits to one page.
+
+```
+docs/product/
+├── index.md       # the product in one page, the feature list, the feature graph
+├── glossary.md    # one meaning for each term
+└── features/
+    └── late-fees.md
+```
+
+A feature page:
+
+```markdown
+---
+feature: late-fees             # the file name without .md
+title: Late fees
+status: built                  # planned | built | removed
+depends_on: [invoices, tax]    # other features this one needs
+tasks: [T-20261207-sz-1]       # every task that built or changed it
+---
+## What it does
+## How to use it
+## Rules
+## How it works (for developers)
+## Changes
+- 2026-12-07: Added. Task T-20261207-sz-1.
+```
+
+- **Readers.** A page is written for a person who does not write code. The
+  section "How it works (for developers)" is for a developer or an agent.
+- **Language.** Pages follow the main rules of Simplified Technical English: a
+  sentence of 20 words or fewer for an instruction and 25 for a description, the
+  active voice, one instruction per sentence, and one meaning for each word, as
+  `glossary.md` defines it. This is "written to STE rules"; it does not claim
+  compliance with ASD-STE100, which also has an approved dictionary.
+- **Now, not history.** A page says what the product does now. What changed, and
+  in which task, is one line each under "Changes".
+- **Links to tasks.** A page lists every task that built or changed it in
+  `tasks`. A task lists the pages it changed in `docs`. The memory file of such a
+  project has a `## Docs` section that names the pages changed, or says `none`.
+- **The graph.** `index.md` holds the feature list and a mermaid graph with one
+  arrow per `depends_on` entry. Both are rebuilt from the feature pages and are
+  never edited to say anything the pages do not.
+- A feature that is taken away keeps its page, with `status: removed`.
+
+A project turns this on by pasting `DOCS-BLOCK.md` under the main block.

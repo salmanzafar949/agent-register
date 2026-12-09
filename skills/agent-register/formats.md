@@ -56,6 +56,8 @@ memory: memory/T-20261001-sz-1.md
 artifacts: [artifacts/T-20261001-sz-1/retry-report.md]
 mistakes: []
 learnings: []              # optional: paths of the learnings this task produced
+refs: [SHOP-123]           # optional: ids of this work on the team's board (task, bug, sprint)
+docs: []                   # optional: product documentation pages this task changed
 ---
 ## Goal
 What done looks like.
@@ -114,9 +116,13 @@ phase: build                # only when the project uses the work loop
 ---
 ## Done
 ## Decisions
+## Learned
 ## Files touched
 ## Next step
 ```
+
+"Learned" holds each fact about the project that outlives this task, as a link
+to its learning file, or the word `none`.
 
 ## Mistake: `mistakes/<id>-<slug>.md`
 
@@ -197,6 +203,13 @@ What the sprint is for.
 A log of every change to a task, one JSON object per line with `id`, `at`,
 `actor`, `type`, `task` and `data`. Tools write it. You never need to write it and
 must not edit it; you may read it to see how a task got to where it is.
+
+## Product documentation: `docs/product/`
+
+Only in a project whose AGENTS.md has a "Product documentation" section. The
+pages are in the repository, not in `.register/`. The format and the writing
+rules are in the register-docs skill. A task lists the pages it changed in `docs`,
+and the memory file has a `## Docs` section that names them, or says `none`.
 
 ## Names that are not register content
 

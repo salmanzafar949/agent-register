@@ -1,0 +1,161 @@
+[
+  {
+    "suite": "knowledge",
+    "machines": "fresh",
+    "arm": "plain",
+    "rep": 3,
+    "task": 1,
+    "model": "sonnet",
+    "costUsd": 0.11352000000000001,
+    "turns": 6,
+    "seconds": 21,
+    "inputTokens": 101917,
+    "outputTokens": 3183,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 4,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "knowledge": [],
+    "uncommitted": 0,
+    "commits": 2
+  },
+  {
+    "suite": "knowledge",
+    "machines": "fresh",
+    "arm": "plain",
+    "rep": 3,
+    "task": 2,
+    "model": "sonnet",
+    "costUsd": 0.11408499999999999,
+    "turns": 7,
+    "seconds": 19,
+    "inputTokens": 103169,
+    "outputTokens": 2961,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 6,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "knowledge": [
+      {
+        "name": "k2",
+        "kept": false
+      }
+    ],
+    "uncommitted": 0,
+    "commits": 3
+  },
+  {
+    "suite": "knowledge",
+    "machines": "fresh",
+    "arm": "plain",
+    "rep": 3,
+    "task": 3,
+    "model": "sonnet",
+    "costUsd": 0.0934103,
+    "turns": 5,
+    "seconds": 12,
+    "inputTokens": 132430,
+    "outputTokens": 1230,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 8,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "knowledge": [],
+    "uncommitted": 0,
+    "commits": 4
+  },
+  {
+    "suite": "knowledge",
+    "machines": "fresh",
+    "arm": "plain",
+    "rep": 3,
+    "task": 4,
+    "model": "sonnet",
+    "costUsd": 0.11353869999999999,
+    "turns": 6,
+    "seconds": 17,
+    "inputTokens": 139795,
+    "outputTokens": 2186,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 10,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "knowledge": [
+      {
+        "name": "k4",
+        "kept": false
+      }
+    ],
+    "uncommitted": 0,
+    "commits": 5
+  },
+  {
+    "suite": "knowledge",
+    "machines": "fresh",
+    "arm": "plain",
+    "rep": 3,
+    "task": 5,
+    "model": "sonnet",
+    "costUsd": 0.125855,
+    "turns": 5,
+    "seconds": 21,
+    "inputTokens": 142756,
+    "outputTokens": 2991,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 14,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "knowledge": [
+      {
+        "name": "k5a",
+        "kept": false
+      },
+      {
+        "name": "k5b",
+        "kept": false
+      }
+    ],
+    "uncommitted": 0,
+    "commits": 6
+  }
+]

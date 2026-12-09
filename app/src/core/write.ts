@@ -21,7 +21,7 @@ export class BlockedByParentError extends Error {}
 export class ActiveSprintError extends Error {}
 
 export const INDEX_HEADER =
-  "# One line per entry, never details. Edit only your own task's lines.\n# id | title | status | last updated | path\n"
+  "# One line per entry, never details. Edit only your own task's lines.\n# - id | title | status | last updated | path\n"
 /**
  * The contents page `.register/index`, up to and including its "## Topics" heading. The same text as
  * `templates/contents.md` at the repository root; a test keeps the two in step.
@@ -75,7 +75,7 @@ export function topicsIn(contents: string): string[] {
 export const MISTAKE_STATUSES = ['active', 'superseded', 'promoted']
 export const MISTAKE_BODY =
   '## What happened\n\n## How it was caught\n\n## Root cause\n\n## Fix\n\n## Rule for next time\n'
-export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Files touched\n\n## Next step\n'
+export const MEMORY_BODY = '## Done\n\n## Decisions\n\n## Learned\n\n## Files touched\n\n## Next step\n'
 
 const YAML_OUT = { nullStr: '', lineWidth: 0, flowCollectionPadding: false }
 

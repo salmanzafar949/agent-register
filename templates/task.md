@@ -13,6 +13,8 @@ memory: memory/T-YYYYMMDD-xx-1.md
 artifacts: []
 mistakes: []
 learnings: []
+refs: []                   # optional: ids of this work on the team's board (task, bug, sprint), e.g. SHOP-123
+docs: []                   # optional: product documentation pages this task changed
 ---
 ## Goal
 What done looks like.

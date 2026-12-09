@@ -1,0 +1,122 @@
+[
+  {
+    "arm": "plain",
+    "rep": 1,
+    "task": 1,
+    "model": "sonnet",
+    "costUsd": 0.1077676,
+    "turns": 6,
+    "seconds": 20,
+    "inputTokens": 130833,
+    "outputTokens": 2670,
+    "sessionError": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 4,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 2
+  },
+  {
+    "arm": "plain",
+    "rep": 1,
+    "task": 2,
+    "model": "sonnet",
+    "costUsd": 0.10057440000000001,
+    "turns": 5,
+    "seconds": 17,
+    "inputTokens": 135320,
+    "outputTokens": 2265,
+    "sessionError": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 6,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3
+  },
+  {
+    "arm": "plain",
+    "rep": 1,
+    "task": 3,
+    "model": "sonnet",
+    "costUsd": 0.0815212,
+    "turns": 6,
+    "seconds": 14,
+    "inputTokens": 150001,
+    "outputTokens": 1347,
+    "sessionError": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 8,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 4
+  },
+  {
+    "arm": "plain",
+    "rep": 1,
+    "task": 4,
+    "model": "sonnet",
+    "costUsd": 0.1064427,
+    "turns": 5,
+    "seconds": 18,
+    "inputTokens": 139496,
+    "outputTokens": 2259,
+    "sessionError": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 10,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 5
+  },
+  {
+    "arm": "plain",
+    "rep": 1,
+    "task": 5,
+    "model": "sonnet",
+    "costUsd": 0.13125620000000002,
+    "turns": 5,
+    "seconds": 26,
+    "inputTokens": 145450,
+    "outputTokens": 3831,
+    "sessionError": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 14,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 6
+  }
+]

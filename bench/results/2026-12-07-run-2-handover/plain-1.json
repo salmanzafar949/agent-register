@@ -1,0 +1,54 @@
+[
+  {
+    "suite": "handover",
+    "arm": "plain",
+    "rep": 1,
+    "task": 1,
+    "model": "sonnet",
+    "costUsd": 0.1617605,
+    "turns": 6,
+    "seconds": 43,
+    "inputTokens": 167529,
+    "outputTokens": 6296,
+    "sessionError": false,
+    "cutOff": true,
+    "hidden": {
+      "pass": 0,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 0,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3
+  },
+  {
+    "suite": "handover",
+    "arm": "plain",
+    "rep": 1,
+    "task": 2,
+    "model": "sonnet",
+    "costUsd": 0.1221704,
+    "turns": 6,
+    "seconds": 18,
+    "inputTokens": 148456,
+    "outputTokens": 2064,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 6,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 6,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3
+  }
+]

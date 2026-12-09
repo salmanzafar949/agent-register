@@ -27,6 +27,9 @@ these checks find. Change nothing unless the user asks you to fix it.
 | 13 | Supersede not in the index | A learning with IDs in `supersedes` has an index line that does not end its status with `supersedes <those ids>`. |
 | 14 | One-way learning link | A learning names a task whose `learnings` list does not include it. |
 | 15 | Topic not listed | A learning's first tag has no line under `## Topics` in `.register/index`, or a topic line there matches no learning's first tag. Skip this check when there is no `.register/index`. |
+| 16 | Doc and task disagree | Only when `docs/product/` exists. A feature page lists a task in `tasks` whose `docs` does not include the page, or a task lists a page in `docs` that does not exist or does not list the task. A task ID in `tasks` that names no task. |
+| 17 | Feature graph out of date | Only when `docs/product/` exists. A `depends_on` names a feature with no page; or the feature list or the mermaid graph in `docs/product/index.md` does not match the pages whose status is not `removed` (a feature or an arrow is missing, or one is there that no page gives). |
+| 18 | Malformed feature page | A file in `docs/product/features/` whose front matter does not parse, lacks `feature`, `title` or `status`, whose `feature` is not its file name, or that has no "What it does" section. |
 
 ## Not problems
 
@@ -44,6 +47,12 @@ Do not report any of these:
 - A subtask that is not `blocked` while its parent is. The parent's block is
   never written into its subtasks.
 - No `sprints/` folder, or no `history/` folder. Both are optional.
+- No `docs/product/` folder, a task with no `docs` or `refs` field, or a `refs`
+  entry you cannot look up: the register never calls a board.
+- Anything in `templates/`. It holds copies of the file formats for agents to
+  copy, and is not register content: its files are not unindexed or malformed.
+- An index whose header line reads `# id | title | ...` without the dash. That is
+  the older header.
 - No `learnings/` folder, no `.register/index`, a task with no `learnings` field,
   or a learning with no `status` field. All four are the format.
 - A superseded learning whose file does not say so, or whose index line still says
@@ -91,6 +100,9 @@ Name the checks that found nothing, so the reader knows they were run.
 
 ## Fixing, when asked
 
+- Rebuild the feature list and the graph in `docs/product/index.md` from the
+  feature pages. Do not change a feature page's text to fix a finding: say what is
+  wrong and let its task's owner write it.
 - Fix an index line from its file; the file is the source of truth. This includes
   a missing learnings line, a missing `supersedes <id>` on a learning's own index
   line, and the topic lines in `.register/index`.

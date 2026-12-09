@@ -30,16 +30,17 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 52, `block is ${lines.length} lines`)
-  assert.match(lines.at(-2), /^Initials:/)
-  assert.match(lines.at(-1), /^Sync:/)
+  assert.ok(lines.length <= 63, `block is ${lines.length} lines`)
+  assert.match(lines.at(-3), /^Initials:/)
+  assert.match(lines.at(-2), /^Sync:/)
+  assert.match(lines.at(-1), /^Board:/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length
   assert.ok(n >= 50 && n <= 120, `AGENTS.md is ${n} lines`)
-  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -2)) assert.ok(agents.includes(l), l)
+  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -3)) assert.ok(agents.includes(l), l)
 })
 
 test('spec is 0.5 and defines learnings', () => {
@@ -130,4 +131,76 @@ test('the server carries learnings', () => {
   assert.match(app, /\*\*Learnings:\*\*/)
   assert.match(app, /`learnings\/`/)
   assert.doesNotMatch(app, /`mistakes\/`, `artifacts\/` and `sprints\/`/)
+})
+
+test('a block-only agent is shown the formats: index lines with their dash, and where the templates are', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /- <id> \| <rule> \| active \[tags\] \| <date> \| <path>/)
+  assert.match(block, /- <id> \| <learning> \| active \[tags\] \| <date> \| <path>/)
+  assert.match(block, /\.register\/templates\//)
+  assert.equal(read('templates/index'), "# One line per entry, never details. Edit only your own task's lines.\n# - id | title | status | last updated | path\n")
+  assert.ok(read('skills/register-init/SKILL.md').includes('# - id | title | status | last updated | path'))
+  assert.ok(read('README.md').includes("printf '# - id | title | status | last updated | path"))
+  assert.match(read('SPEC.md'), /`\.register\/templates\/`/)
+  assert.match(read('skills/register-check/SKILL.md'), /`templates\/`/)
+})
+
+test('the test for writing a learning is concrete, in the block and the skill', () => {
+  assert.doesNotMatch(read('skills/agent-register/SKILL.md'), /Most tasks add none/)
+  assert.match(read('skills/agent-register/SKILL.md'), /would the next agent working on\s+this code need it/i)
+  assert.match(read('skills/agent-register/learnings.md'), /Decisions/)
+})
+
+test('the memory file has a Learned section, and the learning step works from it', () => {
+  assert.match(read('templates/memory.md'), /^## Learned$/m)
+  assert.match(read('SPEC.md'), /^## Learned$/m)
+  assert.match(read('skills/agent-register/formats.md'), /^## Learned$/m)
+  assert.match(read('skills/agent-register/handoff.md'), /\| Learned \|/)
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /Learned/)
+  assert.match(block, /or write\s+none/)
+  assert.match(read('skills/agent-register/SKILL.md'), /## Learned/)
+})
+
+test('product documentation: block, templates, skill, spec and README agree', () => {
+  assert.equal(read('DOCS-BLOCK.md'), read('skills/register-init/docs.md'))
+  const docs = read('DOCS-BLOCK.md')
+  assert.ok(docs.startsWith('## Product documentation\n'))
+  assert.ok(linesOf(docs).length <= 20, `docs block is ${linesOf(docs).length} lines`)
+  for (const s of ['docs/product/features/<feature>.md', '.register/templates/feature.md', 'docs/product/glossary.md', 'docs/product/index.md', 'depends_on', 'under "Docs"', 'write none']) assert.ok(docs.includes(s), s)
+  const page = read('templates/feature.md')
+  for (const f of ['feature:', 'title:', 'status: built', 'depends_on: []', 'tasks: []', '## What it does', '## How to use it', '## Rules', '## How it works (for developers)', '## Changes']) assert.ok(page.includes(f), f)
+  assert.match(read('templates/product-index.md'), /## Features[\s\S]*## Feature graph/)
+  assert.match(read('templates/glossary.md'), /^# Glossary/)
+  const skill = read('skills/register-docs/SKILL.md')
+  assert.match(skill, /^name: register-docs$/m)
+  for (const s of ['20 words or fewer', 'active voice', 'graph TD', 'not "STE100\ncompliant"']) assert.ok(skill.includes(s), s)
+  assert.match(read('SPEC.md'), /docs\/product\//)
+  assert.match(read('README.md'), /--docs/)
+  assert.match(read('skills/register-check/SKILL.md'), /docs\/product\//)
+  assert.ok(JSON.parse(read('package.json')).files.includes('DOCS-BLOCK.md'))
+})
+
+test('board references: block, task format, spec and README agree', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /put its id\s+in the task's refs and in your commit messages/)
+  assert.match(read('templates/task.md'), /^refs: \[\]/m)
+  assert.match(read('templates/task.md'), /^docs: \[\]/m)
+  assert.match(read('SPEC.md'), /^refs: /m)
+  assert.match(read('SPEC.md'), /^Board: /m)
+  assert.match(read('skills/agent-register/formats.md'), /^refs: /m)
+  assert.match(read('README.md'), /--board/)
+})
+
+test('a refused commit: the block, the skill and the spec say to finish all the same, and not to repeat a mistake', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /cannot commit/)
+  assert.match(block, /not a\s+mistake/)
+  assert.match(block, /mistakes\/index does not already/)
+  const skill = read('skills/agent-register/SKILL.md')
+  assert.match(skill, /refuses to commit|cannot commit/)
+  const mistakes = read('skills/agent-register/mistakes.md')
+  assert.match(mistakes, /refused commit/)
+  assert.match(mistakes, /already has a rule/)
+  assert.match(read('SPEC.md'), /cannot commit/)
 })

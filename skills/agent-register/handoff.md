@@ -7,6 +7,7 @@ chat history, and no way to ask you.
 | --- | --- | --- |
 | Done | What works now, and how you know (the command you ran and its result). | Could the reader tell what they do not need to redo? |
 | Decisions | What was chosen, why, who chose it, and what was turned down. | Would the reader reopen this question? If so, the reason is missing. |
+| Learned | Each fact about the project, not only this task, that the next agent on this code needs, as a link to the learning you wrote for it ([learnings.md](learnings.md)). `none` if there are none. | Would someone on a different task in this code need it? Then it is here and in `learnings/`, not only under Decisions. |
 | Files touched | Paths, and whether the changes are committed. | Could the reader find your work with `git`? |
 | Next step | The first concrete action, naming the file or command. `None` if finished, plus anything left that is outside this task. | Could the reader start in one minute? |
 
@@ -32,6 +33,8 @@ Good:
   M-20260926-ak-1). Rounding the final price was turned down: it can give away
   more than the code says.
 - Salman: an unknown code is not an error; the amount is returned unchanged.
+## Learned
+- Codes are edited in the CSV, never the JSON: [L-20261005-sz-1](../learnings/L-20261005-sz-1-codes-from-csv.md).
 ## Files touched
 - src/price.js, test/price.test.js, data/codes.csv. Committed in 100e490.
 ## Next step

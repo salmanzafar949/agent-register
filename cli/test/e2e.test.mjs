@@ -67,7 +67,7 @@ test('a sync command reaches AGENTS.md character for character', async (t) => {
   const p = await project(t)
   const sync = `rclone sync .register "remote:a\\b" --exclude '$RECYCLE' && echo $&`
   assert.equal(run(p.dir, ['init', '--initials', 'sz', '--sync', sync]).status, 0)
-  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\n`))
+  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\nBoard: none\n`))
 })
 
 test('an older block: warns, exit 0, AGENTS.md unchanged, learnings added', async (t) => {
@@ -200,4 +200,49 @@ test('moving a folder Git tracks: the output warns that Git now shows those file
   const q = await project(t)
   await q.write('.memory/session.md', 'notes')
   assert.doesNotMatch(run(q.dir, ['init', '--initials', 'sz', '--import-memory', '.memory']).stdout, /Git tracks/)
+})
+
+test('a full run installs the skills and the templates and says so; --no-skills leaves the skills out', async (t) => {
+  const p = await project(t)
+  const r = run(p.dir, ['init', '--initials', 'sz'])
+  assert.equal(r.status, 0, r.stderr)
+  for (const f of ['.claude/skills/agent-register/SKILL.md', '.agents/skills/register-init/block.md', '.register/templates/learning.md']) assert.ok(await p.exists(f), f)
+  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\//)
+  assert.match(r.stdout, /\.register\/templates\//)
+  assert.match(await p.read('AGENTS.md'), /\.register\/templates\//)
+  const q = await project(t)
+  const n = run(q.dir, ['init', '--initials', 'sz', '--no-skills'])
+  assert.equal(n.status, 0, n.stderr)
+  assert.equal(await q.exists('.claude'), false)
+  assert.equal(await q.exists('.agents'), false)
+  assert.doesNotMatch(n.stdout, /Skills installed/)
+  assert.ok(await q.exists('.register/templates/task.md'))
+})
+
+test('the packed package holds the skills the installer copies', () => {
+  assert.ok(pkg.files.includes('skills/'), 'package.json files lists skills/')
+})
+
+test('--docs and --board: the pages, both blocks and the board line', async (t) => {
+  const p = await project(t)
+  const r = run(p.dir, ['init', '--initials', 'sz', '--docs', '--board', 'Jira, ids like SHOP-123'])
+  assert.equal(r.status, 0, r.stderr)
+  const agents = await p.read('AGENTS.md')
+  assert.match(agents, /^Board: Jira, ids like SHOP-123$/m)
+  assert.match(agents, /^## Product documentation$/m)
+  for (const f of ['docs/product/index.md', 'docs/product/glossary.md', '.register/templates/feature.md', '.claude/skills/register-docs/SKILL.md']) assert.ok(await p.exists(f), f)
+  assert.match(await p.read('.register/templates/memory.md'), /^## Docs$/m)
+  assert.match(r.stdout, /docs\/product\//)
+  const again = run(p.dir, ['init', '--initials', 'sz', '--docs'])
+  assert.equal(again.status, 0)
+  assert.equal(await p.read('AGENTS.md'), agents)
+})
+
+test('without --docs or --board: no docs folder, board is none, and the memory template has no Docs section', async (t) => {
+  const p = await project(t)
+  assert.equal(run(p.dir, ['init', '--initials', 'sz']).status, 0)
+  assert.equal(await p.exists('docs'), false)
+  assert.match(await p.read('AGENTS.md'), /^Board: none$/m)
+  assert.doesNotMatch(await p.read('AGENTS.md'), /Product documentation/)
+  assert.doesNotMatch(await p.read('.register/templates/memory.md'), /^## Docs$/m)
 })

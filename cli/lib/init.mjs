@@ -1,10 +1,12 @@
 // Sets a project up: asks what it must, then creates what is missing, in order.
-import { checkInitials, checkSync, syncLine, UsageError } from './args.mjs'
+import { checkBoard, checkInitials, checkSync, syncLine, UsageError } from './args.mjs'
+import { ensureDocs } from './docs.mjs'
 import { ensureRegister } from './register.mjs'
 import { ensureBlock } from './block.mjs'
 import { ensurePointers, checkTools } from './pointers.mjs'
 import { ensureIgnored, gitTracks } from './gitignore.mjs'
 import { findMemoryFolders, importMemory, IMPORT_FOLDER } from './memory.mjs'
+import { ensureSkills } from './skills.mjs'
 
 /** Asks until the answer passes `check`, printing why it did not. */
 async function askUntil(io, question, check) {
@@ -35,8 +37,15 @@ async function answers(opts, io) {
     if (choice === '2') out.sync = await askUntil(io, 'Sync command, or a sentence saying which tool to use: ', checkSync)
     if (choice === '3') out.commit = true
   }
+  if (ask && out.board === undefined) {
+    const answer = (await io.ask('Does your team track work on a board (Jira, Linear, Azure DevOps, GitHub issues)?\nName it and show what an id looks like, for example "Jira, ids like SHOP-123". Press Enter for none: ')).trim()
+    out.board = answer ? checkBoard(answer) : 'none'
+  }
   if (ask && !opts.workflow) {
     out.workflow = /^y(es)?$/i.test((await io.ask('Add the optional work loop to AGENTS.md? [y/N]: ')).trim())
+  }
+  if (ask && !opts.docs) {
+    out.docs = /^y(es)?$/i.test((await io.ask('Add product documentation pages in docs/product/, kept up to date by agents? [y/N]: ')).trim())
   }
   return out
 }
@@ -74,8 +83,10 @@ export async function init(projectDir, opts, io) {
   const choices = await memoryChoices(projectDir, a, io)
 
   const register = await ensureRegister(projectDir)
-  const block = await ensureBlock(projectDir, { initials: a.initials, sync, workflow: a.workflow })
+  const block = await ensureBlock(projectDir, { initials: a.initials, sync, board: a.board ?? 'none', workflow: a.workflow, docs: a.docs })
+  const docs = a.docs ? await ensureDocs(projectDir) : undefined
   const pointers = await ensurePointers(projectDir, { tools: a.tools })
+  const skills = a.noSkills ? undefined : await ensureSkills(projectDir)
   const gitignore = await ensureIgnored(projectDir, { commit: a.commit })
   const memory = []
   const today = new Date().toISOString().slice(0, 10)
@@ -84,19 +95,24 @@ export async function init(projectDir, opts, io) {
     const tracked = await gitTracks(projectDir, c.name) // asked before the move, while the files are still there
     memory.push({ name: c.name, tracked, ...(await importMemory(projectDir, today, c.name)) })
   }
-  return { register, block, pointers, gitignore, memory }
+  return { register, block, pointers, gitignore, memory, skills, docs }
 }
 
 const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AGENTS-BLOCK.md'
 
 /** The lines printed after a run. */
-export function report({ register, block, pointers, gitignore, memory = [] }) {
-  const created = [...register.created]
+export function report({ register, block, pointers, gitignore, memory = [], skills, docs }) {
+  // The five templates are one line, not five.
+  const isTemplate = (f) => f.startsWith('.register/templates/')
+  const created = register.created.filter((f) => !isTemplate(f))
+  if (register.created.some(isTemplate)) created.push('.register/templates/ (the file formats, for agents to copy)')
   const kept = []
   if (block.action === 'created') created.push('AGENTS.md')
   else if (block.action === 'appended') created.push('AGENTS.md (block added at the end)')
   else if (block.action !== 'outside') kept.push('AGENTS.md')
+  if (block.docsBlock === 'added' && block.action !== 'created' && block.action !== 'appended') created.push('AGENTS.md (documentation block added at the end)')
   created.push(...pointers.written)
+  if (docs) created.push(...docs.created)
   kept.push(...pointers.kept)
   if (gitignore.action === 'added') created.push('.gitignore (.register/ added)')
   if (gitignore.action === 'kept') kept.push('.gitignore')
@@ -104,16 +120,21 @@ export function report({ register, block, pointers, gitignore, memory = [] }) {
   const lines = []
   if (created.length) lines.push('Created:', ...created.map((f) => `  ${f}`))
   else lines.push('Nothing to create: this project is already set up.')
-  const left = kept.length + register.kept.length
+  const folders = (list) => list.map((f) => `${f}/`).join(' and ')
+  if (skills?.installed.length) lines.push('', `Skills installed in ${folders(skills.installed)}: agent-register, register-init, register-check.`)
+  const left = kept.length + register.kept.length + (skills?.kept ?? 0)
   if (left) lines.push(`Left alone: ${left} file${left === 1 ? '' : 's'} that already existed.`)
   if (block.action === 'kept-older') {
     lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/',
       `until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
   }
-  const outside = [...pointers.skipped]
+  if (docs?.memoryTemplate === 'kept' && !docs.kept.includes('.register/templates/memory.md')) {
+    lines.push('', '.register/templates/memory.md was changed by hand, so it was left alone. Add a "## Docs" section to it, so agents say which pages they changed.')
+  }
+  const outside = [...pointers.skipped, ...(register.skipped ?? []), ...(skills?.skipped ?? []), ...(docs?.skipped ?? [])]
   if (block.action === 'outside') outside.unshift('AGENTS.md')
   if (outside.length) {
-    lines.push('', `Skipped, because each is a link to a file outside this folder: ${outside.join(', ')}.`)
+    lines.push('', `Skipped, because each is a link that leaves this folder, or a file is in the way: ${outside.join(', ')}.`)
     if (block.action === 'outside') lines.push(`Add the block to that file yourself: ${BLOCK_URL}`)
   }
   if (gitignore.action === 'outside') lines.push('', '.gitignore is a link to a file outside this folder, so .register/ was not added to it.')

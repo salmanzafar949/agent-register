@@ -5,12 +5,17 @@ Questions and discussion need no entry.
 If you have the agent-register skill, load it now and follow it. If not, the
 steps below are complete on their own.
 If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
+Every register file you create copies its format from .register/templates/ (task.md,
+memory.md, mistake.md, learning.md). An id never includes the slug. An index
+line is: - <id> | <title> | <status> | <date> | <path>
 
 Before starting:
 1. Sync .register/ from shared storage (see Sync below).
 2. Read .register/tasks/index. Find this task by ID or title.
    - Found: open it. Not found: create tasks/T-<YYYYMMDD>-<initials>-<n>-<slug>.md
      and add one index line. <n> is the next number for that date and initials.
+     If the request names an item on the team's board (Board below), put its id
+     in the task's refs and in your commit messages.
    - Claim it: set claimed_by to <agent>/<initials> and claimed_at to now (UTC), then
      sync. If it restores the file and writes SYNC-NOTES.md, pick another task.
    - If someone else holds a claim updated in the last 4 hours, stop and ask.
@@ -31,15 +36,19 @@ While working:
 
 When finished:
 4. Update the task file: status, artifacts, mistakes, learnings.
-5. Finish memory/<task id>.md: what was done, decisions, files touched, next step,
-   and commit: <current HEAD>.
-6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
-   with status: active, linked to this task. Its index line carries the rule in
-   one sentence and its tags: <id> | <rule> | active [tags] | <date> | <path>.
-7. If you learned something about the project that the next agent would have to
-   rediscover, and learnings/index does not already say it, add
-   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, with its
-   index line: <id> | <learning> | active [tags] | <date> | <path>. Never edit a
+5. Finish memory/<task id>.md: Done, Decisions, Learned, Files touched, Next step,
+   and commit: <current HEAD>. Under Learned, list each fact about the project,
+   not only about this task, that the next agent on this code would need, or write
+   none. If you cannot commit (your tool refuses), write "not committed" under
+   Files touched and finish every step all the same: that is not a mistake.
+6. If anything went wrong that mistakes/index does not already cover, add
+   mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md with status: active, linked to
+   this task. Its index line carries the rule in one sentence and its tags:
+   - <id> | <rule> | active [tags] | <date> | <path>.
+7. For each fact under Learned that learnings/index does not already say, add
+   learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, and link
+   it from the memory file. Its index line carries the fact in one sentence:
+   - <id> | <learning> | active [tags] | <date> | <path>. Never edit a
    learning with other initials: write a new one with supersedes: [<its id>], and
    put "supersedes <its id>" after the tags on the new index line.
    If its first tag is new, add it under Topics in .register/index.
@@ -50,3 +59,4 @@ When finished:
 
 Initials: <your initials, e.g. sz; with a team server, the code it gave you>
 Sync: <command for your storage, e.g. rclone sync .register remote:project/.register, or register sync with a team server>
+Board: <your team's board and what its ids look like, e.g. Jira, SHOP-123; or none>

@@ -5,14 +5,15 @@ import { fillBlock, findBlock, ensureBlock } from '../lib/block.mjs'
 import { readSource } from '../lib/source.mjs'
 import { project } from './helpers.mjs'
 
-const o = { initials: 'sz', sync: 'none. The register is local to this machine and git-ignored.', workflow: false }
+const o = { initials: 'sz', sync: 'none. The register is local to this machine and git-ignored.', board: 'none', workflow: false, docs: false }
 const older = readFileSync(new URL('./fixtures/block-0.4.md', import.meta.url), 'utf8')
 
 test('fills the last two lines, word for word', async () => {
   const block = await readSource('AGENTS-BLOCK.md')
   const sync = `rclone sync .register "remote:a\\b" --exclude '$RECYCLE' && echo $& $1 $$`
-  const out = fillBlock(block, { initials: 'sz', sync })
-  assert.ok(out.endsWith(`Initials: sz\nSync: ${sync}\n`), out.slice(-120))
+  const board = 'Jira, ids like SHOP-123 ($& kept)'
+  const out = fillBlock(block, { initials: 'sz', sync, board })
+  assert.ok(out.endsWith(`Initials: sz\nSync: ${sync}\nBoard: ${board}\n`), out.slice(-160))
   assert.equal(out.split('\n').length, block.split('\n').length)
   assert.ok(out.startsWith('## Agent Register (required for every task)\n'))
 })
@@ -22,7 +23,7 @@ test('no AGENTS.md: creates it with the block', async (t) => {
   assert.deepEqual(await ensureBlock(p.dir, o), { file: 'AGENTS.md', action: 'created' })
   const text = await p.read('AGENTS.md')
   assert.match(text, /^## Agent Register \(required for every task\)/m)
-  assert.ok(text.endsWith(`Initials: sz\nSync: ${o.sync}\n`))
+  assert.ok(text.endsWith(`Initials: sz\nSync: ${o.sync}\nBoard: none\n`))
 })
 
 test('existing AGENTS.md without a final newline: block follows one blank line', async (t) => {
@@ -67,6 +68,8 @@ test('findBlock', async () => {
   assert.equal(findBlock('# Mine\n\nSee the Agent Register docs.\n'), 'none')
   assert.equal(findBlock(older), 'older')
   assert.equal(findBlock(await readSource('AGENTS-BLOCK.md')), 'current')
+  // A block that knows learnings but not the templates folder is older too.
+  assert.equal(findBlock((await readSource('AGENTS-BLOCK.md')).replaceAll('.register/templates/', 'the templates')), 'older')
 })
 
 test('workflow: both blocks, the work loop second', async (t) => {
@@ -94,4 +97,29 @@ test('AGENTS.md that links to a file inside the project gets the block there', a
   await symlink('docs/agents.md', p.at('AGENTS.md'))
   assert.equal((await ensureBlock(p.dir, o)).action, 'appended')
   assert.match(await p.read('docs/agents.md'), /^## Agent Register/m)
+})
+
+test('docs: the documentation block follows the main block, after the work loop when both are asked for', async (t) => {
+  const p = await project(t)
+  assert.deepEqual(await ensureBlock(p.dir, { ...o, docs: true, workflow: true }), { file: 'AGENTS.md', action: 'created', docsBlock: 'added' })
+  const text = await p.read('AGENTS.md')
+  assert.ok(text.indexOf('## Work loop') > text.indexOf('Board: '))
+  assert.ok(text.indexOf('## Product documentation') > text.indexOf('## Work loop'))
+  assert.ok(text.endsWith('write none.\n'))
+})
+
+test('docs asked for on a project that already has the block: only the documentation block is added, once', async (t) => {
+  const p = await project(t)
+  await ensureBlock(p.dir, o)
+  const before = await p.read('AGENTS.md')
+  assert.deepEqual(await ensureBlock(p.dir, { ...o, docs: true }), { file: 'AGENTS.md', action: 'kept', docsBlock: 'added' })
+  const after = await p.read('AGENTS.md')
+  assert.ok(after.startsWith(before.trimEnd() + '\n\n## Product documentation\n'))
+  assert.deepEqual(await ensureBlock(p.dir, { ...o, docs: true }), { file: 'AGENTS.md', action: 'kept', docsBlock: 'kept' })
+  assert.equal(await p.read('AGENTS.md'), after)
+})
+
+test('a block without the Board line is older', async () => {
+  const current = await readSource('AGENTS-BLOCK.md')
+  assert.equal(findBlock(current.replace(/^Board:.*\n/m, '')), 'older')
 })

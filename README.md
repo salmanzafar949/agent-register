@@ -43,6 +43,36 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
   team; or, if a team wants locks that are enforced and live news, run the
   optional server in [`app/`](app/README.md) (see "Three ways to run").
 
+## Does it help? A benchmark
+
+The real Claude Code and Codex, five chained tasks, a fresh session per task,
+with the register and without it, three chains each. Details and limits are in
+[`bench/RESULTS.md`](bench/RESULTS.md); anyone can run it again.
+
+| | Without | With the register |
+| --- | --- | --- |
+| Same machine: tasks passed | 15 of 15 | 15 of 15 |
+| Same machine: client decisions told once and needed later, kept | 11 of 12 | 12 of 12 |
+| Same machine: cost per chain | $0.58 | $0.90 |
+| **Each task on a different machine: decisions kept** | **0 of 12** | **12 of 12** |
+| **Claude Code starts, Codex takes over: decisions Codex kept** | **0 of 9** | **9 of 9** |
+| Codex starts, Claude Code takes over: decisions Claude Code kept | 8 of 9 | 9 of 9 |
+
+If you only ever use one tool on one machine, that tool's own memory does nearly
+as well, and the register costs about 55 percent more. The register earns its
+cost when work moves: to a teammate, to another machine, or to another tool,
+including one person who switches between Claude Code, Codex, Cursor and others.
+A tool's own memory stays inside that tool, on that machine. The register is
+files in the project, so whichever agent opens the project next reads the same
+thing.
+
+When Claude Code was told the client's decisions and Codex took over, Codex kept
+every one with the register and none without: they were in Claude Code's private
+memory. The other way round the gap nearly closed, because Codex, with no
+register, wrote the decisions into the project's instructions file, where Claude
+Code read them. So without the register it depends on the habits of whichever
+tool went first. With it, every tool writes to the same place and reads from it.
+
 ## Where this came from
 
 This is a pattern that was proven on real work before it became a project: one
@@ -117,8 +147,10 @@ npx agent-register init
 ```
 
 It asks for your initials and how the register is shared, then creates
-`.register/`, adds the block to `AGENTS.md` and writes the pointer file a tool
-needs when it does not read `AGENTS.md` itself. It never replaces a file that
+`.register/` (with the file formats in `.register/templates/`, for agents to
+copy), adds the block to `AGENTS.md`, writes the pointer file a tool needs when it
+does not read `AGENTS.md` itself, and copies the skills into `.claude/skills/` and
+`.agents/skills/` (`--no-skills` leaves them out). It never replaces a file that
 exists, so it is safe to run again; on an older register it adds what is missing.
 If the project has a `.memory/` or `memory/` folder from before, it asks whether
 to move it into `.register/artifacts/imported-memory/`, and moves nothing without
@@ -150,10 +182,12 @@ and set up Agent Register in this project.*
    ```bash
    mkdir -p .register/{tasks,artifacts,memory,mistakes,learnings,sprints}
    for d in tasks artifacts memory mistakes learnings sprints; do
-     printf '# id | title | status | last updated | path\n' > .register/$d/index
+     printf '# - id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
-   and copy [`templates/contents.md`](templates/contents.md) to `.register/index`.
+   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`, and
+   the five format files (`task.md`, `memory.md`, `mistake.md`, `learning.md`,
+   `sprint.md`) from [`templates/`](templates/) into `.register/templates/`.
 2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md`. Fill in your
    initials and sync command. For Claude Code, create `CLAUDE.md` with the one
    line `@AGENTS.md`.
@@ -182,6 +216,38 @@ The block lives once, in `AGENTS.md`. Most tools read that file themselves.
 
 Checked on 2026-12-06. The list is one file, [`cli/tools.mjs`](cli/tools.mjs).
 
+## Product documentation (optional)
+
+```bash
+npx agent-register init --docs
+```
+
+adds `docs/product/` to the repository: one page per feature, a product page with
+a graph of how the features depend on each other, and a glossary. Agents keep it
+up to date: a task that changes what a feature does changes its page in the same
+commit, and each page lists the tasks that built or changed it.
+
+The pages are for a person who does not write code. They follow the main rules
+of Simplified Technical English, the controlled English of aircraft manuals:
+short sentences, the active voice, one instruction per sentence, one meaning for
+each word. They are written to those rules; they do not claim ASD-STE100
+compliance, which also needs its approved dictionary. The format is in
+[SPEC.md](SPEC.md), section 11.
+
+## Working with a board
+
+If your team tracks work on Jira, Linear, Azure DevOps or GitHub issues, say so
+when you set up:
+
+```bash
+npx agent-register init --board "Jira, ids like SHOP-123"
+```
+
+The block then carries a `Board:` line. When you ask an agent to work on
+`SHOP-123`, it puts that id in the register task's `refs` and in its commit
+messages, so a task, a bug or a sprint on the board can be followed to the
+register and back. Nothing calls the board: the ids are text.
+
 ## Skills
 
 The block is enough on its own. The skills in [`skills/`](skills/) teach an agent
@@ -193,9 +259,11 @@ nothing runs.
 | [`agent-register`](skills/agent-register/SKILL.md) | Work a task: claim it, load its memory, matching rules and learnings, checkpoint, record a mistake or a learning, hand off. Has a short guide for projects linked to a server. |
 | [`register-init`](skills/register-init/SKILL.md) | Set up the register in a project, solo by default, or linked to a team server if you have one. |
 | [`register-check`](skills/register-check/SKILL.md) | Audit a register: index drift, broken links, expired claims, malformed files. |
+| [`register-docs`](skills/register-docs/SKILL.md) | Write and update product documentation: a page per feature in plain English, a feature graph and a glossary. Only for projects that turn it on. |
 
-In Claude Code, the plugin above installs them. For other tools, copy the folders
-into the place your agent reads skills from:
+`npx agent-register init` copies them into the project. In Claude Code, the plugin
+above installs them for every project. To do it by hand, copy the folders into
+the place your agent reads skills from:
 
 ```bash
 mkdir -p .agents/skills && cp -R path/to/agent-register/skills/* .agents/skills/
@@ -258,6 +326,7 @@ never needs it. What is built:
 - [`SPEC.md`](SPEC.md): the full specification
 - [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md): the block to paste into AGENTS.md
 - [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md): an optional work loop to paste under it
+- [`DOCS-BLOCK.md`](DOCS-BLOCK.md): optional product documentation, to paste under it
 - [`skills/`](skills/): skills that teach agents the convention
 - [`cli/`](cli/): the installer behind `npx agent-register init`
 - [`.claude-plugin/`](.claude-plugin/): the Claude Code plugin and its marketplace

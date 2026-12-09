@@ -7,8 +7,9 @@ import { TOOLS } from './tools.mjs'
 
 const HELP = `Usage: agent-register init [options]
 
-Sets up Agent Register in the current folder: creates .register/, adds the block
-to AGENTS.md and writes the pointer files other tools need. It never replaces a
+Sets up Agent Register in the current folder: creates .register/ with the file
+formats in .register/templates/, adds the block to AGENTS.md, writes the pointer
+files other tools need and copies the skills in. It never replaces a
 file that exists, so it is safe to run again.
 
 Options:
@@ -19,11 +20,17 @@ Options:
   --tools <ids>     Also write pointers for these tools, comma separated.
                     Known: ${TOOLS.map((t) => t.id).join(', ')}
   --workflow        Add the optional work loop to AGENTS.md.
+  --docs            Add product documentation: docs/product/ with a page per feature
+                    in plain English, a feature graph and a glossary, kept up to
+                    date by agents. Can be added later by running init again.
+  --board <text>    The board your team tracks work on and what its ids look like,
+                    for example "Jira, ids like SHOP-123". Default: none.
   --import-memory <names>
                     Move an older memory folder into .register/artifacts/imported-memory/:
                     .memory, memory, or both separated by a comma. Without this you
                     are asked at a terminal, and nothing moves when there is none.
   --keep-memory     Leave .memory/ and memory/ alone and do not ask.
+  --no-skills       Do not copy the skills into .claude/skills/ and .agents/skills/.
   --yes             Do not ask about anything that has a default.
   --help, --version
 `
