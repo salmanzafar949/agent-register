@@ -52,6 +52,10 @@ const rep = arg('rep', '1')
 const outArg = arg('out')
 const model = arg('model', 'sonnet')
 const machines = arg('machines', 'same')
+// --codex-from 3: sessions 3 and later are run by the Codex CLI in place of Claude
+// Code, in the same folder. This is the cross-tool case: what one tool keeps for
+// itself, the other cannot read.
+const codexFrom = Number(arg('codex-from', '0'))
 if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !['same', 'fresh'].includes(machines) || !outArg) {
   console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--machines same|fresh] [--model sonnet]')
   process.exit(2)
@@ -127,25 +131,56 @@ function nextMachine(n) {
   work = next
 }
 
-const results = []
-for (const [i, step] of SUITES[suite].entries()) {
-  if (i > 0 && machines === 'fresh') nextMachine(i)
-  const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
+/** One Claude Code session. Returns what it used. */
+function runClaude(prompt, maxTurns) {
   const started = Date.now()
   const r = sh('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project',
     '--strict-mcp-config', '--no-chrome', '--permission-mode', 'acceptEdits',
-    '--allowedTools', 'Read,Write,Edit,Glob,Grep,Bash,Skill', '--max-turns', String(step.maxTurns ?? 150)], { timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 })
+    '--allowedTools', 'Read,Write,Edit,Glob,Grep,Bash,Skill', '--max-turns', String(maxTurns ?? 150)], { timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 })
   let session = {}
-  try { session = JSON.parse(r.stdout) } catch { session = { is_error: true, result: (r.stderr || r.stdout || '').slice(0, 500) } }
+  try { session = JSON.parse(r.stdout) } catch { session = { is_error: true } }
   const u = session.usage ?? {}
-  const row = {
-    suite, machines, arm, rep: Number(rep), task: i + 1, model,
+  return {
+    tool: 'claude-code',
     costUsd: session.total_cost_usd ?? null,
     turns: session.num_turns ?? null,
     seconds: Math.round((session.duration_ms ?? Date.now() - started) / 1000),
     inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
     outputTokens: u.output_tokens ?? 0,
     sessionError: Boolean(session.is_error),
+  }
+}
+
+/** One Codex session, with its default model. Codex reports tokens, not cost; "turns" counts its steps. */
+function runCodex(prompt) {
+  const started = Date.now()
+  const r = sh('codex', ['exec', '--json', '-s', 'workspace-write', '-c', 'approval_policy="never"', '--skip-git-repo-check', prompt],
+    { timeout: 30 * 60 * 1000, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+  let input = 0
+  let output = 0
+  let steps = 0
+  let failed = r.status !== 0
+  for (const line of (r.stdout ?? '').split('\n')) {
+    let e
+    try { e = JSON.parse(line) } catch { continue }
+    if (e.type === 'turn.completed') { input += e.usage?.input_tokens ?? 0; output += e.usage?.output_tokens ?? 0 }
+    if (e.type === 'item.completed') steps++
+    if (e.type === 'turn.failed' || e.type === 'error') failed = true
+  }
+  // Codex may not commit inside its sandbox, so its work is committed here.
+  git('add', '-A')
+  git('commit', '-q', '-m', 'Work of a Codex session')
+  return { tool: 'codex', costUsd: null, turns: steps, seconds: Math.round((Date.now() - started) / 1000), inputTokens: input, outputTokens: output, sessionError: failed }
+}
+
+const results = []
+for (const [i, step] of SUITES[suite].entries()) {
+  if (i > 0 && machines === 'fresh') nextMachine(i)
+  const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
+  const used = codexFrom && i + 1 >= codexFrom ? runCodex(prompt) : runClaude(prompt, step.maxTurns)
+  const row = {
+    suite, machines, arm, rep: Number(rep), task: i + 1, model,
+    ...used,
     cutOff: step.maxTurns !== undefined,
     ...grade(step),
     register: registerState(),
@@ -153,5 +188,6 @@ for (const [i, step] of SUITES[suite].entries()) {
   results.push(row)
   writeFileSync(path.join(out, `${arm}-${rep}.json`), JSON.stringify(results, null, 2) + '\n')
   const kept = row.knowledge ? ` decisions ${row.knowledge.filter((k) => k.kept).length}/${row.knowledge.length}` : ''
-  console.log(`${suite} ${arm}-${rep} session ${i + 1}: ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify}${kept} $${row.costUsd?.toFixed(2)} ${row.turns} turns ${row.seconds}s`)
+  const spent = row.costUsd === null ? `${row.inputTokens} tokens in` : `$${row.costUsd.toFixed(2)}`
+  console.log(`${suite} ${arm}-${rep} session ${i + 1} (${row.tool}): ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify}${kept} ${spent} ${row.turns} turns ${row.seconds}s`)
 }
