@@ -66,18 +66,25 @@ skills into `.claude/skills/` and `.agents/skills/`.
    ```
 
 2. Add the block in [block.md](block.md) to the end of `AGENTS.md`, word for word.
-   Create `AGENTS.md` if there is none. Replace the last three lines with the real
+   Create `AGENTS.md` if there is none. Replace the last four lines with the real
    values:
 
    ```
    Initials: sz
    Sync: none. The register is local to this machine and git-ignored.
    Board: none
+   Project: code, in Git
    ```
 
    For shared storage, `Sync:` holds the command to run, for example
    `rclone sync .register remote:project/.register`. For a committed register,
    `Sync: none. The register is committed to Git.`
+
+   `Project:` says what the folder holds and whether it is in Git. Look: build
+   files or source files mean `code`; otherwise say what it is in a few words
+   (`research notes`, `contracts and letters`). A `.git` in the folder or above
+   it means `in Git`. For example `Project: research notes, not in Git`. The
+   register is not only for code.
 
    `Board:` holds the board and what its ids look like, for example
    `Board: Jira, ids like SHOP-123`, or `none`.

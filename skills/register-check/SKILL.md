@@ -16,7 +16,7 @@ these checks find. Change nothing unless the user asks you to fix it.
 | 2 | Not indexed | A file in `tasks/`, `memory/`, `mistakes/`, `learnings/` or `sprints/`, or under `artifacts/`, has no line in that folder's `index`. A subtask's file needs its own line in `tasks/index`. |
 | 3 | Index out of date | An index line's title, status or date differs from the file. For status, compare the word before any `(...)` or `[...]`. Open every indexed file to compare; do not trust the line. |
 | 4 | Duplicate ID | Two files, or two index lines, carry the same ID. |
-| 5 | Malformed file | Front matter does not open and close with `---`, does not parse, or lacks a required field. Required: task `id title status tags updated`; memory `task agent updated commit`; mistake `id task tags date status`; learning `id task tags date`; sprint `id name start end status`. |
+| 5 | Malformed file | Front matter does not open and close with `---`, does not parse, or lacks a required field. Required: task `id title status tags updated`; memory `task agent updated`, and `commit` when the project is in Git; mistake `id task tags date status`; learning `id task tags date`; sprint `id name start end status`. |
 | 6 | Expired claim | `claimed_by` is set and the latest of `claimed_at`, the task's `updated` and its memory's `updated` is more than 4 hours ago (or the limit set in AGENTS.md). |
 | 7 | Broken link | A path in a task's `artifacts` or `mistakes` does not exist; a task that is `in review` or `done` names a `memory` file that does not exist; a mistake's `task` or `superseded_by`, or a memory's `task`, names an ID with no file; a path in a task's `learnings` does not exist; a learning's `task`, or an ID in its `supersedes`, names nothing that exists; a task's `parent` names no existing task; a task's `sprint` names no existing sprint. |
 | 8 | One-way link | A mistake names a task whose `mistakes` list does not include it. |
@@ -47,6 +47,8 @@ Do not report any of these:
 - A subtask that is not `blocked` while its parent is. The parent's block is
   never written into its subtasks.
 - No `sprints/` folder, or no `history/` folder. Both are optional.
+- A project that is not in Git: an empty `commit` in a memory file is right, and
+  check 9 is skipped. A project that is not code has no tests or build to find.
 - No `docs/product/` folder, a task with no `docs` or `refs` field, or a `refs`
   entry you cannot look up: the register never calls a board.
 - Anything in `templates/`. It holds copies of the file formats for agents to

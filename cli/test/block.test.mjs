@@ -5,15 +5,15 @@ import { fillBlock, findBlock, ensureBlock } from '../lib/block.mjs'
 import { readSource } from '../lib/source.mjs'
 import { project } from './helpers.mjs'
 
-const o = { initials: 'sz', sync: 'none. The register is local to this machine and git-ignored.', board: 'none', workflow: false, docs: false }
+const o = { initials: 'sz', sync: 'none. The register is local to this machine and git-ignored.', board: 'none', project: 'code, in Git', workflow: false, docs: false }
 const older = readFileSync(new URL('./fixtures/block-0.4.md', import.meta.url), 'utf8')
 
 test('fills the last two lines, word for word', async () => {
   const block = await readSource('AGENTS-BLOCK.md')
   const sync = `rclone sync .register "remote:a\\b" --exclude '$RECYCLE' && echo $& $1 $$`
   const board = 'Jira, ids like SHOP-123 ($& kept)'
-  const out = fillBlock(block, { initials: 'sz', sync, board })
-  assert.ok(out.endsWith(`Initials: sz\nSync: ${sync}\nBoard: ${board}\n`), out.slice(-160))
+  const out = fillBlock(block, { initials: 'sz', sync, board, project: 'research notes ($1), not in Git' })
+  assert.ok(out.endsWith(`Initials: sz\nSync: ${sync}\nBoard: ${board}\nProject: research notes ($1), not in Git\n`), out.slice(-200))
   assert.equal(out.split('\n').length, block.split('\n').length)
   assert.ok(out.startsWith('## Agent Register (required for every task)\n'))
 })
@@ -23,7 +23,7 @@ test('no AGENTS.md: creates it with the block', async (t) => {
   assert.deepEqual(await ensureBlock(p.dir, o), { file: 'AGENTS.md', action: 'created' })
   const text = await p.read('AGENTS.md')
   assert.match(text, /^## Agent Register \(required for every task\)/m)
-  assert.ok(text.endsWith(`Initials: sz\nSync: ${o.sync}\nBoard: none\n`))
+  assert.ok(text.endsWith(`Initials: sz\nSync: ${o.sync}\nBoard: none\nProject: code, in Git\n`))
 })
 
 test('existing AGENTS.md without a final newline: block follows one blank line', async (t) => {
@@ -103,7 +103,7 @@ test('docs: the documentation block follows the main block, after the work loop 
   const p = await project(t)
   assert.deepEqual(await ensureBlock(p.dir, { ...o, docs: true, workflow: true }), { file: 'AGENTS.md', action: 'created', docsBlock: 'added' })
   const text = await p.read('AGENTS.md')
-  assert.ok(text.indexOf('## Work loop') > text.indexOf('Board: '))
+  assert.ok(text.indexOf('## Work loop') > text.indexOf('Project: '))
   assert.ok(text.indexOf('## Product documentation') > text.indexOf('## Work loop'))
   assert.ok(text.endsWith('write none.\n'))
 })
@@ -122,4 +122,9 @@ test('docs asked for on a project that already has the block: only the documenta
 test('a block without the Board line is older', async () => {
   const current = await readSource('AGENTS-BLOCK.md')
   assert.equal(findBlock(current.replace(/^Board:.*\n/m, '')), 'older')
+})
+
+test('a block without the Project line is older', async () => {
+  const current = await readSource('AGENTS-BLOCK.md')
+  assert.equal(findBlock(current.replace(/^Project:.*\n/m, '')), 'older')
 })

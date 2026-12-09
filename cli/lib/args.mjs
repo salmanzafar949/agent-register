@@ -2,7 +2,7 @@
 
 export class UsageError extends Error {}
 
-const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory', '--board'])
+const VALUE_FLAGS = new Set(['--initials', '--sync', '--tools', '--import-memory', '--board', '--project'])
 const SWITCHES = { '--commit': 'commit', '--workflow': 'workflow', '--yes': 'yes', '--keep-memory': 'keepMemory', '--no-skills': 'noSkills', '--docs': 'docs' }
 const MEMORY_NAMES = ['.memory', 'memory']
 
@@ -31,6 +31,14 @@ export function checkBoard(text) {
   return board
 }
 
+/** What the folder holds, in the person's words: one line, not empty. */
+export function checkProject(text) {
+  const project = String(text ?? '').trim()
+  if (!project) throw new UsageError('--project needs a value: what this folder holds, for example "code" or "research notes".')
+  if (/[\r\n]/.test(project)) throw new UsageError('The project text must be one line.')
+  return project
+}
+
 /** What follows "Sync: " in the block. */
 export function syncLine({ sync, commit }) {
   if (commit) return 'none. The register is committed to Git.'
@@ -55,6 +63,7 @@ export function parseArgs(argv) {
     if (flag === '--initials') opts.initials = checkInitials(value)
     if (flag === '--sync') opts.sync = checkSync(value)
     if (flag === '--board') opts.board = checkBoard(value)
+    if (flag === '--project') opts.project = checkProject(value)
     if (flag === '--tools') opts.tools = value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
     if (flag === '--import-memory') {
       opts.importMemory = value.split(',').map((t) => t.trim().replace(/\/$/, '')).filter(Boolean)

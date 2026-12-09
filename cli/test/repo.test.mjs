@@ -30,17 +30,18 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 63, `block is ${lines.length} lines`)
-  assert.match(lines.at(-3), /^Initials:/)
-  assert.match(lines.at(-2), /^Sync:/)
-  assert.match(lines.at(-1), /^Board:/)
+  assert.ok(lines.length <= 65, `block is ${lines.length} lines`)
+  assert.match(lines.at(-4), /^Initials:/)
+  assert.match(lines.at(-3), /^Sync:/)
+  assert.match(lines.at(-2), /^Board:/)
+  assert.match(lines.at(-1), /^Project:/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length
   assert.ok(n >= 50 && n <= 120, `AGENTS.md is ${n} lines`)
-  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -3)) assert.ok(agents.includes(l), l)
+  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -4)) assert.ok(agents.includes(l), l)
 })
 
 test('spec is 0.5 and defines learnings', () => {
@@ -203,4 +204,17 @@ test('a refused commit: the block, the skill and the spec say to finish all the 
   assert.match(mistakes, /refused commit/)
   assert.match(mistakes, /already has a rule/)
   assert.match(read('SPEC.md'), /cannot commit/)
+})
+
+test('not only code: the Git steps are conditional in the block, the skill and the spec', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /if the project is in Git/)
+  assert.doesNotMatch(block, /commit is the current HEAD\./)
+  const skill = read('skills/agent-register/SKILL.md')
+  assert.match(skill, /not in Git/)
+  assert.match(skill, /Project:/)
+  assert.match(read('SPEC.md'), /^Project: /m)
+  assert.match(read('SPEC.md'), /not in Git/)
+  assert.match(read('skills/register-check/SKILL.md'), /not in Git/)
+  assert.match(read('README.md'), /not only for code|not limited to code/i)
 })

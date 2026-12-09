@@ -1,6 +1,6 @@
 # Agent Register
 
-**Shared memory for coding agents, in plain files.** Tasks, learnings, mistakes,
+**Shared memory for AI agents, in plain files.** Tasks, learnings, mistakes,
 memory and artifacts that Claude Code, Codex, Cursor, Grok Build, DeepSeek or any
 other agent can read, so context survives between sessions, between tools and
 between teammates.
@@ -8,6 +8,11 @@ between teammates.
 ```bash
 npx agent-register init
 ```
+
+Built for coding agents first, and not only for code: a folder of research,
+documents or data can have a register too. The installer looks at the folder,
+says whether it found a code project and whether it is in Git, and the steps that
+name a commit are skipped where there is no Git.
 
 ## The problem
 

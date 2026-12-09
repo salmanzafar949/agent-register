@@ -1,6 +1,7 @@
 // Sets a project up: asks what it must, then creates what is missing, in order.
 import { checkBoard, checkInitials, checkSync, syncLine, UsageError } from './args.mjs'
 import { ensureDocs } from './docs.mjs'
+import { detectProject, projectLine } from './detect.mjs'
 import { ensureRegister } from './register.mjs'
 import { ensureBlock } from './block.mjs'
 import { ensurePointers, checkTools } from './pointers.mjs'
@@ -80,10 +81,11 @@ export async function init(projectDir, opts, io) {
   checkTools(opts.tools)
   const a = await answers(opts, io)
   const sync = syncLine(a)
+  const found = await detectProject(projectDir)
   const choices = await memoryChoices(projectDir, a, io)
 
   const register = await ensureRegister(projectDir)
-  const block = await ensureBlock(projectDir, { initials: a.initials, sync, board: a.board ?? 'none', workflow: a.workflow, docs: a.docs })
+  const block = await ensureBlock(projectDir, { initials: a.initials, sync, board: a.board ?? 'none', project: projectLine(found, a.project), workflow: a.workflow, docs: a.docs })
   const docs = a.docs ? await ensureDocs(projectDir) : undefined
   const pointers = await ensurePointers(projectDir, { tools: a.tools })
   const skills = a.noSkills ? undefined : await ensureSkills(projectDir)
@@ -95,13 +97,13 @@ export async function init(projectDir, opts, io) {
     const tracked = await gitTracks(projectDir, c.name) // asked before the move, while the files are still there
     memory.push({ name: c.name, tracked, ...(await importMemory(projectDir, today, c.name)) })
   }
-  return { register, block, pointers, gitignore, memory, skills, docs }
+  return { register, block, pointers, gitignore, memory, skills, docs, found: { ...found, said: a.project } }
 }
 
 const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AGENTS-BLOCK.md'
 
 /** The lines printed after a run. */
-export function report({ register, block, pointers, gitignore, memory = [], skills, docs }) {
+export function report({ register, block, pointers, gitignore, memory = [], skills, docs, found }) {
   // The five templates are one line, not five.
   const isTemplate = (f) => f.startsWith('.register/templates/')
   const created = register.created.filter((f) => !isTemplate(f))
@@ -152,6 +154,12 @@ export function report({ register, block, pointers, gitignore, memory = [], skil
   }
   if (gitignore.action === 'tracked') lines.push('', 'Git already tracks .register/, so it was not added to .gitignore.')
   if (gitignore.action === 'committed') lines.push('', '.register/ is committed to Git, so it was not added to .gitignore.')
+  if (found && !found.said && (block.action === 'created' || block.action === 'appended')) {
+    const git = found.git ? 'in Git' : 'not in Git'
+    lines.push('', found.code
+      ? `This looks like a code project (${found.signs.join(', ')}), ${git}. AGENTS.md says so on its Project line.`
+      : `This looks like it is not a code project, and ${git}. AGENTS.md says so on its Project line, so agents do not look for tests${found.git ? '' : ' or commits'}. If that is wrong, edit the line, or set it with --project.`)
+  }
   lines.push('', 'Next: ask any agent to do something. The block makes it create the first task.')
   return lines
 }
