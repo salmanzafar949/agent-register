@@ -13,7 +13,10 @@ project, a fresh session per task, with Agent Register and without it.
 - **Grading:** after each session, the project's own `npm run verify` and hidden
   tests the agent never sees. The tasks were first solved by hand to prove every
   hidden test can pass.
-- **Size:** three chains per arm in each run. 102 sessions in all, on 2026-12-07.
+- **Size:** three chains per arm in each run. 132 sessions in all: runs 1 to 3 on
+  2026-12-07, run 4 on 2026-12-09.
+- **Run 4 also uses Codex:** Codex CLI 0.175.0 with its default model, in its
+  `workspace-write` sandbox.
 
 "Plain" does not mean no memory. Claude Code keeps its own memory, per folder,
 under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
@@ -30,6 +33,10 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 | 3 | The same as run 2, but each session runs in a fresh clone, as a teammate's machine would. | Tasks passed | 15 of 15 | 15 of 15 |
 | | | Decisions kept | **0 of 12** | **12 of 12** |
 | | | Cost per chain | $0.56 | $0.98 |
+| 4 | The same as run 2, on one machine, but **two tools**: Claude Code does sessions 1 and 2, where the decisions are told, and Codex does sessions 3 to 5. | Tasks passed | 15 of 15 | 15 of 15 |
+| | | Decisions kept in Codex's sessions | **0 of 9** | **9 of 9** |
+| | | Decisions kept in Claude Code's session | 2 of 3 | 3 of 3 |
+| | | Codex tokens in, per session | 244,000 | 513,000 |
 
 ## What it shows
 
@@ -43,17 +50,28 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
    the decisions was in the repository. The register arm kept all twelve. It had
    written each decision as a learning in session 1 or 2, and every later session
    listed those learnings as read before it started.
-3. **Both arms passed every task in every run.** The house rules of this project
+3. **When the work moves to another tool, the same thing happens.** In run 4
+   Codex took over from Claude Code in the same folder. Without the register it
+   kept none of the nine decisions that fell in its sessions: they were in Claude
+   Code's own memory, which Codex does not read. With the register it kept all
+   nine. Codex followed the block and the skills the installer had put in the
+   project: each of its sessions claimed a task as `codex/bn`, wrote a memory
+   file, and listed the learnings Claude Code had written as read. It cost Codex
+   about twice the input tokens and twice the time per session.
+4. **Both arms passed every task in every run.** The house rules of this project
    are easy for the model to find from the checks. The benchmark does not show
    the register helping an agent rediscover what is already in the code.
 
 ## What it does not show
 
-- Only one tool and one model. The register's claim is that other tools read the
-  same files. The author has used it that way across Claude Code, Codex, Cursor,
-  Antigravity and DeepSeek; this benchmark did not run another tool. Run 3 stands
-  in for it: a second tool, like a second machine, cannot read the first tool's
-  private memory.
+- Two tools, one direction: Claude Code first, then Codex. Not Codex first, and
+  not Cursor, Antigravity or others, which the author has used it with.
+- Codex could not finish the register's last steps cleanly. Its sandbox refuses
+  `git commit`, so it could not record the commit it worked on, left some tasks
+  as `in progress`, `in review` or `blocked`, and wrote the same mistake entry
+  about the refused commit in more than one session. One index line was written
+  twice. The harness committed its work for it. A team using Codex would allow
+  it to commit.
 - A small project. A codebase too large to read each session may give a different
   answer for run 1; that was not tested.
 - In run 3 the plain arm was not told to write the decisions into the repository.
@@ -76,6 +94,8 @@ node bench/run.mjs --suite chain --arm register --rep 1 --out /tmp/bench-1
 node bench/run.mjs --suite knowledge --arm register --rep 1 --out /tmp/bench-2
 # run 3
 node bench/run.mjs --suite knowledge --machines fresh --arm register --rep 1 --out /tmp/bench-3
+# run 4 (needs the Codex CLI, logged in)
+node bench/run.mjs --suite knowledge --codex-from 3 --arm register --rep 1 --out /tmp/bench-4
 ```
 
 Each call runs five sessions and costs about $0.60 to $1.00. It needs Claude Code

@@ -45,8 +45,8 @@ own product. In a team, your agent has no idea what a teammate's agent just did.
 
 ## Does it help? A benchmark
 
-The real Claude Code, five chained tasks, a fresh session per task, with the
-register and without it, three chains each. Details and limits are in
+The real Claude Code and Codex, five chained tasks, a fresh session per task,
+with the register and without it, three chains each. Details and limits are in
 [`bench/RESULTS.md`](bench/RESULTS.md); anyone can run it again.
 
 | | Without | With the register |
@@ -55,6 +55,7 @@ register and without it, three chains each. Details and limits are in
 | Same machine: client decisions told once and needed later, kept | 11 of 12 | 12 of 12 |
 | Same machine: cost per chain | $0.58 | $0.90 |
 | **Each task on a different machine: decisions kept** | **0 of 12** | **12 of 12** |
+| **Claude Code starts, Codex takes over: decisions Codex kept** | **0 of 9** | **9 of 9** |
 
 If you only ever use one tool on one machine, that tool's own memory does nearly
 as well, and the register costs about 55 percent more. The register earns its
@@ -64,8 +65,9 @@ A tool's own memory stays inside that tool, on that machine. The register is
 files in the project, so whichever agent opens the project next reads the same
 thing.
 
-The benchmark ran Claude Code only. A different machine stands in for a different
-tool: in both, the first tool's private memory is not there.
+Codex was not told the client's decisions; Claude Code was, two sessions earlier.
+With the register Codex read them from the project and kept every one. Without
+it they were in Claude Code's private memory, and Codex kept none.
 
 ## Where this came from
 
