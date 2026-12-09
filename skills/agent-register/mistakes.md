@@ -13,6 +13,14 @@ the wrong file, or a rule that turned out to be wrong.
 Do not write one for a typo you caught at once, or for a test that failed while
 you were still writing the code it tests.
 
+Do not write one for something your tool will not let you do: a refused commit, no
+network, a folder you may not write to. Nothing went wrong in the work. Say it in
+the memory file and to the user.
+
+Before writing one, look in `mistakes/index`. If it already has a rule for what
+happened, follow that rule and add nothing: one mistake, one entry, however many
+times it is met.
+
 ## What makes it useful
 
 The only part most agents will ever read is the first sentence under "Rule for

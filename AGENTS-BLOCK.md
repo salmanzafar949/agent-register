@@ -39,10 +39,12 @@ When finished:
 5. Finish memory/<task id>.md: Done, Decisions, Learned, Files touched, Next step,
    and commit: <current HEAD>. Under Learned, list each fact about the project,
    not only about this task, that the next agent on this code would need, or write
-   none.
-6. If anything went wrong, add mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md
-   with status: active, linked to this task. Its index line carries the rule in
-   one sentence and its tags: - <id> | <rule> | active [tags] | <date> | <path>.
+   none. If you cannot commit (your tool refuses), write "not committed" under
+   Files touched and finish every step all the same: that is not a mistake.
+6. If anything went wrong that mistakes/index does not already cover, add
+   mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md with status: active, linked to
+   this task. Its index line carries the rule in one sentence and its tags:
+   - <id> | <rule> | active [tags] | <date> | <path>.
 7. For each fact under Learned that learnings/index does not already say, add
    learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md linked to this task, and link
    it from the memory file. Its index line carries the fact in one sentence:

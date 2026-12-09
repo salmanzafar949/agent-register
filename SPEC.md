@@ -263,6 +263,11 @@ next agent working on this code would need, or says `none`. Each such fact is
 written as a learning (below) and linked from here, because a memory file is read
 only by whoever continues this task. A memory file without this section is valid.
 
+An agent that cannot commit (some tools run in a sandbox that refuses it) sets
+`commit` to the HEAD it worked on, says "not committed" under "Files touched", and
+finishes the loop all the same. A refused commit is not a mistake entry, and the
+task is not left unfinished because of it.
+
 If the code has moved well past `commit`, treat the memory as possibly stale and
 check it against the code before relying on it. This does not apply to a task that
 is `done` or `dropped`: its memory is a record, and it is expected to fall behind

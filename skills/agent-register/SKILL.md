@@ -102,7 +102,12 @@ Now open the source files.
    claim yet.
 2. Memory file: write it for a reader with no chat history
    ([handoff.md](handoff.md)). Set `commit` to `git rev-parse --short HEAD`, read
-   after your last commit.
+   after your last commit. If your tool refuses to commit (a sandbox that will
+   not let you write to `.git`, for example), that is not your failure and not a
+   mistake entry: set `commit` to the HEAD you worked on, write "not committed"
+   with the list of changed files under "Files touched", tell the user, and carry
+   on with every step below. The task still ends `in review` or `done`; it is
+   not left `in progress` or `blocked` because of the commit.
 3. Learnings: if this task taught something about the project that the next
    agent would have to rediscover, and `learnings/index` does not already say it,
    add a learning ([learnings.md](learnings.md)). Read what you wrote under
