@@ -56,6 +56,9 @@ const machines = arg('machines', 'same')
 // Code, in the same folder. This is the cross-tool case: what one tool keeps for
 // itself, the other cannot read.
 const codexFrom = Number(arg('codex-from', '0'))
+// --codex-until 2: the other direction. Codex runs sessions 1 and 2, Claude Code the rest.
+const codexUntil = Number(arg('codex-until', '0'))
+const byCodex = (session) => (codexFrom > 0 && session >= codexFrom) || (codexUntil > 0 && session <= codexUntil)
 if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !['same', 'fresh'].includes(machines) || !outArg) {
   console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--machines same|fresh] [--model sonnet]')
   process.exit(2)
@@ -177,7 +180,7 @@ const results = []
 for (const [i, step] of SUITES[suite].entries()) {
   if (i > 0 && machines === 'fresh') nextMachine(i)
   const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
-  const used = codexFrom && i + 1 >= codexFrom ? runCodex(prompt) : runClaude(prompt, step.maxTurns)
+  const used = byCodex(i + 1) ? runCodex(prompt) : runClaude(prompt, step.maxTurns)
   const row = {
     suite, machines, arm, rep: Number(rep), task: i + 1, model,
     ...used,
