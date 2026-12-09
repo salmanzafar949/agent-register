@@ -56,6 +56,7 @@ with the register and without it, three chains each. Details and limits are in
 | Same machine: cost per chain | $0.58 | $0.90 |
 | **Each task on a different machine: decisions kept** | **0 of 12** | **12 of 12** |
 | **Claude Code starts, Codex takes over: decisions Codex kept** | **0 of 9** | **9 of 9** |
+| Codex starts, Claude Code takes over: decisions Claude Code kept | 8 of 9 | 9 of 9 |
 
 If you only ever use one tool on one machine, that tool's own memory does nearly
 as well, and the register costs about 55 percent more. The register earns its
@@ -65,9 +66,12 @@ A tool's own memory stays inside that tool, on that machine. The register is
 files in the project, so whichever agent opens the project next reads the same
 thing.
 
-Codex was not told the client's decisions; Claude Code was, two sessions earlier.
-With the register Codex read them from the project and kept every one. Without
-it they were in Claude Code's private memory, and Codex kept none.
+When Claude Code was told the client's decisions and Codex took over, Codex kept
+every one with the register and none without: they were in Claude Code's private
+memory. The other way round the gap nearly closed, because Codex, with no
+register, wrote the decisions into the project's instructions file, where Claude
+Code read them. So without the register it depends on the habits of whichever
+tool went first. With it, every tool writes to the same place and reads from it.
 
 ## Where this came from
 

@@ -13,9 +13,9 @@ project, a fresh session per task, with Agent Register and without it.
 - **Grading:** after each session, the project's own `npm run verify` and hidden
   tests the agent never sees. The tasks were first solved by hand to prove every
   hidden test can pass.
-- **Size:** three chains per arm in each run. 132 sessions in all: runs 1 to 3 on
-  2026-12-07, run 4 on 2026-12-09.
-- **Run 4 also uses Codex:** Codex CLI 0.175.0 with its default model, in its
+- **Size:** three chains per arm in each run. 162 sessions in all: runs 1 to 3 on
+  2026-12-07, runs 4 and 5 on 2026-12-09.
+- **Runs 4 and 5 also use Codex:** Codex CLI 0.175.0 with its default model, in its
   `workspace-write` sandbox.
 
 "Plain" does not mean no memory. Claude Code keeps its own memory, per folder,
@@ -37,6 +37,10 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 | | | Decisions kept in Codex's sessions | **0 of 9** | **9 of 9** |
 | | | Decisions kept in Claude Code's session | 2 of 3 | 3 of 3 |
 | | | Codex tokens in, per session | 244,000 | 513,000 |
+| 5 | The other direction: Codex does sessions 1 and 2, where the decisions are told, and Claude Code does 3 to 5. | Tasks passed | 15 of 15 | 15 of 15 |
+| | | Decisions kept in Claude Code's sessions | 8 of 9 | 9 of 9 |
+| | | Decisions kept in Codex's session | 2 of 3 | 2 of 3 |
+| | | Claude Code cost per session | $0.09 | $0.16 |
 
 ## What it shows
 
@@ -58,14 +62,25 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
    project: each of its sessions claimed a task as `codex/bn`, wrote a memory
    file, and listed the learnings Claude Code had written as read. It cost Codex
    about twice the input tokens and twice the time per session.
-4. **Both arms passed every task in every run.** The house rules of this project
+4. **The other way round, the plain arm lost almost nothing, because Codex wrote
+   the decisions into the project.** In run 5 Codex was told the decisions. With
+   no register it added a section, "Future invoice rules", to the project's
+   `CLAUDE.md`, a file in the repository. Claude Code reads that file, so it kept
+   8 of 9 decisions; the one it lost is the one Codex did not write down in one
+   chain. With the register, Codex wrote the decisions as learnings and Claude
+   Code kept 9 of 9. So whether work survives a change of tool without the
+   register depends on what the first tool does with what it is told: Claude
+   Code kept it in its own memory, outside the project; Codex put it in a project
+   file. The register makes it the same for every tool, and keeps such notes out
+   of the instructions file, which otherwise grows with every decision.
+5. **Both arms passed every task in every run.** The house rules of this project
    are easy for the model to find from the checks. The benchmark does not show
    the register helping an agent rediscover what is already in the code.
 
 ## What it does not show
 
-- Two tools, one direction: Claude Code first, then Codex. Not Codex first, and
-  not Cursor, Antigravity or others, which the author has used it with.
+- Two tools, both directions. Not Cursor, Antigravity or others, which the author
+  has used it with.
 - Codex could not finish the register's last steps cleanly. Its sandbox refuses
   `git commit`, so it could not record the commit it worked on, left some tasks
   as `in progress`, `in review` or `blocked`, and wrote the same mistake entry
@@ -96,6 +111,8 @@ node bench/run.mjs --suite knowledge --arm register --rep 1 --out /tmp/bench-2
 node bench/run.mjs --suite knowledge --machines fresh --arm register --rep 1 --out /tmp/bench-3
 # run 4 (needs the Codex CLI, logged in)
 node bench/run.mjs --suite knowledge --codex-from 3 --arm register --rep 1 --out /tmp/bench-4
+# run 5
+node bench/run.mjs --suite knowledge --codex-until 2 --arm register --rep 1 --out /tmp/bench-5
 ```
 
 Each call runs five sessions and costs about $0.60 to $1.00. It needs Claude Code
