@@ -207,7 +207,7 @@ test('a full run installs the skills and the templates and says so; --no-skills 
   const r = run(p.dir, ['init', '--initials', 'sz'])
   assert.equal(r.status, 0, r.stderr)
   for (const f of ['.claude/skills/agent-register/SKILL.md', '.agents/skills/register-init/block.md', '.register/templates/learning.md']) assert.ok(await p.exists(f), f)
-  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\//)
+  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\/: agent-register, register-check, register-docs, register-init\./)
   assert.match(r.stdout, /\.register\/templates\//)
   assert.match(await p.read('AGENTS.md'), /\.register\/templates\//)
   const q = await project(t)

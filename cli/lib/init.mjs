@@ -121,7 +121,7 @@ export function report({ register, block, pointers, gitignore, memory = [], skil
   if (created.length) lines.push('Created:', ...created.map((f) => `  ${f}`))
   else lines.push('Nothing to create: this project is already set up.')
   const folders = (list) => list.map((f) => `${f}/`).join(' and ')
-  if (skills?.installed.length) lines.push('', `Skills installed in ${folders(skills.installed)}: agent-register, register-init, register-check.`)
+  if (skills?.installed.length) lines.push('', `Skills installed in ${folders(skills.installed)}: ${skills.names.join(', ')}.`)
   const left = kept.length + register.kept.length + (skills?.kept ?? 0)
   if (left) lines.push(`Left alone: ${left} file${left === 1 ? '' : 's'} that already existed.`)
   if (block.action === 'kept-older') {
