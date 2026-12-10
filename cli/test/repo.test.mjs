@@ -230,5 +230,11 @@ test('the package is ready to publish, and the pipeline is there', () => {
   assert.match(publish, /id-token: write/)
   assert.match(publish, /npm publish --access public --provenance/)
   assert.doesNotMatch(publish, /NPM_TOKEN|NODE_AUTH_TOKEN/)
-  assert.match(read('.github/workflows/ci.yml'), /branches: \[dev, main\]/)
+  // The checks run on dev. main does not run them again when dev passed them for the same content.
+  const ci = read('.github/workflows/ci.yml')
+  assert.match(ci, /push:\n    branches: \[dev\]/)
+  assert.doesNotMatch(ci, /main\]/)
+  assert.match(publish, /--workflow ci\.yml --commit "\$sha" --status success/)
+  assert.match(publish, /steps\.checked\.outputs\.passed != 'yes'/)
+  assert.match(publish, /actions: read/)
 })

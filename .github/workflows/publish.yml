@@ -1,15 +1,21 @@
 name: Publish to npm
 
-# On every push to main: run the tests, then publish the package to npm if the
-# version in package.json is not on npm yet. A push that does not change the
-# version publishes nothing.
+# On every push to main: publish the package to npm if the version in
+# package.json is not on npm yet. A push that does not change the version
+# publishes nothing.
+#
+# The tests are not run again here when they already passed on dev for exactly
+# this content. That is checked, not assumed: the commit that was merged must
+# hold the same files as main does now, and the Checks workflow must have passed
+# on it. If that cannot be shown (a direct push to main, say), the tests run
+# here before anything is published.
 #
 # No token is stored. npm trusts this workflow by its GitHub identity ("trusted
 # publishing"), which is set once for the package on npmjs.com:
 #   Settings -> Trusted publisher -> GitHub Actions
 #   owner: salmanzafar949   repository: agent-register   workflow: publish.yml
 # To release: change "version" in package.json and .claude-plugin/plugin.json
-# (a test keeps the two the same) and merge to main.
+# (a test keeps the two the same) on dev, wait for the checks, and merge to main.
 
 on:
   push:
@@ -28,13 +34,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read     # to see whether the Checks workflow passed on dev
       id-token: write   # lets npm check that this run is this repository's workflow
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2   # the commit and its parents: a merge from dev has dev's commit as a parent
+      - uses: actions/setup-node@v5
         with:
           node-version: 24   # trusted publishing needs Node 22.14 and npm 11.5.1 or later
-      - run: npm test
+
       - name: Is this version on npm already?
         id: version
         run: |
@@ -47,6 +56,31 @@ jobs:
             echo "$name@$version is not on npm yet."
             echo "publish=yes" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Did the checks pass on dev for exactly this content?
+        id: checked
+        if: steps.version.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          passed=no
+          # This commit and its parents. One of them is dev's commit when dev was merged.
+          for sha in $(git rev-list --parents -n 1 HEAD); do
+            [ "$(git rev-parse "$sha^{tree}")" = "$tree" ] || continue
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            if [ -n "$run" ]; then
+              echo "The checks passed on $sha (run $run), which holds the same files as this commit."
+              passed=yes
+            fi
+          done
+          [ "$passed" = yes ] || echo "No passing run of the checks was found for this content. The tests run here."
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+      - name: Tests, only when dev did not already pass them for this content
+        if: steps.version.outputs.publish == 'yes' && steps.checked.outputs.passed != 'yes'
+        run: npm test
+
       - name: Publish
         if: steps.version.outputs.publish == 'yes'
         run: npm publish --access public --provenance
