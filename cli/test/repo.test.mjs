@@ -229,7 +229,11 @@ test('the package is ready to publish, and the pipeline is there', () => {
   assert.match(publish, /branches: \[main\]/)
   assert.match(publish, /id-token: write/)
   assert.match(publish, /npm publish --access public --provenance/)
-  assert.doesNotMatch(publish, /NPM_TOKEN|NODE_AUTH_TOKEN/)
+  // A token, if used at all, comes only from the repository's secrets.
+  assert.doesNotMatch(publish.replace(/secrets\.NPM_TOKEN|\$\{NPM_TOKEN\}|NPM_TOKEN:|env\.NPM_TOKEN|named NPM_TOKEN/g, ''), /NPM_TOKEN|npm_[A-Za-z0-9]{20,}/)
+  assert.match(publish, /node cli\/release-version\.mjs/)
+  assert.match(publish, /git push origin HEAD:dev/)
+  assert.ok(!pkg.files.some((f) => f.includes('release-version')), 'the release helper is not shipped')
   // The checks run on dev. main does not run them again when dev passed them for the same content.
   const ci = read('.github/workflows/ci.yml')
   assert.match(ci, /push:\n    branches: \[dev\]/)

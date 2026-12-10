@@ -342,6 +342,20 @@ never needs it. What is built:
   contents page templates
 - [`examples/AGENTS.md`](examples/AGENTS.md): a real, trimmed AGENTS.md
 
+## Releasing
+
+Work happens on `dev`. Every push to `dev` runs the checks
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): the convention and
+installer tests on Node 20, 22 and 24, and the app's tests.
+
+A merge into `main` that changes anything the package ships publishes it to npm
+([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). The checks are
+not run a second time when they passed on `dev` for the same files. The version
+is set by the workflow: one patch step above the newest on npm, written back to
+`main` and `dev` and tagged. For a minor or major release, set the version in
+`package.json` on `dev` to the one you want, or start the workflow by hand and
+choose the step.
+
 ## Roadmap
 
 1. **Open spec** (this repo). Done: version 0.5, which adds learnings and the

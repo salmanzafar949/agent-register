@@ -1,8 +1,14 @@
 name: Publish to npm
 
-# On every push to main: publish the package to npm if the version in
-# package.json is not on npm yet. A push that does not change the version
-# publishes nothing.
+# On a push to main that changes anything the package ships: work out the next
+# version, publish it to npm, and write the version back to main and dev.
+#
+# The version is set here, not by hand:
+#   - first release: the version in package.json as it is;
+#   - after that: one patch step above the newest version on npm (0.0.1 -> 0.0.2);
+#   - a version in package.json that is already higher than npm's is used as it
+#     is, which is how to make a minor or major release (set 0.1.0 on dev);
+#   - or run this workflow by hand and choose patch, minor or major.
 #
 # The tests are not run again here when they already passed on dev for exactly
 # this content. That is checked, not assumed: the commit that was merged must
@@ -10,17 +16,36 @@ name: Publish to npm
 # on it. If that cannot be shown (a direct push to main, say), the tests run
 # here before anything is published.
 #
-# No token is stored. npm trusts this workflow by its GitHub identity ("trusted
-# publishing"), which is set once for the package on npmjs.com:
-#   Settings -> Trusted publisher -> GitHub Actions
-#   owner: salmanzafar949   repository: agent-register   workflow: publish.yml
-# To release: change "version" in package.json and .claude-plugin/plugin.json
-# (a test keeps the two the same) on dev, wait for the checks, and merge to main.
+# Signing in to npm, one of two ways:
+#   1. Trusted publishing (no token kept anywhere). Set once for the package on
+#      npmjs.com: Settings -> Trusted publisher -> GitHub Actions, owner
+#      salmanzafar949, repository agent-register, workflow publish.yml. npm
+#      offers this only for a package that exists, so not for the first release.
+#   2. A repository secret named NPM_TOKEN holding an npm access token that may
+#      publish. Used when it is set. This is what makes the first release
+#      possible from here. Remove the secret once trusted publishing is on.
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'cli/**'
+      - 'skills/**'
+      - 'templates/**'
+      - '.claude-plugin/**'
+      - 'AGENTS-BLOCK.md'
+      - 'WORKFLOW-BLOCK.md'
+      - 'DOCS-BLOCK.md'
+      - 'package.json'
+      - 'README.md'
+      - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      bump:
+        description: How big a step the new version is
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 
 permissions:
   contents: read
@@ -31,35 +56,23 @@ concurrency:
 
 jobs:
   publish:
+    # Only ever from main, also when started by hand.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write   # to write the new version back and tag the release
       actions: read     # to see whether the Checks workflow passed on dev
       id-token: write   # lets npm check that this run is this repository's workflow
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2   # the commit and its parents: a merge from dev has dev's commit as a parent
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 24   # trusted publishing needs Node 22.14 and npm 11.5.1 or later
 
-      - name: Is this version on npm already?
-        id: version
-        run: |
-          name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
-          if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name@$version is already on npm. Nothing to publish."
-            echo "publish=no" >> "$GITHUB_OUTPUT"
-          else
-            echo "$name@$version is not on npm yet."
-            echo "publish=yes" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Did the checks pass on dev for exactly this content?
         id: checked
-        if: steps.version.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,9 +91,42 @@ jobs:
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
 
       - name: Tests, only when dev did not already pass them for this content
-        if: steps.version.outputs.publish == 'yes' && steps.checked.outputs.passed != 'yes'
+        if: steps.checked.outputs.passed != 'yes'
         run: npm test
 
+      - name: Work out the next version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          latest=$(npm view "$name" version 2>/dev/null || true)
+          next=$(node cli/release-version.mjs "$(node -p "require('./package.json').version")" "$latest" "$BUMP")
+          echo "On npm: ${latest:-nothing yet}. In package.json: $(node -p "require('./package.json').version"). Publishing: $next."
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Write the version into package.json and the plugin manifest
+        run: |
+          node cli/release-version.mjs --write "${{ steps.version.outputs.next }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit -q -am "Release ${{ steps.version.outputs.next }}"
+          fi
+          git tag "v${{ steps.version.outputs.next }}"
+
+      - name: Sign in with the token, when one is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: env.NPM_TOKEN != ''
+        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+
       - name: Publish
-        if: steps.version.outputs.publish == 'yes'
         run: npm publish --access public --provenance
+
+      - name: Write the version back to main and dev, and tag the release
+        run: |
+          git push origin HEAD:main "v${{ steps.version.outputs.next }}"
+          # dev follows, so the next merge into main holds the same files as dev.
+          # If dev has moved on in the meantime, this is refused and nothing is lost.
+          git push origin HEAD:dev || echo "dev has newer work; it keeps its own version line until the next release."
