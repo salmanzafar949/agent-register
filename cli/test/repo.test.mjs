@@ -94,7 +94,10 @@ test('plugin manifests', () => {
 test('README', async () => {
   const readme = read('README.md')
   assert.match(readme, /npx agent-register init/)
-  assert.match(readme, /npx github:salmanzafar949\/agent-register init/)
+  // The package is on npm; the GitHub form is for trying what is on dev before it is released.
+  assert.match(readme, /npx github:salmanzafar949\/agent-register#dev init/)
+  assert.doesNotMatch(readme, /Before the npm release|npm release is not yet made/)
+  assert.match(readme, /npmjs\.com\/package\/agent-register/)
   assert.match(readme, /claude plugin marketplace add salmanzafar949\/agent-register/)
   assert.match(readme, /learnings\//)
   assert.doesNotMatch(readme, /Nothing\s+to install/)
