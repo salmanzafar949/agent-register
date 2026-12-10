@@ -1,6 +1,6 @@
 {
   "name": "agent-register",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Shared memory for AI agents, in plain files: tasks, learnings, mistakes and memory that Claude Code, Codex, Cursor or any agent that works in a folder can read.",
   "type": "module",
   "license": "MIT",

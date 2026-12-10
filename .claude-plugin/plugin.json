@@ -1,6 +1,6 @@
 {
   "name": "agent-register",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Skills that teach an agent the Agent Register convention: tasks, learnings, mistakes and memory in plain files under .register/.",
   "author": { "name": "Salman", "url": "https://github.com/salmanzafar949" },
   "repository": "https://github.com/salmanzafar949/agent-register",
