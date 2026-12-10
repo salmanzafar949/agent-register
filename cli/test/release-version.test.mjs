@@ -36,3 +36,7 @@ test('as a command it prints the version', () => {
   const r = spawnSync(process.execPath, [script, '0.0.1', '0.0.4', 'patch'], { encoding: 'utf8' })
   assert.equal(r.stdout, '0.0.5\n')
 })
+
+test("npm's placeholder while a release is being processed does not break it", () => {
+  assert.equal(nextVersion('0.0.1', '0.0.0-stage'), '0.0.1')
+})

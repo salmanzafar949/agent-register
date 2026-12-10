@@ -24,7 +24,8 @@ const higher = (a, b) => {
 export function nextVersion(inRepo, onNpm, bump = 'patch') {
   const repo = parse(inRepo)
   if (!String(onNpm ?? '').trim()) return repo.join('.')
-  const npm = parse(onNpm)
+  // npm shows a placeholder such as 0.0.0-stage while a first release is being processed.
+  const npm = parse(String(onNpm).trim().replace(/-.*$/, ''))
   if (higher(repo, npm)) return repo.join('.')
   if (bump === 'major') return `${npm[0] + 1}.0.0`
   if (bump === 'minor') return `${npm[0]}.${npm[1] + 1}.0`

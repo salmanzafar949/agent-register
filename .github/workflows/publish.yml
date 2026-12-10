@@ -2,6 +2,8 @@ name: Publish to npm
 
 # On a push to main that changes anything the package ships: work out the next
 # version, publish it to npm, and write the version back to main and dev.
+# If the package comes out the same as the newest one on npm, apart from its
+# version number, nothing is published.
 #
 # The version is set here, not by hand:
 #   - first release: the version in package.json as it is;
@@ -71,8 +73,16 @@ jobs:
         with:
           node-version: 24   # trusted publishing needs Node 22.14 and npm 11.5.1 or later
 
+      - name: Is there anything new to publish?
+        id: changed
+        run: |
+          changed=$(.github/scripts/package-changed.sh)
+          [ "$changed" = yes ] || echo "The package is the same as the newest one on npm. Nothing to publish."
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
       - name: Did the checks pass on dev for exactly this content?
         id: checked
+        if: steps.changed.outputs.changed == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,11 +101,12 @@ jobs:
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
 
       - name: Tests, only when dev did not already pass them for this content
-        if: steps.checked.outputs.passed != 'yes'
+        if: steps.changed.outputs.changed == 'yes' && steps.checked.outputs.passed != 'yes'
         run: npm test
 
       - name: Work out the next version
         id: version
+        if: steps.changed.outputs.changed == 'yes'
         env:
           BUMP: ${{ inputs.bump || 'patch' }}
         run: |
@@ -106,6 +117,7 @@ jobs:
           echo "next=$next" >> "$GITHUB_OUTPUT"
 
       - name: Write the version into package.json and the plugin manifest
+        if: steps.changed.outputs.changed == 'yes'
         run: |
           node cli/release-version.mjs --write "${{ steps.version.outputs.next }}"
           git config user.name "github-actions[bot]"
@@ -118,13 +130,15 @@ jobs:
       - name: Sign in with the token, when one is set
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        if: env.NPM_TOKEN != ''
+        if: steps.changed.outputs.changed == 'yes' && env.NPM_TOKEN != ''
         run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
 
       - name: Publish
+        if: steps.changed.outputs.changed == 'yes'
         run: npm publish --access public --provenance
 
       - name: Write the version back to main and dev, and tag the release
+        if: steps.changed.outputs.changed == 'yes'
         run: |
           git push origin HEAD:main "v${{ steps.version.outputs.next }}"
           # dev follows, so the next merge into main holds the same files as dev.
