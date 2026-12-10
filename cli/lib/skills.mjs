@@ -30,7 +30,7 @@ async function blocked(projectDir, rel) {
 export async function ensureSkills(projectDir) {
   const files = await listSource('skills')
   const skillNames = [...new Set(files.map((f) => f.split('/')[1]))]
-  const result = { installed: [], skipped: [], written: 0, kept: 0 }
+  const result = { installed: [], skipped: [], written: 0, kept: 0, names: [...skillNames].sort() }
   for (const folder of SKILL_FOLDERS) {
     let stop = await blocked(projectDir, folder)
     for (const name of skillNames) stop ||= await blocked(projectDir, `${folder}/${name}`)

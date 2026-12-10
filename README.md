@@ -1,6 +1,6 @@
 # Agent Register
 
-**Shared memory for coding agents, in plain files.** Tasks, learnings, mistakes,
+**Shared memory for AI agents, in plain files.** Tasks, learnings, mistakes,
 memory and artifacts that Claude Code, Codex, Cursor, Grok Build, DeepSeek or any
 other agent can read, so context survives between sessions, between tools and
 between teammates.
@@ -8,6 +8,11 @@ between teammates.
 ```bash
 npx agent-register init
 ```
+
+Built for coding agents first, and not only for code: a folder of research,
+documents or data can have a register too. The installer looks at the folder,
+says whether it found a code project and whether it is in Git, and the steps that
+name a commit are skipped where there is no Git.
 
 ## The problem
 
@@ -336,6 +341,20 @@ never needs it. What is built:
 - [`templates/`](templates/): task, memory, mistake, learning, sprint, index and
   contents page templates
 - [`examples/AGENTS.md`](examples/AGENTS.md): a real, trimmed AGENTS.md
+
+## Releasing
+
+Work happens on `dev`. Every push to `dev` runs the checks
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): the convention and
+installer tests on Node 20, 22 and 24, and the app's tests.
+
+A merge into `main` that changes anything the package ships publishes it to npm
+([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). The checks are
+not run a second time when they passed on `dev` for the same files. The version
+is set by the workflow: one patch step above the newest on npm, written back to
+`main` and `dev` and tagged. For a minor or major release, set the version in
+`package.json` on `dev` to the one you want, or start the workflow by hand and
+choose the step.
 
 ## Roadmap
 

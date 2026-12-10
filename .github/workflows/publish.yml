@@ -1,0 +1,146 @@
+name: Publish to npm
+
+# On a push to main that changes anything the package ships: work out the next
+# version, publish it to npm, and write the version back to main and dev.
+# If the package comes out the same as the newest one on npm, apart from its
+# version number, nothing is published.
+#
+# The version is set here, not by hand:
+#   - first release: the version in package.json as it is;
+#   - after that: one patch step above the newest version on npm (0.0.1 -> 0.0.2);
+#   - a version in package.json that is already higher than npm's is used as it
+#     is, which is how to make a minor or major release (set 0.1.0 on dev);
+#   - or run this workflow by hand and choose patch, minor or major.
+#
+# The tests are not run again here when they already passed on dev for exactly
+# this content. That is checked, not assumed: the commit that was merged must
+# hold the same files as main does now, and the Checks workflow must have passed
+# on it. If that cannot be shown (a direct push to main, say), the tests run
+# here before anything is published.
+#
+# Signing in to npm, one of two ways:
+#   1. Trusted publishing (no token kept anywhere). Set once for the package on
+#      npmjs.com: Settings -> Trusted publisher -> GitHub Actions, owner
+#      salmanzafar949, repository agent-register, workflow publish.yml. npm
+#      offers this only for a package that exists, so not for the first release.
+#   2. A repository secret named NPM_TOKEN holding an npm access token that may
+#      publish. Used when it is set. This is what makes the first release
+#      possible from here. Remove the secret once trusted publishing is on.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cli/**'
+      - 'skills/**'
+      - 'templates/**'
+      - '.claude-plugin/**'
+      - 'AGENTS-BLOCK.md'
+      - 'WORKFLOW-BLOCK.md'
+      - 'DOCS-BLOCK.md'
+      - 'package.json'
+      - 'README.md'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: How big a step the new version is
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Only ever from main, also when started by hand.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to write the new version back and tag the release
+      actions: read     # to see whether the Checks workflow passed on dev
+      id-token: write   # lets npm check that this run is this repository's workflow
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24   # trusted publishing needs Node 22.14 and npm 11.5.1 or later
+
+      - name: Is there anything new to publish?
+        id: changed
+        run: |
+          changed=$(.github/scripts/package-changed.sh)
+          [ "$changed" = yes ] || echo "The package is the same as the newest one on npm. Nothing to publish."
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Did the checks pass on dev for exactly this content?
+        id: checked
+        if: steps.changed.outputs.changed == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          passed=no
+          # This commit and its parents. One of them is dev's commit when dev was merged.
+          for sha in $(git rev-list --parents -n 1 HEAD); do
+            [ "$(git rev-parse "$sha^{tree}")" = "$tree" ] || continue
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            if [ -n "$run" ]; then
+              echo "The checks passed on $sha (run $run), which holds the same files as this commit."
+              passed=yes
+            fi
+          done
+          [ "$passed" = yes ] || echo "No passing run of the checks was found for this content. The tests run here."
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+      - name: Tests, only when dev did not already pass them for this content
+        if: steps.changed.outputs.changed == 'yes' && steps.checked.outputs.passed != 'yes'
+        run: npm test
+
+      - name: Work out the next version
+        id: version
+        if: steps.changed.outputs.changed == 'yes'
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          latest=$(npm view "$name" version 2>/dev/null || true)
+          next=$(node cli/release-version.mjs "$(node -p "require('./package.json').version")" "$latest" "$BUMP")
+          echo "On npm: ${latest:-nothing yet}. In package.json: $(node -p "require('./package.json').version"). Publishing: $next."
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Write the version into package.json and the plugin manifest
+        if: steps.changed.outputs.changed == 'yes'
+        run: |
+          node cli/release-version.mjs --write "${{ steps.version.outputs.next }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit -q -am "Release ${{ steps.version.outputs.next }}"
+          fi
+          git tag "v${{ steps.version.outputs.next }}"
+
+      - name: Sign in with the token, when one is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: steps.changed.outputs.changed == 'yes' && env.NPM_TOKEN != ''
+        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+
+      - name: Publish
+        if: steps.changed.outputs.changed == 'yes'
+        run: npm publish --access public --provenance
+
+      - name: Write the version back to main and dev, and tag the release
+        if: steps.changed.outputs.changed == 'yes'
+        run: |
+          git push origin HEAD:main "v${{ steps.version.outputs.next }}"
+          # dev follows, so the next merge into main holds the same files as dev.
+          # If dev has moved on in the meantime, this is refused and nothing is lost.
+          git push origin HEAD:dev || echo "dev has newer work; it keeps its own version line until the next release."

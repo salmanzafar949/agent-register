@@ -5,14 +5,15 @@ import { readSource } from './source.mjs'
 import { linksOutside } from './inside.mjs'
 
 /**
- * Replaces the block's `Initials:`, `Sync:` and `Board:` lines. Done by line, not with
+ * Replaces the block's `Initials:`, `Sync:`, `Board:` and `Project:` lines. Done by line, not with
  * String.replace, so `$&` or `$1` in a sync command stays as the person typed it.
  */
-export function fillBlock(block, { initials, sync, board = 'none' }) {
+export function fillBlock(block, { initials, sync, board = 'none', project = 'code, in Git' }) {
   return block.split('\n').map((line) => {
     if (line.startsWith('Initials:')) return `Initials: ${initials}`
     if (line.startsWith('Sync:')) return `Sync: ${sync}`
     if (line.startsWith('Board:')) return `Board: ${board}`
+    if (line.startsWith('Project:')) return `Project: ${project}`
     return line
   }).join('\n')
 }
@@ -20,7 +21,7 @@ export function fillBlock(block, { initials, sync, board = 'none' }) {
 /** Whether a file already has the block: `none`, `current`, or `older` (written before learnings, the templates folder or the Board line). */
 export function findBlock(agentsText) {
   if (!/^## Agent Register\b/m.test(agentsText)) return 'none'
-  const current = agentsText.includes('learnings/index') && agentsText.includes('.register/templates/') && /^Board:/m.test(agentsText)
+  const current = agentsText.includes('learnings/index') && agentsText.includes('.register/templates/') && /^Board:/m.test(agentsText) && /^Project:/m.test(agentsText)
   return current ? 'current' : 'older'
 }
 
@@ -29,8 +30,8 @@ export function hasDocsBlock(agentsText) {
   return /^## Product documentation\b/m.test(agentsText)
 }
 
-async function blockText({ initials, sync, board, workflow, docs }) {
-  let text = fillBlock(await readSource('AGENTS-BLOCK.md'), { initials, sync, board }).trimEnd() + '\n'
+async function blockText({ initials, sync, board, project, workflow, docs }) {
+  let text = fillBlock(await readSource('AGENTS-BLOCK.md'), { initials, sync, board, project }).trimEnd() + '\n'
   if (workflow) text += '\n' + (await readSource('WORKFLOW-BLOCK.md')).trimEnd() + '\n'
   if (docs) text += '\n' + (await readSource('DOCS-BLOCK.md')).trimEnd() + '\n'
   return text

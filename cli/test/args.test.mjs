@@ -68,3 +68,10 @@ test('--docs and --board', () => {
   assert.throws(() => parseArgs(['init', '--board', 'a\nb']), /one line/)
   assert.throws(() => parseArgs(['init', '--board', '  ']), UsageError)
 })
+
+test('--project', () => {
+  assert.equal(parseArgs(['init', '--project', ' research notes ']).project, 'research notes')
+  assert.equal(parseArgs(['init']).project, undefined)
+  assert.throws(() => parseArgs(['init', '--project', 'a\nb']), /one line/)
+  assert.throws(() => parseArgs(['init', '--project', ' ']), UsageError)
+})

@@ -67,7 +67,7 @@ test('a sync command reaches AGENTS.md character for character', async (t) => {
   const p = await project(t)
   const sync = `rclone sync .register "remote:a\\b" --exclude '$RECYCLE' && echo $&`
   assert.equal(run(p.dir, ['init', '--initials', 'sz', '--sync', sync]).status, 0)
-  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\nBoard: none\n`))
+  assert.ok((await p.read('AGENTS.md')).endsWith(`Sync: ${sync}\nBoard: none\nProject: not code (documents and other files), not in Git\n`))
 })
 
 test('an older block: warns, exit 0, AGENTS.md unchanged, learnings added', async (t) => {
@@ -207,7 +207,7 @@ test('a full run installs the skills and the templates and says so; --no-skills 
   const r = run(p.dir, ['init', '--initials', 'sz'])
   assert.equal(r.status, 0, r.stderr)
   for (const f of ['.claude/skills/agent-register/SKILL.md', '.agents/skills/register-init/block.md', '.register/templates/learning.md']) assert.ok(await p.exists(f), f)
-  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\//)
+  assert.match(r.stdout, /Skills installed in \.claude\/skills\/ and \.agents\/skills\/: agent-register, register-check, register-docs, register-init\./)
   assert.match(r.stdout, /\.register\/templates\//)
   assert.match(await p.read('AGENTS.md'), /\.register\/templates\//)
   const q = await project(t)
@@ -245,4 +245,28 @@ test('without --docs or --board: no docs folder, board is none, and the memory t
   assert.match(await p.read('AGENTS.md'), /^Board: none$/m)
   assert.doesNotMatch(await p.read('AGENTS.md'), /Product documentation/)
   assert.doesNotMatch(await p.read('.register/templates/memory.md'), /^## Docs$/m)
+})
+
+test('the installer says what kind of project it found and writes it in the block', async (t) => {
+  const { execFileSync } = await import('node:child_process')
+  const code = await project(t)
+  await code.write('package.json', '{}')
+  execFileSync('git', ['init', '-q'], { cwd: code.dir, stdio: 'ignore' })
+  const a = run(code.dir, ['init', '--initials', 'sz'])
+  assert.equal(a.status, 0, a.stderr)
+  assert.match(await code.read('AGENTS.md'), /^Project: code, in Git$/m)
+  assert.match(a.stdout, /a code project \(package\.json\), in Git/)
+
+  const notes = await project(t)
+  await notes.write('quotes/vendor-a.md', '# Vendor A')
+  const b = run(notes.dir, ['init', '--initials', 'sz'])
+  assert.equal(b.status, 0, b.stderr)
+  assert.match(await notes.read('AGENTS.md'), /^Project: not code \(documents and other files\), not in Git$/m)
+  assert.match(b.stdout, /not a code project, and not in Git/)
+  assert.match(b.stdout, /--project/)
+
+  const said = await project(t)
+  const c = run(said.dir, ['init', '--initials', 'sz', '--project', 'market research for the 2027 plan'])
+  assert.equal(c.status, 0, c.stderr)
+  assert.match(await said.read('AGENTS.md'), /^Project: market research for the 2027 plan, not in Git$/m)
 })

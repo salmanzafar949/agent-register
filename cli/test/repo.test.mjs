@@ -30,17 +30,18 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 63, `block is ${lines.length} lines`)
-  assert.match(lines.at(-3), /^Initials:/)
-  assert.match(lines.at(-2), /^Sync:/)
-  assert.match(lines.at(-1), /^Board:/)
+  assert.ok(lines.length <= 65, `block is ${lines.length} lines`)
+  assert.match(lines.at(-4), /^Initials:/)
+  assert.match(lines.at(-3), /^Sync:/)
+  assert.match(lines.at(-2), /^Board:/)
+  assert.match(lines.at(-1), /^Project:/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length
   assert.ok(n >= 50 && n <= 120, `AGENTS.md is ${n} lines`)
-  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -3)) assert.ok(agents.includes(l), l)
+  for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -4)) assert.ok(agents.includes(l), l)
 })
 
 test('spec is 0.5 and defines learnings', () => {
@@ -203,4 +204,43 @@ test('a refused commit: the block, the skill and the spec say to finish all the 
   assert.match(mistakes, /refused commit/)
   assert.match(mistakes, /already has a rule/)
   assert.match(read('SPEC.md'), /cannot commit/)
+})
+
+test('not only code: the Git steps are conditional in the block, the skill and the spec', () => {
+  const block = read('AGENTS-BLOCK.md')
+  assert.match(block, /if the project is in Git/)
+  assert.doesNotMatch(block, /commit is the current HEAD\./)
+  const skill = read('skills/agent-register/SKILL.md')
+  assert.match(skill, /not in Git/)
+  assert.match(skill, /Project:/)
+  assert.match(read('SPEC.md'), /^Project: /m)
+  assert.match(read('SPEC.md'), /not in Git/)
+  assert.match(read('skills/register-check/SKILL.md'), /not in Git/)
+  assert.match(read('README.md'), /not only for code|not limited to code/i)
+})
+
+test('the package is ready to publish, and the pipeline is there', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.equal(pkg.repository.url, 'git+https://github.com/salmanzafar949/agent-register.git')
+  assert.equal(pkg.homepage, 'https://github.com/salmanzafar949/agent-register#readme')
+  assert.ok(pkg.keywords.includes('agents-md'))
+  assert.equal(pkg.private, undefined)
+  const publish = read('.github/workflows/publish.yml')
+  assert.match(publish, /branches: \[main\]/)
+  assert.match(publish, /id-token: write/)
+  assert.match(publish, /npm publish --access public --provenance/)
+  // A token, if used at all, comes only from the repository's secrets.
+  assert.doesNotMatch(publish.replace(/secrets\.NPM_TOKEN|\$\{NPM_TOKEN\}|NPM_TOKEN:|env\.NPM_TOKEN|named NPM_TOKEN/g, ''), /NPM_TOKEN|npm_[A-Za-z0-9]{20,}/)
+  assert.match(publish, /node cli\/release-version\.mjs/)
+  assert.match(publish, /git push origin HEAD:dev/)
+  assert.match(publish, /\.github\/scripts\/package-changed\.sh/)
+  assert.ok(exists('.github/scripts/package-changed.sh'))
+  assert.ok(!pkg.files.some((f) => f.includes('release-version')), 'the release helper is not shipped')
+  // The checks run on dev. main does not run them again when dev passed them for the same content.
+  const ci = read('.github/workflows/ci.yml')
+  assert.match(ci, /push:\n    branches: \[dev\]/)
+  assert.doesNotMatch(ci, /main\]/)
+  assert.match(publish, /--workflow ci\.yml --commit "\$sha" --status success/)
+  assert.match(publish, /steps\.checked\.outputs\.passed != 'yes'/)
+  assert.match(publish, /actions: read/)
 })

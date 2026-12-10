@@ -263,6 +263,8 @@ next agent working on this code would need, or says `none`. Each such fact is
 written as a learning (below) and linked from here, because a memory file is read
 only by whoever continues this task. A memory file without this section is valid.
 
+In a project that is not in Git, `commit` is left empty.
+
 An agent that cannot commit (some tools run in a sandbox that refuses it) sets
 `commit` to the HEAD it worked on, says "not committed" under "Files touched", and
 finishes the loop all the same. A refused commit is not a mistake entry, and the
@@ -535,13 +537,22 @@ workflow of its own.
 [`DOCS-BLOCK.md`](DOCS-BLOCK.md) is another optional block: product documentation
 (section 11).
 
-The block ends with three lines a project fills in:
+The block ends with four lines a project fills in:
 
 ```
 Initials: sz
 Sync: none. The register is local to this machine and git-ignored.
 Board: Jira, ids like SHOP-123
+Project: code, in Git
 ```
+
+`Project:` says what the folder holds and whether it is in Git, for example
+`code, in Git` or `research notes, not in Git`. A register is not only for code:
+any folder an agent works in can have one. In a project that is not code, a task
+is still a request that changes files or produces something, and "files touched"
+are documents. In a project that is not in Git, every step that names a commit is
+skipped: the memory file's `commit` stays empty, and the last check of the loop
+(section 7) leaves it out.
 
 `Board:` names the board the team tracks work on (Jira, Linear, Azure DevOps,
 GitHub issues) and what its ids look like, or says `none`. When a request names

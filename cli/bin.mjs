@@ -23,6 +23,9 @@ Options:
   --docs            Add product documentation: docs/product/ with a page per feature
                     in plain English, a feature graph and a glossary, kept up to
                     date by agents. Can be added later by running init again.
+  --project <text>  What this folder holds, when it is not what the installer finds:
+                    for example "research notes". Default: found by looking (code or
+                    not). Whether it is in Git is always found by looking.
   --board <text>    The board your team tracks work on and what its ids look like,
                     for example "Jira, ids like SHOP-123". Default: none.
   --import-memory <names>

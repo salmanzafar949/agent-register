@@ -11,6 +11,14 @@ did not write there is gone when this session ends.
 A task is any request that changes files or produces something someone will use.
 A question or a discussion needs no entry.
 
+The register is not only for code. The `Project:` line at the end of the block in
+AGENTS.md says what this folder holds. When it says the project is not code
+(research, documents, data, plans), everything below still applies, read this
+way: "files touched" are the documents you changed; there may be no tests to
+run and no build; a learning is a fact about the subject or about how the work
+is done here; a mistake is something that cost a redo. When it says "not in
+Git", skip every step that names a commit.
+
 ## Start: four reads and two writes, before you open any source file
 
 A user in a hurry does not change this. It takes a minute, and a rule you did not
@@ -101,8 +109,10 @@ Now open the source files.
    path, such as `learnings/L-20261206-sz-1-codes-from-csv.md`). Do not empty the
    claim yet.
 2. Memory file: write it for a reader with no chat history
-   ([handoff.md](handoff.md)). Set `commit` to `git rev-parse --short HEAD`, read
-   after your last commit. If your tool refuses to commit (a sandbox that will
+   ([handoff.md](handoff.md)). If the project is in Git, set `commit` to
+   `git rev-parse --short HEAD`, read after your last commit. If it is not in Git
+   (the `Project:` line in AGENTS.md says so), leave `commit` empty and skip
+   everything here that names a commit. If your tool refuses to commit (a sandbox that will
    not let you write to `.git`, for example), that is not your failure and not a
    mistake entry: set `commit` to the HEAD you worked on, write "not committed"
    with the list of changed files under "Files touched", tell the user, and carry
@@ -128,5 +138,5 @@ Now open the source files.
    - Every path in the task's `memory`, `artifacts`, `mistakes` and `learnings`
      fields exists.
    - `claimed_by` and `claimed_at` are empty.
-   - The memory file's `commit` is the current HEAD.
+   - In Git: the memory file's `commit` is the current HEAD.
 7. Run the Sync command, if there is one.

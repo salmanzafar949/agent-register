@@ -37,10 +37,11 @@ While working:
 When finished:
 4. Update the task file: status, artifacts, mistakes, learnings.
 5. Finish memory/<task id>.md: Done, Decisions, Learned, Files touched, Next step,
-   and commit: <current HEAD>. Under Learned, list each fact about the project,
-   not only about this task, that the next agent on this code would need, or write
-   none. If you cannot commit (your tool refuses), write "not committed" under
-   Files touched and finish every step all the same: that is not a mistake.
+   and, if the project is in Git, commit: <current HEAD>. Under Learned, list
+   each fact about the project, not only about this task, that the next agent
+   working here would need, or write none. If you cannot commit (your tool
+   refuses), write "not committed" under Files touched and finish every step all
+   the same: that is not a mistake.
 6. If anything went wrong that mistakes/index does not already cover, add
    mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md with status: active, linked to
    this task. Its index line carries the rule in one sentence and its tags:
@@ -54,9 +55,11 @@ When finished:
    If its first tag is new, add it under Topics in .register/index.
 8. Update only this task's lines in each index.
 9. Empty claimed_by and claimed_at, last. Check: index lines match the files,
-   every linked path exists, the claim is empty, commit is the current HEAD.
+   every linked path exists, the claim is empty, and in Git the commit is the
+   current HEAD.
    Then sync back.
 
 Initials: <your initials, e.g. sz; with a team server, the code it gave you>
 Sync: <command for your storage, e.g. rclone sync .register remote:project/.register, or register sync with a team server>
 Board: <your team's board and what its ids look like, e.g. Jira, SHOP-123; or none>
+Project: <code, or what this folder holds if it is not code; then: in Git, or not in Git>
