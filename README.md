@@ -160,9 +160,10 @@ exists, so it is safe to run again; on an older register it adds what is missing
 If the project has a `.memory/` or `memory/` folder from before, it asks whether
 to move it into `.register/artifacts/imported-memory/`, and moves nothing without
 a yes (with no terminal, pass `--import-memory .memory`).
-Before the npm release, run it straight from GitHub:
-`npx github:salmanzafar949/agent-register init`. An agent or a script can pass
-everything as flags: `npx agent-register init --initials sz --sync none`
+The package is [`agent-register` on npm](https://www.npmjs.com/package/agent-register).
+To try what is on the `dev` branch before it is released, run it straight from
+GitHub: `npx github:salmanzafar949/agent-register#dev init`. An agent or a script
+can pass everything as flags: `npx agent-register init --initials sz --sync none`
 (`--help` lists them).
 
 Then ask your agent to start a task.
@@ -367,7 +368,7 @@ choose the step.
    container files with backup and restore. Built. The server carries learnings
    and lets only a learning's author change it.
 4. **Installer and plugin**: `npx agent-register init` and a Claude Code plugin.
-   Built; the npm release is not yet made.
+   Built and published to npm.
 5. **Next:** test the team-mode block and skills with fresh agents on different
    models; try it with a real team and fix what that shows; the items under "Not
    yet" above.
