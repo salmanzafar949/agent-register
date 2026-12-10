@@ -1,0 +1,52 @@
+name: Publish to npm
+
+# On every push to main: run the tests, then publish the package to npm if the
+# version in package.json is not on npm yet. A push that does not change the
+# version publishes nothing.
+#
+# No token is stored. npm trusts this workflow by its GitHub identity ("trusted
+# publishing"), which is set once for the package on npmjs.com:
+#   Settings -> Trusted publisher -> GitHub Actions
+#   owner: salmanzafar949   repository: agent-register   workflow: publish.yml
+# To release: change "version" in package.json and .claude-plugin/plugin.json
+# (a test keeps the two the same) and merge to main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # lets npm check that this run is this repository's workflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24   # trusted publishing needs Node 22.14 and npm 11.5.1 or later
+      - run: npm test
+      - name: Is this version on npm already?
+        id: version
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm. Nothing to publish."
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "$name@$version is not on npm yet."
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish
+        if: steps.version.outputs.publish == 'yes'
+        run: npm publish --access public --provenance

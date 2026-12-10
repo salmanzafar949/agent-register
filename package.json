@@ -1,12 +1,27 @@
 {
   "name": "agent-register",
   "version": "0.5.0",
-  "description": "Shared memory for coding agents, in plain files: tasks, learnings, mistakes and memory any agent can read.",
+  "description": "Shared memory for AI agents, in plain files: tasks, learnings, mistakes and memory that Claude Code, Codex, Cursor or any agent that works in a folder can read.",
   "type": "module",
   "license": "MIT",
-  "repository": "github:salmanzafar949/agent-register",
-  "engines": { "node": ">=20" },
-  "bin": { "agent-register": "cli/bin.mjs" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/salmanzafar949/agent-register.git"
+  },
+  "homepage": "https://github.com/salmanzafar949/agent-register#readme",
+  "bugs": {
+    "url": "https://github.com/salmanzafar949/agent-register/issues"
+  },
+  "author": "Salman",
+  "keywords": ["ai-agents", "agent-memory", "agents-md", "claude-code", "codex", "cursor", "coding-agents", "markdown", "memory", "cli"],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "agent-register": "cli/bin.mjs"
+  },
   "files": ["cli/bin.mjs", "cli/tools.mjs", "cli/lib/", "AGENTS-BLOCK.md", "WORKFLOW-BLOCK.md", "DOCS-BLOCK.md", "templates/", "skills/"],
-  "scripts": { "test": "node --test cli/test/*.test.mjs" }
+  "scripts": {
+    "test": "node --test cli/test/*.test.mjs"
+  }
 }

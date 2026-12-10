@@ -218,3 +218,17 @@ test('not only code: the Git steps are conditional in the block, the skill and t
   assert.match(read('skills/register-check/SKILL.md'), /not in Git/)
   assert.match(read('README.md'), /not only for code|not limited to code/i)
 })
+
+test('the package is ready to publish, and the pipeline is there', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.equal(pkg.repository.url, 'git+https://github.com/salmanzafar949/agent-register.git')
+  assert.equal(pkg.homepage, 'https://github.com/salmanzafar949/agent-register#readme')
+  assert.ok(pkg.keywords.includes('agents-md'))
+  assert.equal(pkg.private, undefined)
+  const publish = read('.github/workflows/publish.yml')
+  assert.match(publish, /branches: \[main\]/)
+  assert.match(publish, /id-token: write/)
+  assert.match(publish, /npm publish --access public --provenance/)
+  assert.doesNotMatch(publish, /NPM_TOKEN|NODE_AUTH_TOKEN/)
+  assert.match(read('.github/workflows/ci.yml'), /branches: \[dev, main\]/)
+})
