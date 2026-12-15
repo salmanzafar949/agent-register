@@ -92,6 +92,7 @@ project/
 ├── AGENTS.md          # how to work (short, in Git)
 └── .register/
     ├── index          # the contents page: links to everything below
+    ├── log            # one line per small change
     ├── tasks/         # one file per task: goal, status, claim
     ├── artifacts/     # what each task produced
     ├── memory/        # what was done and decided on each task, and the handoff
@@ -108,6 +109,23 @@ a priority and a sprint.
 
 Every agent follows the same loop: **fetch → find the task → load its memory,
 matching mistakes and learnings → work → checkpoint → write back.**
+
+### Small changes
+
+Not every change needs a task. When a request names no existing task or board
+item, the agent expects to finish it in the session, and nothing will be left
+for the next agent to continue, the agent reads the mistakes and learnings
+indexes, does the work, and adds one line to `.register/log`:
+
+```
+# - date | what was done | who | commit | entries
+- 2026-12-15 | Norway (NO) is charged 25% tax | claude-code/sz | 3f2a91c | none
+```
+
+There is no task file, no claim and no memory file. A mistake or a learning is
+still written when there is one. In doubt, the change is a task, and work that
+grows part-way becomes one. A project linked to a team server does not use this
+yet.
 
 ### Learnings
 
@@ -191,9 +209,10 @@ and set up Agent Register in this project.*
      printf '# - id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
-   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`, and
-   the five format files (`task.md`, `memory.md`, `mistake.md`, `learning.md`,
-   `sprint.md`) from [`templates/`](templates/) into `.register/templates/`.
+   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`,
+   [`templates/log`](templates/log) to `.register/log`, and the format files
+   (`task.md`, `memory.md`, `mistake.md`, `learning.md`, `sprint.md`, `log`) from
+   [`templates/`](templates/) into `.register/templates/`.
 2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md`. Fill in your
    initials and sync command. For Claude Code, create `CLAUDE.md` with the one
    line `@AGENTS.md`.

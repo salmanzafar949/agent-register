@@ -49,6 +49,22 @@ test('the block has a quick path for small changes, complete without the skill',
   assert.match(block, /Full task: load the agent-register skill/)
 })
 
+test('small changes and the log: block, spec, formats and README agree', () => {
+  const spec = read('SPEC.md')
+  const formats = read('skills/agent-register/formats.md')
+  for (const [name, text] of [['SPEC.md', spec], ['formats.md', formats], ['README.md', read('README.md')]]) {
+    assert.match(text, /\.register\/log/, name)
+    assert.match(text, /date \| what was done \| who \| commit \| entries/, name)
+  }
+  for (const [name, text] of [['SPEC.md', spec], ['formats.md', formats]]) assert.match(text, /task: log/, name)
+  assert.match(spec, /^Version 0\.6 · 2026-12-\d\d$/m)
+  assert.match(spec, /^### Log — `\.register\/log`$/m)
+  assert.match(spec, /^└── log\b|^    ├── log\b/m)
+  for (const re of [/in doubt/i, /\.link\.json/, /names no existing task or board item/, /finish it in this session/, /nothing (is|will be) left for the next agent/,
+    /MUST NOT edit or reorder/, /No log line is written/, /not committed/, /merge conflict at the end of the file/]) assert.match(spec, re)
+  assert.equal(linesOf(read('templates/log'))[1], '# - date | what was done | who | commit | entries')
+})
+
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length
@@ -56,9 +72,9 @@ test("this repository's AGENTS.md carries the current block and fits", () => {
   for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -4)) assert.ok(agents.includes(l), l)
 })
 
-test('spec is 0.5 and defines learnings', () => {
+test('spec is 0.6 and defines learnings', () => {
   const spec = read('SPEC.md')
-  assert.match(spec, /^Version 0\.5 · /m)
+  assert.match(spec, /^Version 0\.6 · /m)
   assert.match(spec, /L-<YYYYMMDD>-<initials>-<n>/)
   assert.match(spec, /### Learning — `learnings\/<id>-<slug>\.md`/)
   assert.match(spec, /### Contents page — `\.register\/index`/)
