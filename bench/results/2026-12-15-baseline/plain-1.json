@@ -1,0 +1,142 @@
+[
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "plain",
+    "rep": 1,
+    "task": 1,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.11017479999999999,
+    "turns": 7,
+    "seconds": 20,
+    "inputTokens": 274761,
+    "outputTokens": 2129,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 4,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 2
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "plain",
+    "rep": 1,
+    "task": 2,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.0927714,
+    "turns": 5,
+    "seconds": 15,
+    "inputTokens": 197396,
+    "outputTokens": 1860,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 6,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "plain",
+    "rep": 1,
+    "task": 3,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.06611810000000001,
+    "turns": 5,
+    "seconds": 11,
+    "inputTokens": 186555,
+    "outputTokens": 913,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 8,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 4
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "plain",
+    "rep": 1,
+    "task": 4,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.1022538,
+    "turns": 6,
+    "seconds": 16,
+    "inputTokens": 240542,
+    "outputTokens": 2041,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 10,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 5
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "plain",
+    "rep": 1,
+    "task": 5,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.1088656,
+    "turns": 6,
+    "seconds": 20,
+    "inputTokens": 240219,
+    "outputTokens": 2581,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 14,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 6
+  }
+]
