@@ -31,7 +31,8 @@ Check this first. A change is small when all three are true:
 If any is false, or you are in doubt, or `.register/.link.json` exists, it is a
 full task: go to Start.
 
-For a small change, do only this:
+For a small change, do only this, and skip everything under Start: no task
+file, no claim, no memory file.
 
 - Run the Sync command, if there is one. Read `mistakes/index` and
   `learnings/index` and follow the matching active lines (steps 3 and 4 under
@@ -46,11 +47,11 @@ For a small change, do only this:
      with the dash, all five fields and your agent name before your initials:
 
      ```
-     - <date> | <what was done> | <agent>/<initials> | <HEAD> | <their ids or none>
+     - <date> | <what was done> | <agent>/<initials> | <short HEAD> | <their ids or none>
      ```
 
      `<agent>` is the name of the tool you are, for example `codex/sz` or
-     `claude-code/sz`. `<HEAD>` is `git rev-parse --short HEAD`; `-` when the
+     `claude-code/sz`. `<short HEAD>` is `git rev-parse --short HEAD`; `-` when the
      project is not in Git; the HEAD you worked on followed by ` not committed`
      when your tool refuses to commit. A refused commit does not make it a full
      task. The last field holds only the IDs of the mistakes and learnings you

@@ -30,7 +30,7 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 69, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 74, `block is ${lines.length} lines`)
   assert.match(lines.at(-4), /^Initials:/)
   assert.match(lines.at(-3), /^Sync:/)
   assert.match(lines.at(-2), /^Board:/)
@@ -40,10 +40,13 @@ test('block covers learnings and stays short', () => {
 test('the block has a quick path for small changes, complete without the skill', () => {
   const block = read('AGENTS-BLOCK.md')
   for (const re of [/Small change/, /\.register\/log/, /task: log/, /\.link\.json/, /in doubt/i, /names no (existing )?task or board item/,
-    /finish (it )?in this session/, /nothing will be left for the next agent/, /a mistake \(step 6\) or none/, /or none, each with task: log/,
+    /finish (it )?in this session/, /nothing will be left for the next agent/, /a mistake \(step 6\) or none/, /Both have task: log/,
     /\.register\/templates\/log/, /If it stops being small, start at step 1/]) assert.match(block, re)
   // Shown in full: a first run with the real tool, given only "as its first lines show", dropped the dash and wrote "bn" and "pending".
-  assert.match(block, /^  - <date> \| <what was done> \| <agent>\/<initials> \| <HEAD> \| <their ids or none>/m)
+  assert.match(block, /^  - <date> \| <what was done> \| <agent>\/<initials> \| <short HEAD> \| <their ids or none>$/m)
+  // Found by the review: the block must say what a small change does not do, and nothing may share the format line.
+  for (const re of [/has no task file, claim or memory file and skips the steps below/, /write no log line/, /is - when not in Git/,
+    /" not committed"/, /does not make it a full task/, /Then sync back\./]) assert.match(block, re)
   assert.match(block, /after your commit/)
   assert.ok(block.indexOf('Small change') < block.indexOf('Before starting'))
   // The skill is for a full task: a small change does not load it.
@@ -76,7 +79,8 @@ test('skills carry the quick path', () => {
   assert.match(description, /small change/i)
   for (const re of [/^## Small change\?$/m, /\.register\/log/, /task: log/, /in doubt/i, /names no task or board item/, /finish it in this session/,
     /a mistake or none/i, /If it stops being small/]) assert.match(skill, re)
-  assert.match(skill, /- <date> \| <what was done> \| <agent>\/<initials> \| <HEAD> \| <their ids or none>/)
+  assert.match(skill, /- <date> \| <what was done> \| <agent>\/<initials> \| <short HEAD> \| <their ids or none>/)
+  assert.match(skill, /skip everything under Start/)
   assert.match(skill, /after your (last )?commit/)
   // Codex, first run: who was `/root/bn`, the hash 40 characters, entries `L-...; no mistakes`.
   for (const re of [/for example `codex\/sz`/, /the single word `none`/, /separated by a space/, /A refused commit does not make it a full\s+task/]) assert.match(skill, re)
