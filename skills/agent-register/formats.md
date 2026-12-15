@@ -143,6 +143,8 @@ promoted_to:                # where the rule now lives: AGENTS.md, a test, a lin
 ## Rule for next time
 ```
 
+A mistake written by a small change has `task: log`: there is no task file.
+
 ## Learning: `learnings/<id>-<slug>.md`
 
 Optional. One thing that is true about the project. Only its author (the same
@@ -168,6 +170,25 @@ Access tokens rotate every hour, so a job longer than that must refresh.
 
 There is no `status` field. A learning is superseded when another learning names
 it in `supersedes`; the old file is never edited to say so.
+
+A learning written by a small change has `task: log`, and its ID goes in the
+log line.
+
+## Log: `.register/log`
+
+One line per small change, added at the end. Change no other line. If the file
+is missing, create it with the two header lines.
+
+```
+# One line per small change, newest last. Add yours at the end; change no other line.
+# - date | what was done | who | commit | entries
+- 2026-12-15 | Norway (NO) is charged 25% tax | claude-code/sz | 3f2a91c | none
+```
+
+`who` is `<agent>/<initials>`. `commit` is HEAD after your last commit, `-` when
+the project is not in Git, or the HEAD you worked on followed by ` not committed`
+when your tool refuses to commit. `entries` is the IDs of the mistakes and
+learnings you wrote, or `none`.
 
 ## Contents page: `.register/index`
 

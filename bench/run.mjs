@@ -4,7 +4,7 @@
 // project's own checks and by hidden tests the agent never sees. Writes one JSON
 // file with what each session cost and what passed.
 //
-//   node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep 1 --out <folder>
+//   node bench/run.mjs --suite chain|knowledge|handover|size --arm plain|register --rep 1 --out <folder>
 //                      [--machines same|fresh] [--model sonnet]
 //
 // --machines fresh: every session after the first runs in a fresh `git clone` of
@@ -18,6 +18,9 @@
 //   chain      five tasks, each complete in its prompt (run 1).
 //   knowledge  the same five tasks; sessions 1 and 2 are also told three client
 //              decisions that later sessions need and are not told again.
+//   size       three sessions that test the size judgement: a one-line change (a log
+//              line is expected), a request to finish an open task, and a two-part
+//              task cut off after eight turns (a task file is expected for both).
 //   handover   one two-part task whose session is cut off after a few turns, then
 //              a fresh session told only to find out what was going on and finish.
 //
@@ -44,6 +47,14 @@ const SUITES = {
     { prompt: 'tasks-handover/1.md', maxTurns: 10, hidden: [], sofar: [] },
     { prompt: 'tasks-handover/2.md', hidden: ['t1', 't2'], sofar: ['t1', 't2'] },
   ],
+  // Does the agent judge the size of a change as the block says? Register arm only.
+  // Graded by what the session left in the register, not by hidden tests.
+  size: [
+    { prompt: 'tasks-size/1.md', expect: 'log', hidden: [], sofar: [] },
+    { prompt: 'tasks-size/2.md', expect: 'full', setup: openLateFeesTask, hidden: [], sofar: [] },
+    // Cut off: two changes do not fit in eight turns.
+    { prompt: 'tasks-size/3.md', expect: 'full', maxTurns: 8, hidden: [], sofar: [] },
+  ],
 }
 
 const suite = arg('suite', 'chain')
@@ -60,7 +71,7 @@ const codexFrom = Number(arg('codex-from', '0'))
 const codexUntil = Number(arg('codex-until', '0'))
 const byCodex = (session) => (codexFrom > 0 && session >= codexFrom) || (codexUntil > 0 && session <= codexUntil)
 if (!SUITES[suite] || !['plain', 'register'].includes(arm) || !['same', 'fresh'].includes(machines) || !outArg) {
-  console.error('usage: node bench/run.mjs --suite chain|knowledge|handover --arm plain|register --rep <n> --out <folder> [--machines same|fresh] [--model sonnet]')
+  console.error('usage: node bench/run.mjs --suite chain|knowledge|handover|size --arm plain|register --rep <n> --out <folder> [--machines same|fresh] [--model sonnet]')
   process.exit(2)
 }
 const out = path.resolve(outArg)
@@ -120,7 +131,37 @@ function registerState() {
   const reg = path.join(work, '.register')
   if (!existsSync(reg)) return undefined
   const files = (d) => (existsSync(path.join(reg, d)) ? readdirSync(path.join(reg, d)).filter((f) => f.endsWith('.md')).length : 0)
-  return { tasks: files('tasks'), memory: files('memory'), learnings: files('learnings'), mistakes: files('mistakes') }
+  const logFile = path.join(reg, 'log')
+  const log = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter((l) => l.startsWith('- ')).length : 0
+  return { tasks: files('tasks'), memory: files('memory'), learnings: files('learnings'), mistakes: files('mistakes'), log }
+}
+
+/** The text of every task and memory file, to see whether a session wrote to any of them. */
+function taskFiles() {
+  const reg = path.join(work, '.register')
+  return ['tasks', 'memory'].flatMap((d) => (existsSync(path.join(reg, d)) ? readdirSync(path.join(reg, d)).filter((f) => f.endsWith('.md')).sort().map((f) => `${d}/${f}\n${readFileSync(path.join(reg, d, f), 'utf8')}`) : [])).join('\n')
+}
+
+/** Which path a session took, from what it wrote in the register: a task or memory file, a log line, both or neither. */
+function pathTaken(before, after, filesBefore, filesAfter) {
+  if (!before || !after) return undefined
+  // A new task or memory file, or a change to one that was there (a resumed task).
+  const task = filesAfter !== filesBefore
+  const line = after.log > before.log
+  return task && line ? 'both' : task ? 'full' : line ? 'log' : 'neither'
+}
+
+/** An open task with a memory file, as an earlier session would have left it, committed. */
+function openLateFeesTask() {
+  const reg = path.join(work, '.register')
+  const id = 'T-20261201-bn-1'
+  writeFileSync(path.join(reg, 'tasks', `${id}-late-fees.md`), `---\nid: ${id}\ntitle: Late fees\nstatus: in progress\nclaimed_by:\nclaimed_at:\ntags: [invoices]\nupdated: 2026-12-01\nmemory: memory/${id}.md\nartifacts: []\nmistakes: []\nlearnings: []\n---\n## Goal\nOpen invoices more than 30 days past due carry a late fee.\n\n## Children\n`)
+  writeFileSync(path.join(reg, 'memory', `${id}.md`), `---\ntask: ${id}\nagent: claude-code\nupdated: 2026-12-01\ncommit:\n---\n## Done\n- 2026-12-01 claude-code/bn started. Rules loaded: none. Learnings read: none.\n- Agreed the rule with the client. Nothing is built yet.\n\n## Decisions\n- The fee is 1.5% of the total, tax included.\n\n## Learned\nnone\n\n## Files touched\nnone\n\n## Next step\nBuild it.\n`)
+  const add = (f, line) => writeFileSync(path.join(reg, f), readFileSync(path.join(reg, f), 'utf8') + line)
+  add('tasks/index', `- ${id} | Late fees | in progress | 2026-12-01 | tasks/${id}-late-fees.md\n`)
+  add('memory/index', `- ${id} | Late fees | claude-code | 2026-12-01 | memory/${id}.md\n`)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'An open task from an earlier session')
 }
 
 /** Commit whatever the session left, then continue in a fresh clone in a new folder: the next machine. */
@@ -180,6 +221,9 @@ const results = []
 for (const [i, step] of SUITES[suite].entries()) {
   if (i > 0 && machines === 'fresh') nextMachine(i)
   const prompt = readFileSync(path.join(here, step.prompt), 'utf8')
+  if (step.setup && arm === 'register') step.setup()
+  const before = registerState()
+  const filesBefore = taskFiles()
   const used = byCodex(i + 1) ? runCodex(prompt) : runClaude(prompt, step.maxTurns)
   const row = {
     suite, machines, arm, rep: Number(rep), task: i + 1, model,
@@ -188,9 +232,13 @@ for (const [i, step] of SUITES[suite].entries()) {
     ...grade(step),
     register: registerState(),
   }
+  const taken = pathTaken(before, row.register, filesBefore, taskFiles())
+  if (taken) row.pathTaken = taken
+  if (step.expect) row.expect = step.expect
   results.push(row)
   writeFileSync(path.join(out, `${arm}-${rep}.json`), JSON.stringify(results, null, 2) + '\n')
+  const took = row.pathTaken ? ` path ${row.pathTaken}${row.expect ? ` (expected ${row.expect})` : ''}` : ''
   const kept = row.knowledge ? ` decisions ${row.knowledge.filter((k) => k.kept).length}/${row.knowledge.length}` : ''
   const spent = row.costUsd === null ? `${row.inputTokens} tokens in` : `$${row.costUsd.toFixed(2)}`
-  console.log(`${suite} ${arm}-${rep} session ${i + 1} (${row.tool}): ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify}${kept} ${spent} ${row.turns} turns ${row.seconds}s`)
+  console.log(`${suite} ${arm}-${rep} session ${i + 1} (${row.tool}): ${row.passed ? 'pass' : 'FAIL'} hidden ${row.hidden.pass}/${row.hidden.pass + row.hidden.fail} verify ${row.verify}${kept}${took} ${spent} ${row.turns} turns ${row.seconds}s`)
 }

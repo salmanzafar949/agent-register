@@ -8,7 +8,7 @@ import { readSource } from './source.mjs'
 export const FOLDERS = ['tasks', 'artifacts', 'memory', 'mistakes', 'learnings', 'sprints']
 
 /** The file formats copied into `.register/templates/`, for an agent to copy from: a new register has no file to learn the shape from. */
-export const TEMPLATES = ['task.md', 'memory.md', 'mistake.md', 'learning.md', 'sprint.md']
+export const TEMPLATES = ['task.md', 'memory.md', 'mistake.md', 'learning.md', 'sprint.md', 'log']
 
 /** Writes `text` to `file` only if nothing is there. Returns true when it wrote. */
 export async function writeIfMissing(file, text) {
@@ -33,6 +33,8 @@ export async function ensureRegister(projectDir) {
   const header = await readSource('templates/index')
   const files = FOLDERS.map((f) => [`.register/${f}/index`, header])
   files.push(['.register/index', await readSource('templates/contents.md')])
+  // Small changes add one line here in place of a task file. It starts as its two header lines, which give the format.
+  files.push(['.register/log', await readSource('templates/log')])
 
   // Templates are skipped as a whole when their folder is a link that leaves the project.
   const skipped = []

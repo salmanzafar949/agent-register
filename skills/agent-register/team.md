@@ -5,6 +5,9 @@ project on a server the team runs. The files are still where content is read and
 written: you read and edit `.register/` as always. The server adds locks that it
 enforces, and a sync client keeps your folder equal to the server's.
 
+A linked project has no quick path for small changes yet: the server does not
+carry `.register/log`. Every change is a full task.
+
 You need no tool for this. If the `register` command is on the PATH, it makes
 some steps easier; if it is not, the steps in the main skill work as written.
 Check with `register status` (it says who you are and what you hold).

@@ -128,3 +128,14 @@ test('a block without the Project line is older', async () => {
   const current = await readSource('AGENTS-BLOCK.md')
   assert.equal(findBlock(current.replace(/^Project:.*\n/m, '')), 'older')
 })
+
+test('a block written before the quick path is older, and is still never touched', async (t) => {
+  const before = readFileSync(new URL('./fixtures/block-0.5.md', import.meta.url), 'utf8')
+  assert.equal(findBlock(before), 'older')
+  assert.equal(findBlock(await readSource('AGENTS-BLOCK.md')), 'current')
+  const p = await project(t)
+  await p.write('AGENTS.md', '# Mine\n\n' + before)
+  const r = await ensureBlock(p.dir, { initials: 'sz', sync: 'none' })
+  assert.equal(r.action, 'kept-older')
+  assert.equal(await p.read('AGENTS.md'), '# Mine\n\n' + before)
+})

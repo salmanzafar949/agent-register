@@ -96,6 +96,15 @@ describe('checkHealth', () => {
       expect(await kindsFor(f)).toEqual([`index-out-of-date:${B}`])
     })
 
+    it('does not call a learning written by a small change (task: log) a broken or one-way link', async () => {
+      const f = withLearnings({ change: (x) => {
+        x[pA] = x[pA].replace(`task: ${TASK_ID}`, 'task: log')
+        x[TASK_FILE] = x[TASK_FILE].replace(`\nlearnings: [${pA}]`, '')
+      } })
+      expect(f[pA]).toContain('task: log')
+      expect(await kindsFor(f)).toEqual([])
+    })
+
     it('flags two learnings with one ID', async () => {
       const f = withLearnings()
       f[`learnings/${A}-again.md`] = f[pA]
@@ -300,6 +309,17 @@ describe('checkHealth', () => {
     // The older form, the mistake's ID in the list, still counts as a link back.
     files[TASK_FILE] = files[TASK_FILE].replace('mistakes: []', `mistakes: [${MISTAKE_ID}]`)
     expect(await details(files)).toEqual([])
+  })
+
+  it('does not call a mistake written by a small change (task: log) a broken or one-way link', async () => {
+    const files = fixtureV2()
+    files[TASK_FILE] = files[TASK_FILE].replace(`mistakes: [${MISTAKE_FILE}]`, 'mistakes: []')
+    files[MISTAKE_FILE] = files[MISTAKE_FILE].replace(`task: ${TASK_ID}`, 'task: log')
+    expect(files[MISTAKE_FILE]).toContain('task: log')
+    expect(await details(files)).toEqual([])
+    // Its other checks still run.
+    files[MISTAKE_FILE] = files[MISTAKE_FILE].replace(/superseded_by:.*/, 'superseded_by: M-nope')
+    expect(await details(files)).toEqual([`broken-link:${MISTAKE_ID}:superseded_by M-nope does not exist`])
   })
 
   it('flags an active mistake with nothing under "Rule for next time"', async () => {

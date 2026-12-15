@@ -1,6 +1,6 @@
 ---
 id: M-YYYYMMDD-xx-1
-task: T-YYYYMMDD-xx-1
+task: T-YYYYMMDD-xx-1      # the task it happened on; or log for a small change
 tags: []
 date: YYYY-MM-DD
 status: active             # active | superseded | promoted

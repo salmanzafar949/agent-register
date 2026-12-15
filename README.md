@@ -64,7 +64,10 @@ with the register and without it, three chains each. Details and limits are in
 | Codex starts, Claude Code takes over: decisions Claude Code kept | 8 of 9 | 9 of 9 |
 
 If you only ever use one tool on one machine, that tool's own memory does nearly
-as well, and the register costs about 55 percent more. The register earns its
+as well, and the register costs about 55 percent more. Since 0.6 a small change
+can leave one line in a log in place of a task. In run 6 that brought the extra
+from 66 percent to 42 percent, with 14 of 15 sessions taking the shorter path.
+The aim was 30 percent, so it is cheaper, not cheap. The register earns its
 cost when work moves: to a teammate, to another machine, or to another tool,
 including one person who switches between Claude Code, Codex, Cursor and others.
 A tool's own memory stays inside that tool, on that machine. The register is
@@ -92,6 +95,7 @@ project/
 ├── AGENTS.md          # how to work (short, in Git)
 └── .register/
     ├── index          # the contents page: links to everything below
+    ├── log            # one line per small change
     ├── tasks/         # one file per task: goal, status, claim
     ├── artifacts/     # what each task produced
     ├── memory/        # what was done and decided on each task, and the handoff
@@ -108,6 +112,23 @@ a priority and a sprint.
 
 Every agent follows the same loop: **fetch → find the task → load its memory,
 matching mistakes and learnings → work → checkpoint → write back.**
+
+### Small changes
+
+Not every change needs a task. When a request names no existing task or board
+item, the agent expects to finish it in the session, and nothing will be left
+for the next agent to continue, the agent reads the mistakes and learnings
+indexes, does the work, and adds one line to `.register/log`:
+
+```
+# - date | what was done | who | commit | entries
+- 2026-12-15 | Norway (NO) is charged 25% tax | claude-code/sz | 3f2a91c | none
+```
+
+There is no task file, no claim and no memory file. A mistake or a learning is
+still written when there is one. In doubt, the change is a task, and work that
+grows part-way becomes one. A project linked to a team server does not use this
+yet.
 
 ### Learnings
 
@@ -191,9 +212,10 @@ and set up Agent Register in this project.*
      printf '# - id | title | status | last updated | path\n' > .register/$d/index
    done
    ```
-   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`, and
-   the five format files (`task.md`, `memory.md`, `mistake.md`, `learning.md`,
-   `sprint.md`) from [`templates/`](templates/) into `.register/templates/`.
+   Copy [`templates/contents.md`](templates/contents.md) to `.register/index`,
+   [`templates/log`](templates/log) to `.register/log`, and the format files
+   (`task.md`, `memory.md`, `mistake.md`, `learning.md`, `sprint.md`, `log`) from
+   [`templates/`](templates/) into `.register/templates/`.
 2. Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into your `AGENTS.md`. Fill in your
    initials and sync command. For Claude Code, create `CLAUDE.md` with the one
    line `@AGENTS.md`.
@@ -359,8 +381,8 @@ choose the step.
 
 ## Roadmap
 
-1. **Open spec** (this repo). Done: version 0.5, which adds learnings and the
-   contents page.
+1. **Open spec** (this repo). Done: version 0.6, which adds a quick path for small
+   changes to 0.5's learnings and contents page.
 2. **Skills** (this repo): the agent itself sets up, follows and checks the
    register, with no tool to install. Done, including a section for team mode.
 3. **Optional app** (in [`app/`](app/README.md)): a local board, then a

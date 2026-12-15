@@ -13,6 +13,8 @@ export const STALE_COMMITS = 20
 const MEMORY_EXPECTED = ['in review', 'done']
 /** A task in one of these is finished: its memory is expected to fall behind HEAD, so it is never called stale. */
 const FINISHED = ['done', 'dropped']
+/** What `task` holds in a mistake or learning written by a small change: there is no task file to link to. */
+const FROM_LOG = 'log'
 
 export type ClaimState = 'none' | 'live' | 'expired'
 
@@ -128,8 +130,10 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
 
   for (const m of reg.mistakes) {
     if (m.error) continue
+    // `task: log` is an entry written by a small change, which has no task file (SPEC.md, Log).
     const task = taskOf.get(str(m.data.task))
-    if (!task) add('broken-link', m.id, `task ${str(m.data.task)} does not exist`)
+    if (str(m.data.task) === FROM_LOG) { /* nothing to link to */ }
+    else if (!task) add('broken-link', m.id, `task ${str(m.data.task)} does not exist`)
     else if (!task.error && !list(task.data.mistakes).some((item) => names(item, m))) {
       add('one-way-link', m.id, `Task ${task.id} does not list ${m.path} in its mistakes`)
     }
@@ -145,7 +149,8 @@ export async function checkHealth(reg: Register, opts: HealthOpts): Promise<Warn
   for (const l of reg.learnings) {
     if (l.error) continue
     const task = taskOf.get(str(l.data.task))
-    if (!task) add('broken-link', l.id, `task ${str(l.data.task)} does not exist`)
+    if (str(l.data.task) === FROM_LOG) { /* nothing to link to */ }
+    else if (!task) add('broken-link', l.id, `task ${str(l.data.task)} does not exist`)
     else if (!task.error && !list(task.data.learnings).some((item) => names(item, l))) {
       add('one-way-link', l.id, `Task ${task.id} does not list ${l.path} in its learnings`)
     }

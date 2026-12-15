@@ -2,6 +2,9 @@
 
 ## When to write one
 
+On a small change, which has no task, the mistake's front matter has
+`task: log` and its ID goes in your line in `.register/log`.
+
 Write a mistake entry when both are true:
 
 1. Something cost a retry, or would have shipped wrong if it had not been caught.
@@ -41,10 +44,11 @@ the root cause, and it points to the best fix: make the mistake impossible.
 ## Steps
 
 1. Create `mistakes/M-<YYYYMMDD>-<initials>-<n>-<slug>.md`
-   ([formats.md](formats.md)) with `task` set to your task and tags that the next
+   ([formats.md](formats.md)) with `task` set to your task (`task: log` on a small change) and tags that the next
    task of this kind would carry.
 2. Fill all five sections. Keep each to a few lines.
-3. Add its path to your task's `mistakes` list.
+3. Add its path to your task's `mistakes` list. On a small change, skip this step:
+   there is no task file, and the ID goes in your log line.
 4. Add the index line, with the rule sentence and the tags:
    `- <id> | <rule sentence> | active [tag, tag] | <date> | <path>`
 

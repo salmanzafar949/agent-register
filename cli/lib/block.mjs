@@ -18,10 +18,10 @@ export function fillBlock(block, { initials, sync, board = 'none', project = 'co
   }).join('\n')
 }
 
-/** Whether a file already has the block: `none`, `current`, or `older` (written before learnings, the templates folder or the Board line). */
+/** Whether a file already has the block: `none`, `current`, or `older` (written before learnings, the templates folder, the Board line or the quick path for small changes). */
 export function findBlock(agentsText) {
   if (!/^## Agent Register\b/m.test(agentsText)) return 'none'
-  const current = agentsText.includes('learnings/index') && agentsText.includes('.register/templates/') && /^Board:/m.test(agentsText) && /^Project:/m.test(agentsText)
+  const current = agentsText.includes('learnings/index') && agentsText.includes('.register/templates/') && agentsText.includes('.register/log') && /^Board:/m.test(agentsText) && /^Project:/m.test(agentsText)
   return current ? 'current' : 'older'
 }
 

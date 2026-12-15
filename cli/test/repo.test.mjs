@@ -30,11 +30,88 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 65, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 74, `block is ${lines.length} lines`)
   assert.match(lines.at(-4), /^Initials:/)
   assert.match(lines.at(-3), /^Sync:/)
   assert.match(lines.at(-2), /^Board:/)
   assert.match(lines.at(-1), /^Project:/)
+})
+
+test('the block has a quick path for small changes, complete without the skill', () => {
+  const block = read('AGENTS-BLOCK.md')
+  for (const re of [/Small change/, /\.register\/log/, /task: log/, /\.link\.json/, /in doubt/i, /names no (existing )?task or board item/,
+    /finish (it )?in this session/, /nothing will be left for the next agent/, /a mistake \(step 6\) or none/, /Both have task: log/,
+    /\.register\/templates\/log/, /If it stops being small, start at step 1/]) assert.match(block, re)
+  // Shown in full: a first run with the real tool, given only "as its first lines show", dropped the dash and wrote "bn" and "pending".
+  assert.match(block, /^  - <date> \| <what was done> \| <agent>\/<initials> \| <short HEAD> \| <their ids or none>$/m)
+  // Found by the review: the block must say what a small change does not do, and nothing may share the format line.
+  for (const re of [/has no task file, claim or memory file and skips the steps below/, /write no log line/, /is - when not in Git/,
+    /" not committed"/, /does not make it a full task/, /Then sync back\./]) assert.match(block, re)
+  assert.match(block, /after your commit/)
+  assert.ok(block.indexOf('Small change') < block.indexOf('Before starting'))
+  // The skill is for a full task: a small change does not load it.
+  const skillLine = block.indexOf('agent-register skill')
+  assert.ok(skillLine > block.indexOf('Small change'))
+  assert.match(block, /Full task: load the agent-register skill/)
+})
+
+test('small changes and the log: block, spec, formats and README agree', () => {
+  const spec = read('SPEC.md')
+  const formats = read('skills/agent-register/formats.md')
+  for (const [name, text] of [['SPEC.md', spec], ['formats.md', formats], ['README.md', read('README.md')]]) {
+    assert.match(text, /\.register\/log/, name)
+    assert.match(text, /date \| what was done \| who \| commit \| entries/, name)
+  }
+  for (const [name, text] of [['SPEC.md', spec], ['formats.md', formats]]) assert.match(text, /task: log/, name)
+  assert.match(spec, /^Version 0\.6 · 2026-12-\d\d$/m)
+  assert.match(spec, /^### Log — `\.register\/log`$/m)
+  assert.match(spec, /^└── log\b|^    ├── log\b/m)
+  for (const re of [/in doubt/i, /\.link\.json/, /names no existing task or board item/, /finish it in this session/, /nothing (is|will be) left for the next agent/,
+    /MUST NOT edit or reorder/, /No log line is written/, /not committed/, /merge conflict at the end of the file/]) assert.match(spec, re)
+  assert.equal(linesOf(read('templates/log'))[1], '# - date | what was done | who | commit | entries')
+})
+
+test('skills carry the quick path', () => {
+  const skill = read('skills/agent-register/SKILL.md')
+  const description = skill.match(/^description: (.*)$/m)[1]
+  assert.match(description, /full task/)
+  assert.doesNotMatch(description, /any task/)
+  assert.match(description, /small change/i)
+  for (const re of [/^## Small change\?$/m, /\.register\/log/, /task: log/, /in doubt/i, /names no task or board item/, /finish it in this session/,
+    /a mistake or none/i, /If it stops being small/]) assert.match(skill, re)
+  assert.match(skill, /- <date> \| <what was done> \| <agent>\/<initials> \| <short HEAD> \| <their ids or none>/)
+  assert.match(skill, /skip everything under Start/)
+  assert.match(skill, /after your (last )?commit/)
+  // Codex, first run: who was `/root/bn`, the hash 40 characters, entries `L-...; no mistakes`.
+  for (const re of [/for example `codex\/sz`/, /the single word `none`/, /separated by a space/, /A refused commit does not make it a full\s+task/]) assert.match(skill, re)
+  assert.ok(skill.indexOf('## Small change?') < skill.indexOf('## Start'))
+  assert.match(read('skills/agent-register/team.md'), /no quick path/i)
+  for (const f of ['learnings.md', 'mistakes.md']) assert.match(read(`skills/agent-register/${f}`), /task: log/, f)
+  const check = read('skills/register-check/SKILL.md')
+  for (const re of [/\.register\/log/, /five fields/, /task: log/, /Malformed log line/, /No `\.register\/log`/]) assert.match(check, re)
+  const init = read('skills/register-init/SKILL.md')
+  assert.match(init, /\.register\/log/)
+  assert.match(init, /# - date \| what was done \| who \| commit \| entries/)
+})
+
+test('review fixes for the quick path: templates, skill steps, README figures and the cut-off limit', () => {
+  // The templates are what a block-only agent copies: they must allow `task: log`.
+  for (const f of ['learning.md', 'mistake.md']) assert.match(read(`templates/${f}`), /^task: .*or `?log`? for a small change/m, f)
+  // The numbered steps for writing one do not send a small change looking for a task file.
+  for (const f of ['learnings.md', 'mistakes.md']) {
+    const text = read(`skills/agent-register/${f}`)
+    assert.match(text, /On a small change, skip this step/, f)
+    assert.match(text, /`task: log` on a small change/, f)
+  }
+  // The README gives the whole result, not only the sessions that took the quick path.
+  const readme = read('README.md')
+  assert.match(readme, /42 percent/)
+  assert.match(readme, /14 of 15/)
+  assert.match(readme, /aim was 30 percent/)
+  // A session cut off part-way on the quick path leaves nothing: said in the known limits.
+  assert.match(read('SPEC.md'), /A small change that is cut off part-way leaves nothing in the register/)
+  assert.match(read('bench/RESULTS.md'), /\| Extra over plain \| \| 66 percent \| 42 percent \|/)
+  assert.match(read('bench/RESULTS.md'), /not re-run with the final wording/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {
@@ -44,9 +121,9 @@ test("this repository's AGENTS.md carries the current block and fits", () => {
   for (const l of linesOf(read('AGENTS-BLOCK.md')).slice(0, -4)) assert.ok(agents.includes(l), l)
 })
 
-test('spec is 0.5 and defines learnings', () => {
+test('spec is 0.6 and defines learnings', () => {
   const spec = read('SPEC.md')
-  assert.match(spec, /^Version 0\.5 · /m)
+  assert.match(spec, /^Version 0\.6 · /m)
   assert.match(spec, /L-<YYYYMMDD>-<initials>-<n>/)
   assert.match(spec, /### Learning — `learnings\/<id>-<slug>\.md`/)
   assert.match(spec, /### Contents page — `\.register\/index`/)

@@ -104,9 +104,9 @@ const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AG
 
 /** The lines printed after a run. */
 export function report({ register, block, pointers, gitignore, memory = [], skills, docs, found }) {
-  // The five templates are one line, not five.
+  // The templates are one line, not one each.
   const isTemplate = (f) => f.startsWith('.register/templates/')
-  const created = register.created.filter((f) => !isTemplate(f))
+  const created = register.created.filter((f) => !isTemplate(f)).map((f) => (f === '.register/log' ? '.register/log (one line per small change)' : f))
   if (register.created.some(isTemplate)) created.push('.register/templates/ (the file formats, for agents to copy)')
   const kept = []
   if (block.action === 'created') created.push('AGENTS.md')
@@ -127,8 +127,8 @@ export function report({ register, block, pointers, gitignore, memory = [], skil
   const left = kept.length + register.kept.length + (skills?.kept ?? 0)
   if (left) lines.push(`Left alone: ${left} file${left === 1 ? '' : 's'} that already existed.`)
   if (block.action === 'kept-older') {
-    lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/',
-      `until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
+    lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/ or the',
+      `quick path for small changes until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
   }
   if (docs?.memoryTemplate === 'kept' && !docs.kept.includes('.register/templates/memory.md')) {
     lines.push('', '.register/templates/memory.md was changed by hand, so it was left alone. Add a "## Docs" section to it, so agents say which pages they changed.')

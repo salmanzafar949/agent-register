@@ -30,10 +30,16 @@ these checks find. Change nothing unless the user asks you to fix it.
 | 16 | Doc and task disagree | Only when `docs/product/` exists. A feature page lists a task in `tasks` whose `docs` does not include the page, or a task lists a page in `docs` that does not exist or does not list the task. A task ID in `tasks` that names no task. |
 | 17 | Feature graph out of date | Only when `docs/product/` exists. A `depends_on` names a feature with no page; or the feature list or the mermaid graph in `docs/product/index.md` does not match the pages whose status is not `removed` (a feature or an arrow is missing, or one is there that no page gives). |
 | 18 | Malformed feature page | A file in `docs/product/features/` whose front matter does not parse, lacks `feature`, `title` or `status`, whose `feature` is not its file name, or that has no "What it does" section. |
+| 19 | Malformed log line | Only when `.register/log` exists. Its first two lines are not the header (`# One line per small change...` and `# - date \| what was done \| who \| commit \| entries`); or a line starting with `- ` does not have five fields; or an ID in its last field names no mistake or learning. Report it. Never rewrite the log. |
 
 ## Not problems
 
 Do not report any of these:
+
+- No `.register/log`, or a log holding only its two header lines. It is optional.
+- Log lines that are not in date order.
+- A mistake or a learning with `task: log`. It was written by a small change,
+  which has no task: checks 7, 8 and 14 do not apply to its `task`.
 
 - The status field of `memory/index` holding an agent name, or of
   `artifacts/index` holding a file type. That is the format.

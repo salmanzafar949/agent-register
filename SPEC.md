@@ -1,14 +1,15 @@
 # Agent Register — Specification
 
-Version 0.5 · 2026-12-07
+Version 0.6 · 2026-12-15
 
 Agent Register gives every project a register in plain files that any agent can read:
 **tasks** (what to do), **artifacts** (what was produced), **memory** (what happened)
 and **mistakes** (what not to repeat). Three more folders are optional:
 **learnings** (what is known about the project), **sprints** (which tasks are
 planned for when) and **history** (every change to a task, written by tools). An
-optional contents page, `.register/index`, links them all. `AGENTS.md` says how to
-work; `.register/` holds everything else.
+optional contents page, `.register/index`, links them all, and an optional
+`.register/log` holds one line for each change too small to need a task.
+`AGENTS.md` says how to work; `.register/` holds everything else.
 
 The words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -20,6 +21,7 @@ project/
 ├── CLAUDE.md              # same block, or a line importing AGENTS.md
 └── .register/
     ├── index                                       # optional: the contents page
+    ├── log                                         # optional: one line per small change
     ├── templates/                                  # optional: the file formats, to copy
     ├── tasks/
     │   ├── index
@@ -47,8 +49,8 @@ project/
 `AGENTS.md` changes rarely and holds no history. Everything that changes lives in
 `.register/`.
 
-A register without `learnings/`, `sprints/`, `history/` or the contents page is
-complete and valid. Every register
+A register without `learnings/`, `sprints/`, `history/`, the contents page or the
+log is complete and valid. Every register
 written for an earlier version of this specification is still valid.
 
 In a project that uses a sync client with a server (section 9), `.register/` can
@@ -307,6 +309,9 @@ agent can follow without knowing the story.
   no longer need to load it. This is the best outcome: a rule a machine enforces
   cannot be forgotten.
 
+`task` is the ID of the task the mistake happened on. A mistake written by a
+small change (section 7), which has no task, has `task: log`.
+
 ### Learning — `learnings/<id>-<slug>.md`
 
 Optional. A learning is one thing that is true about the project now, that the
@@ -341,7 +346,8 @@ Access tokens rotate every hour, so a job longer than that must refresh.
   exactly. Use a topic the contents page already lists when one fits.
 - `task` is the writer's own task: the one being worked on when the learning was
   written. The writer adds the learning's path to that task's `learnings` field,
-  so the link goes both ways.
+  so the link goes both ways. A learning written by a small change (section 7),
+  which has no task, has `task: log`, and the log line names it.
 - Links in the body are relative markdown links. `related` holds the same links
   as paths. Neither requires an edit to another task's files.
 - There is no `status` field.
@@ -391,6 +397,38 @@ learning with a new topic, and changes no other line.
 
 The page holds nothing that exists nowhere else: the topics are the first tags of
 the learnings, so the page can be rebuilt from the files.
+
+### Log — `.register/log`
+
+Optional. One line for each small change (section 7): a change that has no task
+file, no claim and no memory file. The file starts with two header lines that
+give the format, and a tool that creates a register SHOULD create it with them.
+
+```
+# One line per small change, newest last. Add yours at the end; change no other line.
+# - date | what was done | who | commit | entries
+- 2026-12-15 | Norway (NO) is charged 25% tax | claude-code/sz | 3f2a91c | none
+- 2026-12-15 | Fixed the typo in the invoice footer | codex/ak | 8be01d4 | L-20261215-ak-1
+```
+
+- **date:** the day, in UTC.
+- **what was done:** one sentence. Like every field, it never contains `|` or a
+  line break.
+- **who:** `<agent>/<initials>`, as in a claim (section 6).
+- **commit:** what the memory file's `commit` holds for a task: HEAD, read after
+  the agent's last commit. The line is written after that commit; in a project
+  that commits `.register/` to Git it goes in with the next commit, and no commit
+  is made for it alone. In a project that is not in Git the field is `-`. When
+  the tool refuses to commit, it is the HEAD worked on, followed by
+  ` not committed`.
+- **entries:** the IDs of the mistakes and learnings this change wrote, separated
+  by a space, or `none`.
+
+An agent adds its line at the end and MUST NOT edit or reorder any other line. If
+the file is missing, the agent creates it with the two header lines.
+
+The log is not an index: no line points at a file, and nothing is claimed through
+it. A change that needs to be found, continued or claimed is a task.
 
 ### Artifacts — `artifacts/<task id>/`
 
@@ -488,6 +526,35 @@ got there.
 The loop applies to any request that changes files or produces something someone
 will use. A question or a discussion is not a task and needs no register entry.
 
+**Small changes.** A change is small when all three of these are true:
+
+- the request names no existing task or board item, and does not ask to resume or
+  finish something started before;
+- the agent expects to finish it in this session;
+- when it is finished, nothing is left for the next agent to continue. A fact the
+  next agent needs about the project is a learning, and writing one does not make
+  the change a task.
+
+If any of them is false, or the agent is in doubt, the change is a task and the
+numbered loop below applies. A new request in a project that has had other
+requests is not a continuation of them.
+
+For a small change the agent syncs, if there is a sync command, then reads
+`mistakes/index` and `learnings/index` and follows the matching active lines
+(step 3). It does the work. At the end it writes a mistake file if anything went
+wrong that the index does not cover, a learning for each fact about the project
+it was told or found that the index does not say, and one line in the log
+(section 5), then syncs. It does not read `tasks/index`, create a task or a
+memory file, claim anything, or run the checks of step 7.
+
+If the work stops being small (it will not be finished, context is about to be
+lost, a second request builds on it), the agent opens a task at that moment and
+follows the loop from step 1, writing what it has done so far in the memory
+file. No log line is written for work that became a task.
+
+A project linked to a server (section 9) has no small changes: every change is a
+task.
+
 1. **Fetch.** Sync `.register/` from shared storage, if used. With a server,
    `SYNC-NOTES.md` is read and acted on first if it exists (section 9).
 2. **Find the task.** Read `tasks/index`. Open the task if it exists; otherwise
@@ -524,6 +591,10 @@ Paste [`AGENTS-BLOCK.md`](AGENTS-BLOCK.md) into `AGENTS.md`, and into `CLAUDE.md
 for tools that read it. Fill in the sync command and your initials convention. With a server, the sync
 command is the sync client's, for example `register sync` (section 9). Keep the
 whole `AGENTS.md` between 50 and 120 lines.
+
+The block carries the whole path for a small change (section 7), so an agent
+needs nothing else for one. It tells an agent that has the agent-register skill
+to load it for a task, not for a small change.
 
 [`WORKFLOW-BLOCK.md`](WORKFLOW-BLOCK.md) is an optional second block. It adds a
 work loop with five phases: `research`, `approach`, `build`, `review`, `done`.
@@ -567,6 +638,9 @@ Nothing in the register calls a board.
 Everything above works with folders and markdown alone, and nothing in this
 section is required. A team that wants more can run a server that holds the
 register. The files stay the way agents read and write content.
+
+A server does not carry `.register/log` yet. In a project linked to one, every
+change is a task (section 7).
 
 ### Three ways to run
 
@@ -674,6 +748,15 @@ file, so a team can go back to shared storage or to Git at any time.
 - **An agent cannot always tell that compaction is coming.** Some tools announce
   it or offer a hook that runs before it; others compact silently. Regular
   checkpoints are the only protection in the second case.
+- **The agent judges whether a change is small, and can be wrong.** A change
+  recorded as one line leaves nothing to continue from. The rule says to treat a
+  change as a task when in doubt, and nothing enforces it.
+- **A small change that is cut off part-way leaves nothing in the register.** Its
+  one line is written at the end. A task leaves its file and claim from the
+  start. When a session may be stopped before it finishes, treat the change as a
+  task.
+- **The log is a shared file.** In a register committed to Git, two branches that
+  both add a line meet as a merge conflict at the end of the file; keep both lines.
 - **Indexes are shared files.** Two agents finishing at the same moment can
   overwrite each other's index line. Storage leases or ETags reduce this; Git
   merges help when `.register/` is committed. A server writes the indexes itself
