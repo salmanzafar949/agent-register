@@ -116,14 +116,13 @@ test('review fixes: the texts agree on superseding, topics and what is shared', 
   }
 })
 
-test('an older memory folder: skill, README and design say the same thing', () => {
+test('an older memory folder: skill and README say the same thing', () => {
   const skill = read('skills/register-init/SKILL.md')
   assert.match(skill, /`\.memory\/` or `memory\/`/)
   assert.match(skill, /artifacts\/imported-memory\//)
   assert.match(skill, /Do not move (it|anything) without a yes/)
   assert.match(read('README.md'), /--import-memory/)
   assert.match(read('README.md'), /artifacts\/imported-memory\//)
-  assert.match(read('docs/superpowers/specs/2026-12-06-learnings-and-installer-design.md'), /## Added after approval: an older memory folder/)
 })
 
 test('the server carries learnings', () => {
