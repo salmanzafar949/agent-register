@@ -104,9 +104,9 @@ const BLOCK_URL = 'https://github.com/salmanzafar949/agent-register/blob/main/AG
 
 /** The lines printed after a run. */
 export function report({ register, block, pointers, gitignore, memory = [], skills, docs, found }) {
-  // The five templates are one line, not five.
+  // The templates are one line, not one each.
   const isTemplate = (f) => f.startsWith('.register/templates/')
-  const created = register.created.filter((f) => !isTemplate(f))
+  const created = register.created.filter((f) => !isTemplate(f)).map((f) => (f === '.register/log' ? '.register/log (one line per small change)' : f))
   if (register.created.some(isTemplate)) created.push('.register/templates/ (the file formats, for agents to copy)')
   const kept = []
   if (block.action === 'created') created.push('AGENTS.md')
