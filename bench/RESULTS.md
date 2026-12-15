@@ -60,7 +60,7 @@ before the change, on the same version of the tool.
 | --- | --- |
 | Decisions kept, same machine | 12 of 12 |
 | Decisions kept, each session in a fresh clone | 12 of 12 |
-| Decisions kept when Codex takes over at session 3 (one chain) | 4 of 4 |
+| Decisions kept when Codex takes over at session 3 (one chain; three of the four fell in Codex's sessions) | 4 of 4 |
 
 What the sessions did, after the change:
 
@@ -81,8 +81,7 @@ The size judgement, tested on three cases, three times each:
 | Two changes, cut off after eight turns | task | full, full, log |
 
 The aim was an extra of 30 percent or less and at most two more turns. **It was
-not met.** The quick path cuts the cost of the sessions that take it by about a
-third of the extra, but a third of the sessions did not take it, or took it and
+not met.** For the sessions that take it, the quick path brings the extra from 66 percent to 39 percent, but a third of the sessions did not take it, or took it and
 opened a task as well.
 
 Also seen with the real tools in an empty project, on a one-word typo fix:

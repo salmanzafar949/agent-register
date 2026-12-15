@@ -90,6 +90,24 @@ test('skills carry the quick path', () => {
   assert.match(init, /# - date \| what was done \| who \| commit \| entries/)
 })
 
+test('review fixes for the quick path: templates, skill steps, README figures and the cut-off limit', () => {
+  // The templates are what a block-only agent copies: they must allow `task: log`.
+  for (const f of ['learning.md', 'mistake.md']) assert.match(read(`templates/${f}`), /^task: .*or `?log`? for a small change/m, f)
+  // The numbered steps for writing one do not send a small change looking for a task file.
+  for (const f of ['learnings.md', 'mistakes.md']) {
+    const text = read(`skills/agent-register/${f}`)
+    assert.match(text, /On a small change, skip this step/, f)
+    assert.match(text, /`task: log` on a small change/, f)
+  }
+  // The README gives the whole result, not only the sessions that took the quick path.
+  const readme = read('README.md')
+  assert.match(readme, /56 percent/)
+  assert.match(readme, /10 of 15/)
+  // A session cut off part-way on the quick path leaves nothing: said in the known limits.
+  assert.match(read('SPEC.md'), /A small change that is cut off part-way leaves nothing in the register/)
+  assert.match(read('bench/RESULTS.md'), /from 66 percent to 39 percent/)
+})
+
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length

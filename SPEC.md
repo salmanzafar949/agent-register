@@ -549,7 +549,7 @@ memory file, claim anything, or run the checks of step 7.
 
 If the work stops being small (it will not be finished, context is about to be
 lost, a second request builds on it), the agent opens a task at that moment and
-follows the loop from step 2, writing what it has done so far in the memory
+follows the loop from step 1, writing what it has done so far in the memory
 file. No log line is written for work that became a task.
 
 A project linked to a server (section 9) has no small changes: every change is a
@@ -751,6 +751,10 @@ file, so a team can go back to shared storage or to Git at any time.
 - **The agent judges whether a change is small, and can be wrong.** A change
   recorded as one line leaves nothing to continue from. The rule says to treat a
   change as a task when in doubt, and nothing enforces it.
+- **A small change that is cut off part-way leaves nothing in the register.** Its
+  one line is written at the end. A task leaves its file and claim from the
+  start. When a session may be stopped before it finishes, treat the change as a
+  task.
 - **The log is a shared file.** In a register committed to Git, two branches that
   both add a line meet as a merge conflict at the end of the file; keep both lines.
 - **Indexes are shared files.** Two agents finishing at the same moment can

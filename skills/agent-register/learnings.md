@@ -51,12 +51,13 @@ service, with no knowledge of the story.
 ## Steps
 
 1. Create `learnings/L-<YYYYMMDD>-<initials>-<n>-<slug>.md`
-   ([formats.md](formats.md)) with `task` set to your task. The first tag is the
+   ([formats.md](formats.md)) with `task` set to your task (`task: log` on a small change). The first tag is the
    topic: use one already under `## Topics` in `.register/index` when it fits.
 2. Fill "What is true" and "How we know". Under "See also", link the mistakes and
    learnings it relates to with relative links, and put the same paths in
    `related`.
-3. Add its path to your task's `learnings` list.
+3. Add its path to your task's `learnings` list. On a small change, skip this step:
+   there is no task file, and the ID goes in your log line.
 4. Add the index line:
    `- <id> | <first sentence> | active [tag, tag] | <date> | <path>`
    If it supersedes another learning, the line must say so after the tags (see
