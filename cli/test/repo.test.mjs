@@ -30,11 +30,23 @@ test('block covers learnings and stays short', () => {
   const lines = linesOf(block)
   assert.match(block, /learnings\/index/)
   assert.match(block, /supersedes: \[/)
-  assert.ok(lines.length <= 65, `block is ${lines.length} lines`)
+  assert.ok(lines.length <= 69, `block is ${lines.length} lines`)
   assert.match(lines.at(-4), /^Initials:/)
   assert.match(lines.at(-3), /^Sync:/)
   assert.match(lines.at(-2), /^Board:/)
   assert.match(lines.at(-1), /^Project:/)
+})
+
+test('the block has a quick path for small changes, complete without the skill', () => {
+  const block = read('AGENTS-BLOCK.md')
+  for (const re of [/Small change/, /\.register\/log/, /task: log/, /\.link\.json/, /in doubt/i, /names no (existing )?task or board item/,
+    /finish (it )?in this session/, /nothing will be left for the next agent/, /a mistake \(step 6\) or none/, /or none, each with task: log/,
+    /\.register\/templates\/log/, /If it stops being small, start at step 1/]) assert.match(block, re)
+  assert.ok(block.indexOf('Small change') < block.indexOf('Before starting'))
+  // The skill is for a full task: a small change does not load it.
+  const skillLine = block.indexOf('agent-register skill')
+  assert.ok(skillLine > block.indexOf('Small change'))
+  assert.match(block, /Full task: load the agent-register skill/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {

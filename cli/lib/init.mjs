@@ -127,8 +127,8 @@ export function report({ register, block, pointers, gitignore, memory = [], skil
   const left = kept.length + register.kept.length + (skills?.kept ?? 0)
   if (left) lines.push(`Left alone: ${left} file${left === 1 ? '' : 's'} that already existed.`)
   if (block.action === 'kept-older') {
-    lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/',
-      `until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
+    lines.push('', 'AGENTS.md has an older Agent Register block. Agents will not use learnings/ or the',
+      `quick path for small changes until it is replaced with the block in AGENTS-BLOCK.md: ${BLOCK_URL}`)
   }
   if (docs?.memoryTemplate === 'kept' && !docs.kept.includes('.register/templates/memory.md')) {
     lines.push('', '.register/templates/memory.md was changed by hand, so it was left alone. Add a "## Docs" section to it, so agents say which pages they changed.')
