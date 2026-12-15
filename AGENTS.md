@@ -14,7 +14,8 @@ holds the spec and, under `app/`, a local viewer for registers.
 - `templates/`: task, memory, mistake, sprint and index templates.
 - `skills/`: skills that teach agents the convention. Plain markdown, nothing runs.
 - `examples/AGENTS.md`: a trimmed real-world AGENTS.md.
-- `docs/superpowers/specs/`: design specs for work in this repo.
+- `docs/superpowers/`: internal design specs and plans. Git-ignored and kept on
+  the owner's machine only; never commit them or point tests at them.
 - `app/`: the register viewer (TypeScript, Hono on Node, server-rendered JSX).
 - `cli/`: the installer behind `npx agent-register init` (plain JavaScript, no
   dependencies). The repo root is the npm package and reads the block and
