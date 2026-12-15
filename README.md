@@ -378,8 +378,8 @@ choose the step.
 
 ## Roadmap
 
-1. **Open spec** (this repo). Done: version 0.5, which adds learnings and the
-   contents page.
+1. **Open spec** (this repo). Done: version 0.6, which adds a quick path for small
+   changes to 0.5's learnings and contents page.
 2. **Skills** (this repo): the agent itself sets up, follows and checks the
    register, with no tool to install. Done, including a section for team mode.
 3. **Optional app** (in [`app/`](app/README.md)): a local board, then a

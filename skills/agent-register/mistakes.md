@@ -2,6 +2,9 @@
 
 ## When to write one
 
+On a small change, which has no task, the mistake's front matter has
+`task: log` and its ID goes in your line in `.register/log`.
+
 Write a mistake entry when both are true:
 
 1. Something cost a retry, or would have shipped wrong if it had not been caught.

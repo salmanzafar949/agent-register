@@ -1,6 +1,6 @@
 ---
 name: agent-register
-description: Use when starting, resuming or finishing any task in a project that has a .register/ folder or an "Agent Register" section in AGENTS.md or CLAUDE.md, before changing any file. Also use when something went wrong during a task, when handing work to another agent or session, or when a task's claim, memory or index lines need updating.
+description: Use when starting, resuming or finishing a full task in a project that has a .register/ folder or an "Agent Register" section in AGENTS.md or CLAUDE.md, before changing any file. A full task is one with a task file, or one that needs one. A small change, as the Agent Register block in AGENTS.md defines it, follows that block alone and does not need this skill. Also use when something went wrong during a task, when handing work to another agent or session, or when a task's claim, memory or index lines need updating.
 ---
 
 # Agent Register
@@ -18,6 +18,39 @@ way: "files touched" are the documents you changed; there may be no tests to
 run and no build; a learning is a fact about the subject or about how the work
 is done here; a mistake is something that cost a redo. When it says "not in
 Git", skip every step that names a commit.
+
+## Small change?
+
+Check this first. A change is small when all three are true:
+
+1. The request names no task or board item and resumes no earlier work.
+2. You will finish it in this session.
+3. Nothing will be left for the next agent to continue. (A fact the next agent
+   needs about the project is a learning. Writing one does not make it a task.)
+
+If any is false, or you are in doubt, or `.register/.link.json` exists, it is a
+full task: go to Start.
+
+For a small change, do only this:
+
+- Run the Sync command, if there is one. Read `mistakes/index` and
+  `learnings/index` and follow the matching active lines (steps 3 and 4 under
+  Start say how). Do the work.
+- At the end, give all three:
+  1. A mistake or none: if something went wrong that `mistakes/index` does not
+     cover, write it ([mistakes.md](mistakes.md)) with `task: log`.
+  2. A learning or none: for each fact about the project you were told or found
+     that `learnings/index` does not say, write it ([learnings.md](learnings.md))
+     with `task: log`. A decision the user gave you is such a fact.
+  3. One line at the end of `.register/log`, in the format its first two lines
+     give, naming the IDs you wrote or `none` ([formats.md](formats.md)). If the
+     file is missing, create it with those two lines first.
+- Sync back. Do not create a task file or a memory file, and do not claim
+  anything.
+
+If it stops being small (you will not finish, your context is about to be
+compacted, a second request builds on it), open a full task now: go to Start,
+and write what you have done so far in its memory file. Write no log line.
 
 ## Start: four reads and two writes, before you open any source file
 

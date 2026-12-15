@@ -6,6 +6,9 @@ had to find something out usually adds one.
 
 ## When to write one
 
+On a small change, which has no task, the learning's front matter has
+`task: log` and its ID goes in your line in `.register/log`.
+
 Write a learning when both are true:
 
 1. It is true beyond this task: the next agent working in this part of the

@@ -65,6 +65,24 @@ test('small changes and the log: block, spec, formats and README agree', () => {
   assert.equal(linesOf(read('templates/log'))[1], '# - date | what was done | who | commit | entries')
 })
 
+test('skills carry the quick path', () => {
+  const skill = read('skills/agent-register/SKILL.md')
+  const description = skill.match(/^description: (.*)$/m)[1]
+  assert.match(description, /full task/)
+  assert.doesNotMatch(description, /any task/)
+  assert.match(description, /small change/i)
+  for (const re of [/^## Small change\?$/m, /\.register\/log/, /task: log/, /in doubt/i, /names no task or board item/, /finish it in this session/,
+    /a mistake or none/i, /If it stops being small/]) assert.match(skill, re)
+  assert.ok(skill.indexOf('## Small change?') < skill.indexOf('## Start'))
+  assert.match(read('skills/agent-register/team.md'), /no quick path/i)
+  for (const f of ['learnings.md', 'mistakes.md']) assert.match(read(`skills/agent-register/${f}`), /task: log/, f)
+  const check = read('skills/register-check/SKILL.md')
+  for (const re of [/\.register\/log/, /five fields/, /task: log/, /Malformed log line/, /No `\.register\/log`/]) assert.match(check, re)
+  const init = read('skills/register-init/SKILL.md')
+  assert.match(init, /\.register\/log/)
+  assert.match(init, /# - date \| what was done \| who \| commit \| entries/)
+})
+
 test("this repository's AGENTS.md carries the current block and fits", () => {
   const agents = read('AGENTS.md')
   const n = linesOf(agents).length

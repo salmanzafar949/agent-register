@@ -50,6 +50,14 @@ skills into `.claude/skills/` and `.agents/skills/`.
    empty. An agent that has only the block copies its files from there. Skip this
    if you cannot read that file.
 
+   Then create `.register/log` and `.register/templates/log`, each holding
+   exactly these two lines. A small change adds one line to the first:
+
+   ```
+   # One line per small change, newest last. Add yours at the end; change no other line.
+   # - date | what was done | who | commit | entries
+   ```
+
    Then create the contents page `.register/index` with exactly this text:
 
    ```markdown
@@ -169,7 +177,8 @@ what changes in a linked project.
 Open each of these and confirm it, one at a time:
 
 - `.register/` has six folders, each with an `index` holding the two header lines,
-  the contents page `.register/index`, and `.register/templates/` with five files.
+  the contents page `.register/index`, `.register/log` with its two header lines,
+  and `.register/templates/` with six files.
 - `AGENTS.md` ends with the block, with real `Initials:` and `Sync:` lines.
 - `CLAUDE.md` exists and contains the line `@AGENTS.md`.
 - `.gitignore` contains `.register/` (unless the register is committed).
