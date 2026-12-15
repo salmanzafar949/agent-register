@@ -79,7 +79,7 @@ test('skills carry the quick path', () => {
   assert.match(skill, /- <date> \| <what was done> \| <agent>\/<initials> \| <HEAD> \| <their ids or none>/)
   assert.match(skill, /after your (last )?commit/)
   // Codex, first run: who was `/root/bn`, the hash 40 characters, entries `L-...; no mistakes`.
-  for (const re of [/for example `codex\/sz`/, /the single word `none`/, /separated by a space/, /A refused commit does not make it a full task/]) assert.match(skill, re)
+  for (const re of [/for example `codex\/sz`/, /the single word `none`/, /separated by a space/, /A refused commit does not make it a full\s+task/]) assert.match(skill, re)
   assert.ok(skill.indexOf('## Small change?') < skill.indexOf('## Start'))
   assert.match(read('skills/agent-register/team.md'), /no quick path/i)
   for (const f of ['learnings.md', 'mistakes.md']) assert.match(read(`skills/agent-register/${f}`), /task: log/, f)
