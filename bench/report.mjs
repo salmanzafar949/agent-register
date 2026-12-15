@@ -55,4 +55,18 @@ for (const arm of arms) {
     lines.push(`| ${arm}-${rep} | ${c.filter((r) => r.passed).length}/${c.length} | ${money(s((r) => r.costUsd ?? 0))} | ${s((r) => r.turns ?? 0)} | ${s((r) => r.seconds)}s | ${s((r) => r.inputTokens).toLocaleString('en')} | ${s((r) => r.outputTokens).toLocaleString('en')} | ${c.at(-1).register?.learnings ?? '-'} |`)
   }
 }
+// Which path the register arm's sessions took: a task file (full), a line in the log, both or neither.
+const withPath = of('register').filter((r) => r.pathTaken)
+if (withPath.length) {
+  const n = (p) => withPath.filter((r) => r.pathTaken === p).length
+  lines.push('', `Register arm, path taken: log ${n('log')}, full ${n('full')}, both ${n('both')}, neither ${n('neither')} of ${withPath.length} sessions.`)
+  const judged = withPath.filter((r) => r.expect)
+  if (judged.length) {
+    lines.push('', '| Session | Expected | Taken (one per chain) |', '| --- | --- | --- |')
+    for (const t of [...new Set(judged.map((r) => r.task))]) {
+      const rs = judged.filter((r) => r.task === t)
+      lines.push(`| ${t} | ${rs[0].expect} | ${rs.map((r) => r.pathTaken).join(', ')} |`)
+    }
+  }
+}
 console.log(lines.join('\n'))

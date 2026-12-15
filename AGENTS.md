@@ -58,10 +58,10 @@ Small change: the request names no task or board item and resumes no earlier
 work; you will finish it in this session; nothing will be left for the next agent
 to continue. Otherwise, or in doubt, or if .register/.link.json exists: a full task.
 - Sync, then read mistakes/index and learnings/index as in step 3. Do the work.
-- Then give all three: a mistake (step 6) or none; a learning (step 7) for each
-  project fact you were told or found, or none, each with task: log; one line
-  at the end of .register/log as its first lines show (copy them from
-  .register/templates/log if it is missing), naming those ids or none. Sync back.
+- Then, after your commit, give all three: a mistake (step 6) or none; a learning
+  (step 7) for each project fact you were told or found, or none, each with task: log;
+  and, at the end of .register/log (copy .register/templates/log if it is missing):
+  - <date> | <what was done> | <agent>/<initials> | <HEAD> | <their ids or none>. Sync back.
 - If it stops being small, start at step 1 and put what you did in its memory file.
 Full task: load the agent-register skill if you have it; if not, the steps below are
 complete on their own. Every register file copies its format from .register/templates/.

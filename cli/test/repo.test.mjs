@@ -42,6 +42,9 @@ test('the block has a quick path for small changes, complete without the skill',
   for (const re of [/Small change/, /\.register\/log/, /task: log/, /\.link\.json/, /in doubt/i, /names no (existing )?task or board item/,
     /finish (it )?in this session/, /nothing will be left for the next agent/, /a mistake \(step 6\) or none/, /or none, each with task: log/,
     /\.register\/templates\/log/, /If it stops being small, start at step 1/]) assert.match(block, re)
+  // Shown in full: a first run with the real tool, given only "as its first lines show", dropped the dash and wrote "bn" and "pending".
+  assert.match(block, /^  - <date> \| <what was done> \| <agent>\/<initials> \| <HEAD> \| <their ids or none>/m)
+  assert.match(block, /after your commit/)
   assert.ok(block.indexOf('Small change') < block.indexOf('Before starting'))
   // The skill is for a full task: a small change does not load it.
   const skillLine = block.indexOf('agent-register skill')
@@ -73,6 +76,8 @@ test('skills carry the quick path', () => {
   assert.match(description, /small change/i)
   for (const re of [/^## Small change\?$/m, /\.register\/log/, /task: log/, /in doubt/i, /names no task or board item/, /finish it in this session/,
     /a mistake or none/i, /If it stops being small/]) assert.match(skill, re)
+  assert.match(skill, /- <date> \| <what was done> \| <agent>\/<initials> \| <HEAD> \| <their ids or none>/)
+  assert.match(skill, /after your (last )?commit/)
   assert.ok(skill.indexOf('## Small change?') < skill.indexOf('## Start'))
   assert.match(read('skills/agent-register/team.md'), /no quick path/i)
   for (const f of ['learnings.md', 'mistakes.md']) assert.match(read(`skills/agent-register/${f}`), /task: log/, f)
