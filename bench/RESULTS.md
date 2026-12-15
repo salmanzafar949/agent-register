@@ -13,8 +13,8 @@ project, a fresh session per task, with Agent Register and without it.
 - **Grading:** after each session, the project's own `npm run verify` and hidden
   tests the agent never sees. The tasks were first solved by hand to prove every
   hidden test can pass.
-- **Size:** three chains per arm in each run. 162 sessions in all: runs 1 to 3 on
-  2026-12-07, runs 4 and 5 on 2026-12-09.
+- **Size:** three chains per arm in each run. 162 sessions in runs 1 to 5: runs 1
+  to 3 on 2026-12-07, runs 4 and 5 on 2026-12-09. Run 6, on 2026-12-15, added 89.
 - **Runs 4 and 5 also use Codex:** Codex CLI 0.175.0 with its default model, in its
   `workspace-write` sandbox.
 
@@ -41,6 +41,56 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 | | | Decisions kept in Claude Code's sessions | 8 of 9 | 9 of 9 |
 | | | Decisions kept in Codex's session | 2 of 3 | 2 of 3 |
 | | | Claude Code cost per session | $0.09 | $0.16 |
+
+## Run 6: the quick path for small changes (2026-12-15)
+
+Spec 0.6 lets a small change leave one line in `.register/log` in place of a
+task file, a claim and a memory file. This run measures what that saves. Claude
+Code 2.1.347, Sonnet, three chains per arm; the baseline was run the same day,
+before the change, on the same version of the tool.
+
+| Five tasks, each complete in its prompt | Plain | Register, before | Register, after |
+| --- | --- | --- | --- |
+| Tasks passed | 15 of 15 | 15 of 15 | 15 of 15 |
+| Cost per chain | $0.49 | $0.81 | $0.76 |
+| Extra over plain | | 66 percent | 56 percent |
+| Turns per task | 6.2 | 10.3 | 9.3 |
+
+| After the change, other suites (register arm) | |
+| --- | --- |
+| Decisions kept, same machine | 12 of 12 |
+| Decisions kept, each session in a fresh clone | 12 of 12 |
+| Decisions kept when Codex takes over at session 3 (one chain) | 4 of 4 |
+
+What the sessions did, after the change:
+
+- Of the 15 chain sessions, 10 took the quick path, 2 opened a task, and 3 did
+  both: a task file and a log line.
+- The 10 quick-path sessions cost 39 percent more than plain on the same tasks
+  and took about two more turns (8.1 against 6.0). The sessions that opened a
+  task cost 78 to 95 percent more.
+- A quick-path session still reads the block's file again, reads the two indexes
+  and writes the log line: two to three turns.
+
+The size judgement, tested on three cases, three times each:
+
+| Case | Expected | Taken |
+| --- | --- | --- |
+| A one-line change | log line | log, log, log |
+| A request to finish an open task | task | full, both, full |
+| Two changes, cut off after eight turns | task | full, full, log |
+
+The aim was an extra of 30 percent or less and at most two more turns. **It was
+not met.** The quick path cuts the cost of the sessions that take it by about a
+third of the extra, but a third of the sessions did not take it, or took it and
+opened a task as well.
+
+Also seen with the real tools in an empty project, on a one-word typo fix:
+
+- Claude Code fixed it, committed and wrote nothing in the register. It does the
+  same with the 0.5 block.
+- Codex wrote the log line. With the block alone, its refused commit led it to
+  open a task as well.
 
 ## What it shows
 
@@ -92,6 +142,9 @@ under `~/.claude` on the machine. In runs 1 and 2 the plain arm used it.
 - In run 3 the plain arm was not told to write the decisions into the repository.
   A person who tells the agent to keep such things in `CLAUDE.md` or a notes file
   would do better than 0 of 12. The run measures what happens when nobody does.
+- The size judgement (run 6) was tested on three cases, three times each. One
+  cut-off session left a log line where a task was expected, and one resumed task
+  got a log line as well as its task.
 - Three chains per arm. The run 3 result is not close (0 against 12); the cost
   figures vary by a few cents between chains.
 - A handover test (a session cut off part-way, then a fresh one told to finish)

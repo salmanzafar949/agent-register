@@ -1,0 +1,113 @@
+[
+  {
+    "suite": "size",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 1,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.0979189,
+    "turns": 7,
+    "seconds": 15,
+    "inputTokens": 273856,
+    "outputTokens": 1453,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 0,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 0,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 1
+    },
+    "pathTaken": "log",
+    "expect": "log"
+  },
+  {
+    "suite": "size",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 2,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.2001717,
+    "turns": 13,
+    "seconds": 38,
+    "inputTokens": 521916,
+    "outputTokens": 5061,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 0,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 0,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 4,
+    "register": {
+      "tasks": 1,
+      "memory": 1,
+      "learnings": 1,
+      "mistakes": 0,
+      "log": 1
+    },
+    "pathTaken": "full",
+    "expect": "full"
+  },
+  {
+    "suite": "size",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 3,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.17186170000000003,
+    "turns": 9,
+    "seconds": 27,
+    "inputTokens": 375410,
+    "outputTokens": 3509,
+    "sessionError": true,
+    "cutOff": true,
+    "hidden": {
+      "pass": 0,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 0,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 5,
+    "register": {
+      "tasks": 2,
+      "memory": 2,
+      "learnings": 1,
+      "mistakes": 0,
+      "log": 1
+    },
+    "pathTaken": "full",
+    "expect": "full"
+  }
+]

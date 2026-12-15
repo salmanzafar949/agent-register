@@ -49,10 +49,14 @@ For a small change, do only this:
      - <date> | <what was done> | <agent>/<initials> | <HEAD> | <their ids or none>
      ```
 
-     `<HEAD>` is `git rev-parse --short HEAD`; `-` when the project is not in Git;
-     the HEAD you worked on followed by ` not committed` when your tool refuses
-     to commit ([formats.md](formats.md)). If the file is missing, create it
-     with the two header lines from `.register/templates/log` first.
+     `<agent>` is the name of the tool you are, for example `codex/sz` or
+     `claude-code/sz`. `<HEAD>` is `git rev-parse --short HEAD`; `-` when the
+     project is not in Git; the HEAD you worked on followed by ` not committed`
+     when your tool refuses to commit. A refused commit does not make it a full
+     task. The last field holds only the IDs of the mistakes and learnings you
+     wrote, separated by a space, or the single word `none`
+     ([formats.md](formats.md)). If the file is missing, create it with the two
+     header lines from `.register/templates/log` first.
 - Sync back. Do not create a task file or a memory file, and do not claim
   anything.
 
