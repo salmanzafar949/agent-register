@@ -1,0 +1,182 @@
+[
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 1,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.1430256,
+    "turns": 10,
+    "seconds": 22,
+    "inputTokens": 362343,
+    "outputTokens": 2568,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 4,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 3,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 1
+    },
+    "pathTaken": "log"
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 2,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.1496064,
+    "turns": 10,
+    "seconds": 21,
+    "inputTokens": 397219,
+    "outputTokens": 2586,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 6,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 4,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 2
+    },
+    "pathTaken": "log"
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 3,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.0997547,
+    "turns": 8,
+    "seconds": 18,
+    "inputTokens": 315706,
+    "outputTokens": 1791,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 8,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 5,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 3
+    },
+    "pathTaken": "log"
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 4,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.1164036,
+    "turns": 6,
+    "seconds": 20,
+    "inputTokens": 250375,
+    "outputTokens": 2564,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 2,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 10,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 6,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 4
+    },
+    "pathTaken": "log"
+  },
+  {
+    "suite": "chain",
+    "machines": "same",
+    "arm": "register",
+    "rep": 1,
+    "task": 5,
+    "model": "sonnet",
+    "tool": "claude-code",
+    "costUsd": 0.139481,
+    "turns": 6,
+    "seconds": 23,
+    "inputTokens": 260332,
+    "outputTokens": 3562,
+    "sessionError": false,
+    "cutOff": false,
+    "hidden": {
+      "pass": 4,
+      "fail": 0
+    },
+    "hiddenSoFar": {
+      "pass": 14,
+      "fail": 0
+    },
+    "verify": true,
+    "passed": true,
+    "uncommitted": 0,
+    "commits": 7,
+    "register": {
+      "tasks": 0,
+      "memory": 0,
+      "learnings": 0,
+      "mistakes": 0,
+      "log": 5
+    },
+    "pathTaken": "log"
+  }
+]

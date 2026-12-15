@@ -66,8 +66,8 @@ with the register and without it, three chains each. Details and limits are in
 If you only ever use one tool on one machine, that tool's own memory does nearly
 as well, and the register costs about 55 percent more. Since 0.6 a small change
 can leave one line in a log in place of a task. In run 6 that brought the extra
-from 66 percent to 56 percent over the whole chain: 10 of 15 sessions took the
-shorter path and cost 39 percent more than no register; the rest opened a task. The register earns its
+from 66 percent to 42 percent, with 14 of 15 sessions taking the shorter path.
+The aim was 30 percent, so it is cheaper, not cheap. The register earns its
 cost when work moves: to a teammate, to another machine, or to another tool,
 including one person who switches between Claude Code, Codex, Cursor and others.
 A tool's own memory stays inside that tool, on that machine. The register is

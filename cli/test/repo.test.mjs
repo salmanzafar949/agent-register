@@ -105,11 +105,13 @@ test('review fixes for the quick path: templates, skill steps, README figures an
   }
   // The README gives the whole result, not only the sessions that took the quick path.
   const readme = read('README.md')
-  assert.match(readme, /56 percent/)
-  assert.match(readme, /10 of 15/)
+  assert.match(readme, /42 percent/)
+  assert.match(readme, /14 of 15/)
+  assert.match(readme, /aim was 30 percent/)
   // A session cut off part-way on the quick path leaves nothing: said in the known limits.
   assert.match(read('SPEC.md'), /A small change that is cut off part-way leaves nothing in the register/)
-  assert.match(read('bench/RESULTS.md'), /from 66 percent to 39 percent/)
+  assert.match(read('bench/RESULTS.md'), /\| Extra over plain \| \| 66 percent \| 42 percent \|/)
+  assert.match(read('bench/RESULTS.md'), /not re-run with the final wording/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {
