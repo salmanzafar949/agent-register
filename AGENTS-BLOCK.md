@@ -1,7 +1,7 @@
 ## Agent Register (required for every task)
 
 A task is any request that changes files or produces something someone will use.
-Questions and discussion need no entry.
+Questions and discussion need no entry. You are reading this file now: do not open it again.
 If .register/SYNC-NOTES.md exists, read it, act on it, then delete it.
 Small change: the request names no task or board item and resumes no earlier
 work; you will finish it in this session; nothing will be left for the next agent
@@ -9,8 +9,8 @@ to continue. Otherwise, or in doubt, or if .register/.link.json exists: a full t
 A small change has no task file, claim or memory file and skips the steps below:
 - Sync, then read mistakes/index and learnings/index as in step 3. Do the work.
 - Then, after your commit, write a mistake (step 6) or none, and a learning (step 7)
-  for each project fact you were told or found, or none. Both have task: log in
-  place of a task id, and nothing links to them but your log line.
+  for each project fact you were told or found that the code does not show, or none.
+  Both have task: log in place of a task id, and nothing links to them but your log line.
 - Last, add this line at the end of .register/log (copy .register/templates/log if missing):
   - <date> | <what was done> | <agent>/<initials> | <short HEAD> | <their ids or none>
   <short HEAD> is - when not in Git. If your tool refuses to commit, add " not committed"
