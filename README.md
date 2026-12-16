@@ -64,10 +64,11 @@ with the register and without it, three chains each. Details and limits are in
 | Codex starts, Claude Code takes over: decisions Claude Code kept | 8 of 9 | 9 of 9 |
 
 If you only ever use one tool on one machine, that tool's own memory does nearly
-as well, and the register costs about 55 percent more. Since 0.6 a small change
-can leave one line in a log in place of a task. In run 6 that brought the extra
-from 66 percent to 42 percent, with 14 of 15 sessions taking the shorter path.
-The aim was 30 percent, so it is cheaper, not cheap. The register earns its
+as well, and with the 0.5 block the register cost 55 to 66 percent more. Since
+0.6 a small change leaves one line in a log in place of a task: in run 7 the
+register cost 15 percent more than no register in a folder Claude Code trusts,
+and 22 percent in one it does not, where the agent has to open the instruction
+file itself. The costs in the table above are from the earlier runs. The register earns its
 cost when work moves: to a teammate, to another machine, or to another tool,
 including one person who switches between Claude Code, Codex, Cursor and others.
 A tool's own memory stays inside that tool, on that machine. The register is
