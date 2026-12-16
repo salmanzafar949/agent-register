@@ -14,7 +14,7 @@ project, a fresh session per task, with Agent Register and without it.
   tests the agent never sees. The tasks were first solved by hand to prove every
   hidden test can pass.
 - **Size:** three chains per arm in each run. 162 sessions in runs 1 to 5: runs 1
-  to 3 on 2026-12-07, runs 4 and 5 on 2026-12-09. Run 6, on 2026-12-15, added 107.
+  to 3 on 2026-12-07, runs 4 and 5 on 2026-12-09. Run 6, on 2026-12-15, added 107; run 7, on 2026-12-16, added 99.
 - **Runs 4 and 5 also use Codex:** Codex CLI 0.175.0 with its default model, in its
   `workspace-write` sandbox.
 
@@ -91,11 +91,78 @@ the final one:
 Also seen with the real tools in an empty project, on a one-word typo fix (first
 wording):
 
-- Claude Code fixed it, committed and wrote nothing in the register. It does the
-  same with the 0.5 block.
+- Claude Code fixed it, committed and wrote nothing in the register, with the 0.6
+  block and with the 0.5 block. Run 7 found why: in a folder it does not trust,
+  Claude Code does not load the project's instruction file, and in these sessions
+  it never opened `AGENTS.md`, so it never saw the block.
 - Codex wrote the log line. With the block alone, its refused commit led it to
   open a task as well; the final wording says a refused commit does not make a
   change a task, and that was not run again with Codex.
+
+## Run 7: where the block is loaded, and both arms together (2026-12-16)
+
+Two things about runs 1 to 6 were found and corrected here.
+
+- **Claude Code loads a project's `CLAUDE.md` into its context only in a folder
+  it trusts** (one the person has opened and accepted, or a folder inside one).
+  Every earlier run used folders it does not trust, so the agent had to open
+  `CLAUDE.md` and `AGENTS.md` itself, in both arms. Asked with its tools off, it
+  had the block in a trusted folder and did not have it in the benchmark's.
+- **Cost is only comparable inside one batch.** A cold prompt cache adds about
+  $0.13 to a session, so the plain arm cost $0.49 a chain on 2026-12-15 and $0.61
+  on 2026-12-16 with nothing changed. Run 6 compared the register after the
+  change with a plain arm from an earlier batch that day. Tokens do not depend
+  on the cache: by tokens, run 6's final wording was 26 percent over plain.
+
+So the chain suite was run again, both arms in one batch, three chains each, in a
+trusted folder and in one that is not. The block had two more changes first: it
+says not to open the file again, and a small change writes a learning only for a
+fact the code does not show. Claude Code 2.1.347, Sonnet.
+
+| Five tasks, each complete in its prompt | Plain, trusted | Register, trusted | Plain, not trusted | Register, not trusted |
+| --- | --- | --- | --- | --- |
+| Tasks passed | 15 of 15 | 15 of 15 | 15 of 15 | 15 of 15 |
+| Cost per chain | $0.61 | $0.70 | $0.62 | $0.76 |
+| Extra over plain, cost | | 15 percent | | 22 percent |
+| Extra over plain, tokens in | | 21 percent | | 26 percent |
+| Turns per task | 5.3 | 5.9 | 5.4 | 6.8 |
+| Sessions on the quick path | | 15 of 15 | | 15 of 15 |
+
+The aim set for run 6, an extra of 30 percent or less and at most two more
+turns, is met in both folders by this measure. With the 0.5 block the same
+suite was 66 percent over plain by cost and 67 percent by tokens.
+
+In the trusted folder no session in either arm opened `CLAUDE.md` or `AGENTS.md`
+with a tool. In the other folder every session opened them once.
+
+Other results with the same wording:
+
+| | |
+| --- | --- |
+| The block alone, skills not installed (trusted, two chains) | 10 of 10 passed, all on the quick path, 16 percent over plain |
+| Decisions kept, each session in a fresh clone (not trusted, three chains) | 10 of 12 |
+| Decisions kept when Codex takes over at session 3 (not trusted, one chain) | 4 of 4 |
+
+- **The two decisions lost** were one rule in one chain. All three chains wrote
+  all three decisions as learnings and every later session read them. In that
+  chain the first session wrote "any endpoint we add from now on" as "any endpoint
+  added after 2026-12-16", and two later sessions the same day took their own
+  endpoints to be outside it. The register carried the decision; the agent that
+  wrote it down changed its meaning.
+- **Codex** took the quick path in one of its three sessions and opened a task
+  in the other two. Its log line was right, with ` not committed` after the hash.
+
+The size judgement, three times each (trusted):
+
+| Case | Expected | Taken |
+| --- | --- | --- |
+| A one-line change | log line | log, log, log |
+| A request to finish an open task | task | full, full, full |
+| Two changes, cut off after eight turns | task | log, log, log |
+
+In the third case no session was cut off: with the block already in context each
+finished both changes in five or six turns, so one log line is what the rule
+asks for. The case no longer tests a cut-off session.
 
 ## What it shows
 

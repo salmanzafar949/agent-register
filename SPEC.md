@@ -543,8 +543,8 @@ For a small change the agent syncs, if there is a sync command, then reads
 `mistakes/index` and `learnings/index` and follows the matching active lines
 (step 3). It does the work. At the end it writes a mistake file if anything went
 wrong that the index does not cover, a learning for each fact about the project
-it was told or found that the index does not say, and one line in the log
-(section 5), then syncs. It does not read `tasks/index`, create a task or a
+it was told or found that the code does not show and the index does not say, and
+one line in the log (section 5), then syncs. It does not read `tasks/index`, create a task or a
 memory file, claim anything, or run the checks of step 7.
 
 If the work stops being small (it will not be finished, context is about to be

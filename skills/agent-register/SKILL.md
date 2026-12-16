@@ -41,8 +41,9 @@ file, no claim, no memory file.
   1. A mistake or none: if something went wrong that `mistakes/index` does not
      cover, write it ([mistakes.md](mistakes.md)) with `task: log`.
   2. A learning or none: for each fact about the project you were told or found
-     that `learnings/index` does not say, write it ([learnings.md](learnings.md))
-     with `task: log`. A decision the user gave you is such a fact.
+     that the code does not show and `learnings/index` does not say, write it
+     ([learnings.md](learnings.md)) with `task: log`. A decision the user gave
+     you is such a fact. What anyone can read in the code is not.
   3. One line at the end of `.register/log`, written after your last commit,
      with the dash, all five fields and your agent name before your initials:
 

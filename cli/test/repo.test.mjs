@@ -48,6 +48,10 @@ test('the block has a quick path for small changes, complete without the skill',
   for (const re of [/has no task file, claim or memory file and skips the steps below/, /write no log line/, /is - when not in Git/,
     /" not committed"/, /does not make it a full task/, /Then sync back\./]) assert.match(block, re)
   assert.match(block, /after your commit/)
+  // Measured on 2026-12-16: every session opened AGENTS.md again with cat, about 1.5k tokens and sometimes a whole call.
+  assert.match(block, /You are reading this file now: do not open it again\./)
+  // A learning is for what the code does not show: Codex wrote "the greeting function is exported from greet.mjs".
+  assert.match(block, /for each project fact you were told or found that the code does not show, or none\./)
   assert.ok(block.indexOf('Small change') < block.indexOf('Before starting'))
   // The skill is for a full task: a small change does not load it.
   const skillLine = block.indexOf('agent-register skill')
@@ -84,6 +88,8 @@ test('skills carry the quick path', () => {
   assert.match(skill, /after your (last )?commit/)
   // Codex, first run: who was `/root/bn`, the hash 40 characters, entries `L-...; no mistakes`.
   for (const re of [/for example `codex\/sz`/, /the single word `none`/, /separated by a space/, /A refused commit does not make it a full\s+task/]) assert.match(skill, re)
+  assert.match(skill, /that the code does not show/)
+  assert.match(read('SPEC.md'), /told or found that the code does not show/)
   assert.ok(skill.indexOf('## Small change?') < skill.indexOf('## Start'))
   assert.match(read('skills/agent-register/team.md'), /no quick path/i)
   for (const f of ['learnings.md', 'mistakes.md']) assert.match(read(`skills/agent-register/${f}`), /task: log/, f)
@@ -105,13 +111,15 @@ test('review fixes for the quick path: templates, skill steps, README figures an
   }
   // The README gives the whole result, not only the sessions that took the quick path.
   const readme = read('README.md')
-  assert.match(readme, /42 percent/)
-  assert.match(readme, /14 of 15/)
-  assert.match(readme, /aim was 30 percent/)
+  assert.match(readme, /15 percent more/)
+  assert.match(readme, /22 percent/)
+  assert.match(readme, /a folder (Claude Code|the tool) trusts/)
   // A session cut off part-way on the quick path leaves nothing: said in the known limits.
   assert.match(read('SPEC.md'), /A small change that is cut off part-way leaves nothing in the register/)
   assert.match(read('bench/RESULTS.md'), /\| Extra over plain \| \| 66 percent \| 42 percent \|/)
-  assert.match(read('bench/RESULTS.md'), /not re-run with the final wording/)
+  assert.match(read('bench/RESULTS.md'), /^## Run 7: /m)
+  assert.match(read('bench/RESULTS.md'), /\| Extra over plain, cost \| \| 15 percent \| \| 22 percent \|/)
+  assert.match(read('bench/RESULTS.md'), /never opened `AGENTS\.md`/)
 })
 
 test("this repository's AGENTS.md carries the current block and fits", () => {

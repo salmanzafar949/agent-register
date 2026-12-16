@@ -5,7 +5,11 @@
 // file with what each session cost and what passed.
 //
 //   node bench/run.mjs --suite chain|knowledge|handover|size --arm plain|register --rep 1 --out <folder>
-//                      [--machines same|fresh] [--model sonnet]
+//                      [--machines same|fresh] [--model sonnet] [--no-skills]
+//
+// Where --out is matters: Claude Code loads a project's CLAUDE.md into its context only
+// in a folder it trusts (one the person has opened and accepted, or a folder inside
+// one). In any other folder the agent has to open the file itself.
 //
 // --machines fresh: every session after the first runs in a fresh `git clone` of
 // the work so far, in a new folder, as if a teammate on another machine took the
@@ -91,7 +95,9 @@ git('add', '-A')
 git('commit', '-q', '-m', 'Start')
 if (arm === 'register') {
   const share = machines === 'fresh' ? ['--commit'] : ['--sync', 'none']
-  const r = sh(process.execPath, [path.join(repo, 'cli/bin.mjs'), 'init', '--initials', 'bn', ...share])
+  // --no-skills: the block alone, as a tool that loads no skills would have it.
+  const skills = process.argv.includes('--no-skills') ? ['--no-skills'] : []
+  const r = sh(process.execPath, [path.join(repo, 'cli/bin.mjs'), 'init', '--initials', 'bn', ...share, ...skills])
   if (r.status !== 0) { console.error(r.stderr); process.exit(1) }
   git('add', '-A')
   git('commit', '-q', '-m', 'Set up Agent Register')
